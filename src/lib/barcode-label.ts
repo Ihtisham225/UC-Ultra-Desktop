@@ -33,6 +33,9 @@ export const LABEL_PRESETS: LabelSize[] = [
 export const DEFAULT_LABEL: LabelSize = { width: 50, height: 30 };
 export const LABEL_STORAGE_KEY = "ucu.labelSize";
 
+/** One print job's ceiling — a typo of 5000 copies shouldn't empty the roll. */
+export const MAX_STICKERS = 500;
+
 const MIN = 15;
 const MAX = 150;
 
@@ -89,21 +92,34 @@ const esc = (s: string) =>
  * - No break after the LAST sticker, or the printer feeds one blank label.
  * - The barcode keeps its shape (object-fit: contain) — stretched bars don't scan.
  */
-export function buildLabelPrintHtml(opts: {
+export interface LabelPrintItem {
   imageUrl: string;
+  /** How many stickers of this barcode; 0 skips it. */
   copies: number;
-  size: LabelSize;
-  /** Printed above the barcode when given (product name). */
+  /** Printed above the barcode when given (product / variant name). */
   caption?: string | null;
+}
+
+/**
+ * Several barcodes in one job — a product's variants each print their own
+ * code (Small, Medium, Large), in the order given.
+ */
+export function buildLabelPrintHtml(opts: {
+  items: LabelPrintItem[];
+  size: LabelSize;
   /** Draw the sticker at 90° on a page turned on its side (see labelPageSize). */
   rotate?: boolean;
 }): string {
   const { width: w, height: h } = opts.size;
   const page = labelPageSize(opts.size, !!opts.rotate);
-  const copies = Math.max(1, Math.min(500, Math.floor(opts.copies) || 1));
-  const caption = opts.caption?.trim() ? `<div class="cap">${esc(opts.caption.trim())}</div>` : "";
-  const one = `<div class="sticker"><div class="face">${caption}<div class="code"><img src="${opts.imageUrl}" alt="barcode" /></div></div></div>`;
-  const stickers = Array.from({ length: copies }, () => one).join("");
+  let left = MAX_STICKERS;
+  const stickers = opts.items.map((it) => {
+    const copies = Math.max(0, Math.min(left, Math.floor(it.copies) || 0));
+    left -= copies;
+    const caption = it.caption?.trim() ? `<div class="cap">${esc(it.caption.trim())}</div>` : "";
+    const one = `<div class="sticker"><div class="face">${caption}<div class="code"><img src="${it.imageUrl}" alt="barcode" /></div></div></div>`;
+    return Array.from({ length: copies }, () => one).join("");
+  }).join("");
   return `<!doctype html><html><head><meta charset="utf-8"><title>Barcode</title>
 <style>
   @page { size: ${page.width}mm ${page.height}mm; margin: 0; }

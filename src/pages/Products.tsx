@@ -1065,7 +1065,7 @@ export default function Products() {
                           actions={[
                             { label: t("common.details"), icon: Eye, onClick: () => setDetails(p) },
                             { label: t("common.edit"), icon: Edit2, onClick: () => startEdit(p), hidden: !canEdit },
-                            { label: t("products.printSticker"), icon: Printer, onClick: () => setStickerProduct(p), disabled: !p.barcode },
+                            { label: t("products.printSticker"), icon: Printer, onClick: () => setStickerProduct(p), disabled: !p.barcode && !(p.product_variants ?? []).some((v) => v.barcode && (v as { is_active?: boolean }).is_active !== false) },
                             {
                               label: p.is_active === false ? "Restore" : "Archive",
                               icon: p.is_active === false ? ArchiveRestore : Archive,
@@ -1135,7 +1135,12 @@ export default function Products() {
         <BarcodeStickerDialog
           open={!!stickerProduct}
           onClose={() => setStickerProduct(null)}
-          product={stickerProduct}
+          product={{
+            ...stickerProduct,
+            // Archived variants stay off the sticker list, as they do off the till.
+            variants: (stickerProduct.product_variants ?? []).filter((v) => (v as { is_active?: boolean }).is_active !== false)
+              .map((v, i) => ({ id: v.id ?? `v${i}`, name: v.name, barcode: v.barcode ?? null })),
+          }}
           print={printLabelHtml}
         />
       )}
