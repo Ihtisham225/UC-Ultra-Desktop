@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Printer } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { formatMoney } from "@/lib/format";
 import {
   buildLabelPrintHtml, cleanLabelSize, DEFAULT_LABEL, LABEL_PRESETS, MAX_STICKERS, LABEL_ROTATE_KEY, labelKey, labelPageSize, readLabelSize, storeLabelSize,
   type LabelSize,
@@ -23,9 +24,13 @@ interface Props {
     name: string;
     sku: string | null;
     barcode: string | null;
-    /** Each variant prints its own barcode (Small / Medium / Large). */
-    variants?: { id: string; name: string; barcode: string | null }[];
+    /** Selling price, printed when the shop turns the price on. */
+    price?: number | string | null;
+    /** Each variant prints its own barcode (Small / Medium / Large) and its own price when it has one. */
+    variants?: { id: string; name: string; barcode: string | null; price_override?: number | string | null }[];
   };
+  /** The shop's currency, for the price line. */
+  currency?: string;
   /**
    * How the page reaches the printer. `page` is the PAGE size (the label, or
    * the label on its side when rotated). Omitted: a hidden frame + the browser's print dialog.
@@ -34,6 +39,7 @@ interface Props {
 }
 
 const CAPTION_KEY = "ucu.labelCaption";
+const PRICE_KEY = "ucu.labelPrice";
 
 interface Entry {
   key: string;
@@ -42,16 +48,24 @@ interface Entry {
   /** Printed above the barcode when names are on. */
   caption: string;
   barcode: string | null;
+  /** Selling price for this row; null = none set. */
+  price: number | null;
 }
+
+const priceOf = (v: number | string | null | undefined): number | null => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
 
 /** The product's own barcode first (when it has one), then every variant's. */
 function entriesFor(product: Props["product"]): Entry[] {
   const out: Entry[] = [];
   const vs = product.variants ?? [];
   if (product.barcode || !vs.length) {
-    out.push({ key: "product", label: vs.length ? `${product.name} (product)` : product.name, caption: product.name, barcode: product.barcode });
+    out.push({ key: "product", label: vs.length ? `${product.name} (product)` : product.name, caption: product.name, barcode: product.barcode, price: priceOf(product.price) });
   }
-  for (const v of vs) out.push({ key: v.id, label: v.name, caption: `${product.name} · ${v.name}`, barcode: v.barcode });
+  for (const v of vs) out.push({ key: v.id, label: v.name, caption: `${product.name} · ${v.name}`, barcode: v.barcode, price: priceOf(v.price_override) ?? priceOf(product.price) });
   return out;
 }
 
@@ -84,7 +98,7 @@ function printInFrame(html: string) {
  * roll's own size. The barcode is drawn to a <canvas> and printed as a PNG —
  * this avoids SVG namespace issues when serializing into the print page.
  */
-export const BarcodeStickerDialog = ({ open, onClose, product, print }: Props) => {
+export const BarcodeStickerDialog = ({ open, onClose, product, print, currency }: Props) => {
   // Keyed on what is printed, not the object — a caller building `variants`
   // inline would otherwise reset the copies on every render.
   const entrySig = JSON.stringify(entriesFor(product));
@@ -100,6 +114,7 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print }: Props) =
   const [customW, setCustomW] = useState(String(DEFAULT_LABEL.width));
   const [customH, setCustomH] = useState(String(DEFAULT_LABEL.height));
   const [caption, setCaption] = useState(false);
+  const [showPrice, setShowPrice] = useState(false);
   const [rotate, setRotate] = useState(false);
 
   // localStorage only after mount (hydration).
@@ -112,6 +127,7 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print }: Props) =
     try {
       setCaption(localStorage.getItem(CAPTION_KEY) === "1");
       setRotate(localStorage.getItem(LABEL_ROTATE_KEY) === "1");
+      setShowPrice(localStorage.getItem(PRICE_KEY) === "1");
     } catch { /* ignore */ }
   }, []);
 
@@ -177,6 +193,13 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print }: Props) =
     try { localStorage.setItem(CAPTION_KEY, on ? "1" : "0"); } catch { /* ignore */ }
   };
 
+  const togglePrice = (on: boolean) => {
+    setShowPrice(on);
+    try { localStorage.setItem(PRICE_KEY, on ? "1" : "0"); } catch { /* ignore */ }
+  };
+  const priceText = (e: Entry | null) => (showPrice && e?.price != null ? formatMoney(e.price, currency) : null);
+  const anyPrice = entries.some((e) => e.price != null);
+
   const toggleRotate = (on: boolean) => {
     setRotate(on);
     try { localStorage.setItem(LABEL_ROTATE_KEY, on ? "1" : "0"); } catch { /* ignore */ }
@@ -185,7 +208,7 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print }: Props) =
   const doPrint = async () => {
     if (!total || customBad) return;
     const html = buildLabelPrintHtml({
-      items: chosen.map((e) => ({ imageUrl: images[e.barcode!]!, copies: countOf(e.key), caption: caption ? e.caption : null })),
+      items: chosen.map((e) => ({ imageUrl: images[e.barcode!]!, copies: countOf(e.key), caption: caption ? e.caption : null, price: priceText(e) })),
       size,
       rotate,
     });
@@ -225,6 +248,11 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print }: Props) =
                 )}
                 {previewImg && (
                   <img src={previewImg} alt="barcode" className="w-full min-h-0 flex-1 object-contain" />
+                )}
+                {priceText(preview) && (
+                  <div className="w-full text-center font-extrabold truncate leading-tight" style={{ fontSize: Math.max(9, scale * (size.height < 25 ? 3.2 : 3.9)) }}>
+                    {priceText(preview)}
+                  </div>
                 )}
               </div>
             </div>
@@ -302,6 +330,14 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print }: Props) =
             <label className="flex items-center justify-between gap-3 text-sm">
               <span>Print the name above the barcode</span>
               <Switch checked={caption} onCheckedChange={toggleCaption} />
+            </label>
+
+            <label className="flex items-start justify-between gap-3 text-sm">
+              <span>
+                Print the price below the barcode
+                {!anyPrice && <span className="block text-xs text-muted-foreground">No selling price is set for this product.</span>}
+              </span>
+              <Switch checked={showPrice} onCheckedChange={togglePrice} />
             </label>
 
             <label className="flex items-start justify-between gap-3 text-sm">
