@@ -1139,8 +1139,9 @@ export default function Products() {
             ...stickerProduct,
             // Archived variants stay off the sticker list, as they do off the till.
             variants: (stickerProduct.product_variants ?? []).filter((v) => (v as { is_active?: boolean }).is_active !== false)
-              .map((v, i) => ({ id: v.id ?? `v${i}`, name: v.name, barcode: v.barcode ?? null })),
+              .map((v, i) => ({ id: v.id ?? `v${i}`, name: v.name, barcode: v.barcode ?? null, price_override: v.price_override ?? null })),
           }}
+          currency={cur}
           print={printLabelHtml}
         />
       )}

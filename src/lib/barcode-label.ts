@@ -98,6 +98,8 @@ export interface LabelPrintItem {
   copies: number;
   /** Printed above the barcode when given (product / variant name). */
   caption?: string | null;
+  /** Printed under the barcode when given, already formatted ("Rs 1,250"). */
+  price?: string | null;
 }
 
 /**
@@ -117,7 +119,8 @@ export function buildLabelPrintHtml(opts: {
     const copies = Math.max(0, Math.min(left, Math.floor(it.copies) || 0));
     left -= copies;
     const caption = it.caption?.trim() ? `<div class="cap">${esc(it.caption.trim())}</div>` : "";
-    const one = `<div class="sticker"><div class="face">${caption}<div class="code"><img src="${it.imageUrl}" alt="barcode" /></div></div></div>`;
+    const price = it.price?.trim() ? `<div class="price">${esc(it.price.trim())}</div>` : "";
+    const one = `<div class="sticker"><div class="face">${caption}<div class="code"><img src="${it.imageUrl}" alt="barcode" /></div>${price}</div></div>`;
     return Array.from({ length: copies }, () => one).join("");
   }).join("");
   return `<!doctype html><html><head><meta charset="utf-8"><title>Barcode</title>
@@ -139,6 +142,10 @@ export function buildLabelPrintHtml(opts: {
   .cap {
     width: 100%; text-align: center; font-size: ${h < 25 ? 7 : 8}pt; font-weight: 700; line-height: 1.1;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 0.5mm; color: #000;
+  }
+  .price {
+    width: 100%; text-align: center; font-size: ${h < 25 ? 9 : 11}pt; font-weight: 800; line-height: 1.1;
+    white-space: nowrap; overflow: hidden; margin-top: 0.5mm; color: #000;
   }
   .code { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
   .code img { width: 100%; height: 100%; object-fit: contain; display: block; image-rendering: pixelated; }
