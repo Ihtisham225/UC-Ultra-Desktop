@@ -1,3 +1,4 @@
+import { offLabel, offPercent, productSellingPrice, validDiscounted } from "@/lib/discount";
 import { printLabelHtml } from "@/lib/printThermal";
 import { BulkPriceDialog } from "@/components/BulkPriceDialog";
 import { productMatchesSearch } from "@/lib/product-search";
@@ -422,6 +423,11 @@ export default function Products() {
     const typedCost = cafe && !usesRecipes(currentShop)
       && ["on_spot", "prepared"].includes(cafeKindOf({ is_service: (editing as { is_service?: boolean }).is_service, recipe_mode: editing.recipe?.mode ?? null, is_sellable: editing.is_sellable }));
     if (recipe && "error" in recipe) return toast.error(recipe.error);
+    const typedDiscount = (editing as { discounted_price?: number | null }).discounted_price;
+    if (currentShop.discount_prices_enabled && typedDiscount != null && Number.isFinite(Number(typedDiscount))
+        && Number(typedDiscount) >= (Number(editing.price) || 0)) {
+      return toast.error("The discounted price has to be below the selling price.");
+    }
 
     const sku = (editing.sku?.trim()) || generateSku(name);
     const barcode = editing.barcode?.trim() || generateBarcode();
@@ -446,6 +452,9 @@ export default function Products() {
       brand: editing.brand ?? null,
       brand_id: editing.brand_id ?? null,
       price: Number(editing.price) || 0,
+      // A plain column, so it rides the product row offline. Carried through
+      // while the shop's switch is off, so turning it off never wipes it.
+      discounted_price: validDiscounted(Number(editing.price) || 0, typedDiscount),
       // "Sold at the till" — a plain column, so it rides the product row offline.
       ...(cafe ? { is_sellable: editing.is_sellable !== false } : {}),
       ...(typedCost && !currentShop.price_by_markup
@@ -1055,7 +1064,20 @@ export default function Products() {
                       </td>
                       <td data-label={t("common.price")} className="px-3 py-2.5 text-end font-semibold tabular-nums">
                         {/* An unpriced raw material reads as blank, not "PKR 0.00". */}
-                        {Number(p.price) > 0 ? formatMoney(p.price, cur) : <span className="text-muted-foreground font-normal">—</span>}
+                        {(() => {
+                          if (!(Number(p.price) > 0)) return <span className="text-muted-foreground font-normal">—</span>;
+                          const sp = productSellingPrice(!!currentShop?.discount_prices_enabled, p.price, (p as { discounted_price?: number | null }).discounted_price);
+                          if (sp.list_price == null) return formatMoney(p.price, cur);
+                          return (
+                            <span className="inline-flex flex-col items-end leading-tight">
+                              <span>{formatMoney(sp.price, cur)}</span>
+                              <span className="text-[11px] font-normal text-muted-foreground">
+                                <s>{formatMoney(sp.list_price, cur)}</s>{" "}
+                                <span className="text-success font-semibold">{offLabel(offPercent(sp.list_price, sp.price), false)}</span>
+                              </span>
+                            </span>
+                          );
+                        })()}
                       </td>
                       <td data-label={t("common.stock")} className={`px-3 py-2.5 text-end font-semibold tabular-nums ${low ? "text-warning" : ""}`}>
                         {p.is_service ? null : <>{formatQty(stock)} <span className="text-xs font-normal text-muted-foreground">{p.unit}</span></>}
@@ -1142,6 +1164,7 @@ export default function Products() {
               .map((v, i) => ({ id: v.id ?? `v${i}`, name: v.name, barcode: v.barcode ?? null, price_override: v.price_override ?? null })),
           }}
           currency={cur}
+          discounts={!!currentShop?.discount_prices_enabled}
           print={printLabelHtml}
         />
       )}

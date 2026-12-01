@@ -11,7 +11,8 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Printer } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
-import { formatMoney } from "@/lib/format";
+import { formatAmount, formatMoney } from "@/lib/format";
+import { offLabel, offPercent, productSellingPrice, variantSellingPrice } from "@/lib/discount";
 import {
   buildLabelPrintHtml, cleanLabelSize, DEFAULT_LABEL, LABEL_PRESETS, MAX_STICKERS, LABEL_ROTATE_KEY, labelKey, labelPageSize, readLabelSize, storeLabelSize,
   type LabelSize,
@@ -26,11 +27,15 @@ interface Props {
     barcode: string | null;
     /** Selling price, printed when the shop turns the price on. */
     price?: number | string | null;
+    /** Discounted price (lib/discount) — used while `discounts` is on. */
+    discounted_price?: number | string | null;
     /** Each variant prints its own barcode (Small / Medium / Large) and its own price when it has one. */
     variants?: { id: string; name: string; barcode: string | null; price_override?: number | string | null }[];
   };
   /** The shop's currency, for the price line. */
   currency?: string;
+  /** Settings → Shop → "Discounted prices" is on: stickers can print the discount. */
+  discounts?: boolean;
   /**
    * How the page reaches the printer. `page` is the PAGE size (the label, or
    * the label on its side when rotated). Omitted: a hidden frame + the browser's print dialog.
@@ -40,6 +45,7 @@ interface Props {
 
 const CAPTION_KEY = "ucu.labelCaption";
 const PRICE_KEY = "ucu.labelPrice";
+const DISCOUNT_KEY = "ucu.labelDiscount";
 
 interface Entry {
   key: string;
@@ -48,8 +54,10 @@ interface Entry {
   /** Printed above the barcode when names are on. */
   caption: string;
   barcode: string | null;
-  /** Selling price for this row; null = none set. */
+  /** Selling price for this row (discount applied); null = none set. */
   price: number | null;
+  /** Its normal price when a discount is in force; null = none. */
+  list: number | null;
 }
 
 const priceOf = (v: number | string | null | undefined): number | null => {
@@ -59,13 +67,20 @@ const priceOf = (v: number | string | null | undefined): number | null => {
 };
 
 /** The product's own barcode first (when it has one), then every variant's. */
-function entriesFor(product: Props["product"]): Entry[] {
+function entriesFor(product: Props["product"], discounts: boolean): Entry[] {
   const out: Entry[] = [];
   const vs = product.variants ?? [];
+  const base = priceOf(product.price);
+  // Same rule as the till (lib/discount): what it sells at, and what it would have.
+  const own = base == null ? null : productSellingPrice(discounts, base, product.discounted_price);
   if (product.barcode || !vs.length) {
-    out.push({ key: "product", label: vs.length ? `${product.name} (product)` : product.name, caption: product.name, barcode: product.barcode, price: priceOf(product.price) });
+    out.push({ key: "product", label: vs.length ? `${product.name} (product)` : product.name, caption: product.name, barcode: product.barcode, price: own?.price ?? null, list: own?.list_price ?? null });
   }
-  for (const v of vs) out.push({ key: v.id, label: v.name, caption: `${product.name} · ${v.name}`, barcode: v.barcode, price: priceOf(v.price_override) ?? priceOf(product.price) });
+  for (const v of vs) {
+    const override = priceOf(v.price_override);
+    const sp = base == null && override == null ? null : variantSellingPrice(discounts, base ?? override, base == null ? null : product.discounted_price, override);
+    out.push({ key: v.id, label: v.name, caption: `${product.name} · ${v.name}`, barcode: v.barcode, price: sp?.price ?? null, list: sp?.list_price ?? null });
+  }
   return out;
 }
 
@@ -98,10 +113,10 @@ function printInFrame(html: string) {
  * roll's own size. The barcode is drawn to a <canvas> and printed as a PNG —
  * this avoids SVG namespace issues when serializing into the print page.
  */
-export const BarcodeStickerDialog = ({ open, onClose, product, print, currency }: Props) => {
+export const BarcodeStickerDialog = ({ open, onClose, product, print, currency, discounts = false }: Props) => {
   // Keyed on what is printed, not the object — a caller building `variants`
   // inline would otherwise reset the copies on every render.
-  const entrySig = JSON.stringify(entriesFor(product));
+  const entrySig = JSON.stringify(entriesFor(product, discounts));
   const entries = useMemo(() => JSON.parse(entrySig) as Entry[], [entrySig]);
   /** Copies per entry, as typed; a blank or 0 skips it. */
   const [copies, setCopies] = useState<Record<string, string>>({});
@@ -115,6 +130,7 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print, currency }
   const [customH, setCustomH] = useState(String(DEFAULT_LABEL.height));
   const [caption, setCaption] = useState(false);
   const [showPrice, setShowPrice] = useState(false);
+  const [showDiscount, setShowDiscount] = useState(false);
   const [rotate, setRotate] = useState(false);
 
   // localStorage only after mount (hydration).
@@ -128,6 +144,7 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print, currency }
       setCaption(localStorage.getItem(CAPTION_KEY) === "1");
       setRotate(localStorage.getItem(LABEL_ROTATE_KEY) === "1");
       setShowPrice(localStorage.getItem(PRICE_KEY) === "1");
+      setShowDiscount(localStorage.getItem(DISCOUNT_KEY) === "1");
     } catch { /* ignore */ }
   }, []);
 
@@ -198,6 +215,16 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print, currency }
     try { localStorage.setItem(PRICE_KEY, on ? "1" : "0"); } catch { /* ignore */ }
   };
   const priceText = (e: Entry | null) => (showPrice && e?.price != null ? formatMoney(e.price, currency) : null);
+  const toggleDiscount = (on: boolean) => {
+    setShowDiscount(on);
+    try { localStorage.setItem(DISCOUNT_KEY, on ? "1" : "0"); } catch { /* ignore */ }
+  };
+  const anyDiscount = entries.some((e) => e.list != null);
+  /** The normal price (cut through) and the % off, when the discount is to be printed. */
+  const discountOf = (e: Entry | null) =>
+    showDiscount && e?.list != null && e.price != null
+      ? { original: formatAmount(e.list, currency), off: offLabel(offPercent(e.list, e.price)), price: formatMoney(e.price, currency) }
+      : null;
   const anyPrice = entries.some((e) => e.price != null);
 
   const toggleRotate = (on: boolean) => {
@@ -208,7 +235,7 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print, currency }
   const doPrint = async () => {
     if (!total || customBad) return;
     const html = buildLabelPrintHtml({
-      items: chosen.map((e) => ({ imageUrl: images[e.barcode!]!, copies: countOf(e.key), caption: caption ? e.caption : null, price: priceText(e) })),
+      items: chosen.map((e) => ({ imageUrl: images[e.barcode!]!, copies: countOf(e.key), caption: caption ? e.caption : null, price: discountOf(e)?.price ?? priceText(e), original: discountOf(e)?.original ?? null, off: discountOf(e)?.off ?? null })),
       size,
       rotate,
     });
@@ -249,11 +276,24 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print, currency }
                 {previewImg && (
                   <img src={previewImg} alt="barcode" className="w-full min-h-0 flex-1 object-contain" />
                 )}
-                {priceText(preview) && (
-                  <div className="w-full text-center font-extrabold truncate leading-tight" style={{ fontSize: Math.max(9, scale * (size.height < 25 ? 3.2 : 3.9)) }}>
-                    {priceText(preview)}
-                  </div>
-                )}
+                {(() => {
+                  const d = discountOf(preview);
+                  const text = d?.price ?? priceText(preview);
+                  if (!text) return null;
+                  return (
+                    <>
+                      {d && (
+                        <div className="w-full text-center font-bold truncate leading-tight" style={{ fontSize: Math.max(8, scale * 2.8) }}>
+                          <s>{d.original}</s>{" "}
+                          <span className="inline-block bg-black text-white px-1 rounded-sm">{d.off}</span>
+                        </div>
+                      )}
+                      <div className="w-full text-center font-extrabold truncate leading-tight" style={{ fontSize: Math.max(9, scale * (size.height < 25 ? 3.2 : 3.9)) }}>
+                        {text}
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             </div>
 
@@ -339,6 +379,20 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print, currency }
               </span>
               <Switch checked={showPrice} onCheckedChange={togglePrice} />
             </label>
+
+            {discounts && (
+              <label className="flex items-start justify-between gap-3 text-sm">
+                <span>
+                  Print the discount
+                  <span className="block text-xs text-muted-foreground">
+                    {anyDiscount
+                      ? "The normal price cut through, the discounted price and the % off."
+                      : "This product has no discounted price."}
+                  </span>
+                </span>
+                <Switch checked={showDiscount} onCheckedChange={toggleDiscount} />
+              </label>
+            )}
 
             <label className="flex items-start justify-between gap-3 text-sm">
               <span>

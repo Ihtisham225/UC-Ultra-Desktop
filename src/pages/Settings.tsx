@@ -101,6 +101,7 @@ export default function Settings() {
   const [chequeDays, setChequeDays] = useState("10");
   const [daybookOn, setDaybookOn] = useState(false);
   const [priceByMarkup, setPriceByMarkup] = useState(false);
+  const [discountPrices, setDiscountPrices] = useState(false);
   const [productLook, setProductLook] = useState(false);
   const [dateFormat, setDateFormat] = useState<string>(DEFAULT_DATE_FORMAT);
   const [timeFormat, setTimeFormat] = useState<string>(DEFAULT_TIME_FORMAT);
@@ -167,6 +168,7 @@ export default function Settings() {
       setChequeDays(String(currentShop.cheque_reminder_days ?? 10));
       setDaybookOn(!!currentShop.daybook_enabled);
       setPriceByMarkup(!!currentShop.price_by_markup);
+      setDiscountPrices(!!currentShop.discount_prices_enabled);
       setProductLook(!!currentShop.product_look_enabled);
       setDateFormat(isDateFormat(currentShop.date_format) ? currentShop.date_format : DEFAULT_DATE_FORMAT);
       setTimeFormat(currentShop.time_format === "24h" ? "24h" : DEFAULT_TIME_FORMAT);
@@ -281,6 +283,7 @@ export default function Settings() {
         cheque_reminder_days: Math.min(90, Math.max(0, parseInt(chequeDays, 10) || 0)),
         daybook_enabled: daybookOn,
         price_by_markup: priceByMarkup,
+        discount_prices_enabled: discountPrices,
         product_look_enabled: productLook,
         date_format: dateFormat,
         time_format: timeFormat,
@@ -828,6 +831,20 @@ export default function Settings() {
                       </p>
                     </div>
                     <Switch checked={priceByMarkup} onCheckedChange={setPriceByMarkup} disabled={!canEditShop} />
+                  </div>
+                )}
+                {storeType !== "handicraft" && (
+                  <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+                    <div>
+                      <Label>Discounted prices</Label>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Each product can carry a discounted price next to its normal price, and the % off is
+                        worked out for you (8,000 → 4,000 is 50% off). The till sells at the discounted
+                        price, and the bill and barcode stickers can show the normal price cut through with
+                        the % off. Off: every product sells at its normal price again — nothing is lost.
+                      </p>
+                    </div>
+                    <Switch checked={discountPrices} onCheckedChange={setDiscountPrices} disabled={!canEditShop} />
                   </div>
                 )}
                 {storeType !== "handicraft" && (

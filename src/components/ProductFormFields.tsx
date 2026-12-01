@@ -22,6 +22,7 @@ import { DateInput } from "@/components/DateInput";
 import { ProductLookField } from "@/components/ProductLook";
 import { formatMoney } from "@/lib/format";
 import { costBaseFor, markupFromPrice, priceFromMarkup, type PurchaseCosts } from "@/lib/purchase-costs";
+import { offLabel, offPercent } from "@/lib/discount";
 
 /**
  * Shape the shared fields read/write. Deliberately loose so both the Products
@@ -32,6 +33,8 @@ export interface ProductFormValue {
   sku?: string | null;
   barcode?: string | null;
   price?: number;
+  /** Discounted-price shops: what the till sells at instead of `price` (lib/discount). */
+  discounted_price?: number | null;
   /** Price-by-markup shops: the % on the current cost. */
   markup_percent?: number | null;
   /**
@@ -168,6 +171,12 @@ export function ProductFormFields<T extends ProductFormValue>({
   // What it cost last time: the cost saved on the product, else the latest purchase.
   const previousCost = costBaseFor(undefined, savedCost, purchaseCosts);
   const costBase = costBaseFor(value.current_cost, savedCost, purchaseCosts);
+  // Settings → Shop → "Discounted prices": a second price the till sells at.
+  const discountOn = !!currentShop?.discount_prices_enabled;
+  const listPrice = value.price == null || !Number.isFinite(Number(value.price)) ? null : Number(value.price);
+  const discounted = value.discounted_price == null || !Number.isFinite(Number(value.discounted_price)) ? null : Number(value.discounted_price);
+  const pctOff = listPrice != null && discounted != null ? offPercent(listPrice, discounted) : null;
+  const discountBad = discounted != null && (listPrice == null || discounted >= listPrice);
   const latestDiffers =
     purchaseCosts?.latest != null && costBase != null && Math.abs(purchaseCosts.latest - costBase) >= 0.01;
 
@@ -360,6 +369,52 @@ export function ProductFormFields<T extends ProductFormValue>({
           </>
         )}
       </div>
+
+      {discountOn && (
+        <div className="rounded-lg border bg-muted/20 p-3 space-y-2">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label>Discounted price</Label>
+              <Input
+                type="number" step="0.01" min="0"
+                value={value.discounted_price ?? ""}
+                placeholder="No discount"
+                onChange={(e) => {
+                  const d = e.target.value === "" ? null : parseFloat(e.target.value);
+                  set({ discounted_price: d != null && Number.isFinite(d) ? d : null });
+                }}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>% off</Label>
+              <Input
+                type="number" step="0.1" min="0" max="100"
+                // Worked out from the two prices; typing a % sets the discounted price instead.
+                value={pctOff ?? ""}
+                placeholder="—"
+                disabled={listPrice == null || listPrice <= 0}
+                onChange={(e) => {
+                  const pct = e.target.value === "" ? null : parseFloat(e.target.value);
+                  if (pct == null || !Number.isFinite(pct) || listPrice == null) return set({ discounted_price: null });
+                  const clamped = Math.min(100, Math.max(0, pct));
+                  set({ discounted_price: Math.round(listPrice * (1 - clamped / 100) * 100) / 100 });
+                }}
+              />
+            </div>
+          </div>
+          {discountBad ? (
+            <p className="text-xs text-destructive">The discounted price has to be below the selling price.</p>
+          ) : pctOff != null && listPrice != null && discounted != null ? (
+            <p className="text-xs text-muted-foreground">
+              Sells at <b className="text-foreground">{formatMoney(discounted, cur)}</b> instead of{" "}
+              <s>{formatMoney(listPrice, cur)}</s> — <b className="text-success">{offLabel(pctOff, false)}</b>.
+              {(value.variants?.length ?? 0) > 0 ? " Variants with their own price get the same % off." : ""}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">Leave empty to sell at the selling price.</p>
+          )}
+        </div>
+      )}
 
       <div className={`grid grid-cols-1 gap-3 ${isService ? "sm:grid-cols-1" : "sm:grid-cols-2"}`}>
         <div className="space-y-1.5">

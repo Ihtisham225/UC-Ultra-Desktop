@@ -100,6 +100,10 @@ export interface LabelPrintItem {
   caption?: string | null;
   /** Printed under the barcode when given, already formatted ("Rs 1,250"). */
   price?: string | null;
+  /** The normal price, printed cut through before `price` (lib/discount). */
+  original?: string | null;
+  /** "50% OFF", printed as a black tag after the price. */
+  off?: string | null;
 }
 
 /**
@@ -119,7 +123,12 @@ export function buildLabelPrintHtml(opts: {
     const copies = Math.max(0, Math.min(left, Math.floor(it.copies) || 0));
     left -= copies;
     const caption = it.caption?.trim() ? `<div class="cap">${esc(it.caption.trim())}</div>` : "";
-    const price = it.price?.trim() ? `<div class="price">${esc(it.price.trim())}</div>` : "";
+    // A discount takes its own line above the price — on one line the % off
+    // runs off a 50 mm label.
+    const was = it.original?.trim()
+      ? `<div class="was-row"><s class="was">${esc(it.original.trim())}</s>${it.off?.trim() ? ` <span class="off">${esc(it.off.trim())}</span>` : ""}</div>`
+      : "";
+    const price = it.price?.trim() ? `${was}<div class="price">${esc(it.price.trim())}</div>` : "";
     const one = `<div class="sticker"><div class="face">${caption}<div class="code"><img src="${it.imageUrl}" alt="barcode" /></div>${price}</div></div>`;
     return Array.from({ length: copies }, () => one).join("");
   }).join("");
@@ -147,6 +156,8 @@ export function buildLabelPrintHtml(opts: {
     width: 100%; text-align: center; font-size: ${h < 25 ? 9 : 11}pt; font-weight: 800; line-height: 1.1;
     white-space: nowrap; overflow: hidden; margin-top: 0.5mm; color: #000;
   }
+  .was-row { width: 100%; text-align: center; font-size: ${h < 25 ? 7 : 8}pt; font-weight: 700; line-height: 1.15; white-space: nowrap; overflow: hidden; margin-top: 0.4mm; color: #000; }
+  .was-row .off { background: #000; color: #fff; padding: 0 0.6mm; border-radius: 0.4mm; }
   .code { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
   .code img { width: 100%; height: 100%; object-fit: contain; display: block; image-rendering: pixelated; }
 </style></head><body>${stickers}

@@ -44,6 +44,8 @@ interface Line {
   unit_label: string | null;
   /** Base units per billed unit; 1 when it IS the base unit. */
   unit_factor: number;
+  /** Normal base-unit price when it was sold at a discounted price (lib/discount) — carried through. */
+  list_price?: number | null;
   imei1?: string | null;
   imei2?: string | null;
   /**
@@ -86,6 +88,7 @@ export interface EditableSale {
     line_total: number;
     unit_label?: string | null;
     unit_factor?: number | null;
+    list_price?: number | null;
     imei1?: string | null;
     imei2?: string | null;
     returned_quantity?: number | null;
@@ -177,6 +180,7 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
           unit_price: String(round2(s.unitPrice)),
           unit_label: it.unit_label ?? null,
           unit_factor: s.converted ? Number(it.unit_factor) : 1,
+          list_price: it.list_price ?? null,
           imei1: it.imei1,
           imei2: it.imei2,
           amount: Number(it.line_total),
@@ -341,6 +345,8 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
           unit_price: num(l.unit_price) / l.unit_factor,
           unit_label: l.unit_label,
           unit_factor: l.unit_factor > 1 ? l.unit_factor : null,
+          // The server keeps it only while the line is still below it.
+          ...(l.list_price != null ? { list_price: l.list_price } : {}),
           imei1: l.imei1 ?? null,
           imei2: l.imei2 ?? null,
           ...(l.returned_quantity ? { returned_quantity: l.returned_quantity } : {}),
