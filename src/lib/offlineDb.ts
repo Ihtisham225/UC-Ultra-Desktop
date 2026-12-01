@@ -5,6 +5,8 @@ export interface CachedProduct {
   name: string
   barcode: string | null
   price: number
+  /** The normal price while a discount is in force (lib/discount); null/absent = none. */
+  list_price?: number | null
   stock: number
   shop_id: string
   imei1?: string | null
@@ -36,6 +38,8 @@ export interface CachedVariant {
   sku: string | null
   barcode: string | null
   price_override: number | null
+  /** The normal price while a discount is in force (lib/discount); null/absent = none. */
+  list_price?: number | null
   stock: number
   imei1?: string | null
   imei2?: string | null

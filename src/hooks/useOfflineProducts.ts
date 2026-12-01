@@ -4,6 +4,7 @@ import { syncNow } from '@/lib/syncEngine'
 import type { CachedProduct, CachedVariant } from '@/lib/offlineDb'
 import { locationPath, type LocationRow } from '@/lib/storage-locations'
 import { bookFromRows, makeableCount } from '@/lib/recipe'
+import { productSellingPrice, variantSellingPrice } from '@/lib/discount'
 
 // Raw synced rows (snake_case, from /api/sync/pull) as they land in the local store.
 interface ProductRow { id: string; name: string; barcode: string | null; price: number | string; stock: number | string; shop_id: string; is_active?: boolean; is_sellable?: boolean }
@@ -17,7 +18,7 @@ interface VariantRow { id: string; product_id: string; name: string; sku: string
  * background; this hook just assembles them into the CachedProduct shape POS
  * expects and re-reads whenever the local store changes. Works fully offline.
  */
-export function useOfflineProducts(shopId: string | undefined) {
+export function useOfflineProducts(shopId: string | undefined, discountsOn = false) {
   const [products, setProducts] = useState<CachedProduct[]>([])
   const [isOnline, setIsOnline] = useState(navigator.onLine)
   const [lastSynced, setLastSynced] = useState<Date | null>(null)
@@ -58,17 +59,25 @@ export function useOfflineProducts(shopId: string | undefined) {
       const order = new Map(unitRows.map((u) => [u.id, u.sort_order ?? 0]))
       arr.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
     }
+    // Settings → Shop → "Discounted prices": sell at the discounted price,
+    // remember the normal one for the slip (lib/discount).
+    const prodById = new Map(prods.map((p) => [p.id, p as ProductRow & { discounted_price?: number | string | null }]))
     const variantsByProduct = new Map<string, CachedVariant[]>()
     for (const v of vars) {
       if (v.is_active === false) continue
       const arr = variantsByProduct.get(v.product_id) ?? []
+      const parent = prodById.get(v.product_id)
+      const own = v.price_override === null || v.price_override === undefined ? null : Number(v.price_override)
+      const sp = parent ? variantSellingPrice(discountsOn, parent.price, parent.discounted_price, own) : { price: own ?? 0, list_price: null }
       arr.push({
         id: v.id,
         product_id: v.product_id,
         name: v.name,
         sku: v.sku,
         barcode: v.barcode,
-        price_override: v.price_override === null || v.price_override === undefined ? null : Number(v.price_override),
+        // No price of its own = null, falling back to the product's (already discounted) price.
+        price_override: own === null ? null : sp.price,
+        list_price: sp.list_price,
         stock: Number(v.stock),
         imei1: (v as { imei1?: string | null }).imei1 ?? null,
         imei2: (v as { imei2?: string | null }).imei2 ?? null,
@@ -81,11 +90,14 @@ export function useOfflineProducts(shopId: string | undefined) {
     const merged: CachedProduct[] = prods
       // "Sold at the till" off = raw materials and shop-use items (cafe shops).
       .filter((p) => p.is_active !== false && p.is_sellable !== false)
-      .map((p) => ({
+      .map((p) => {
+        const sp = productSellingPrice(discountsOn, p.price, (p as { discounted_price?: number | string | null }).discounted_price)
+        return {
         id: p.id,
         name: p.name,
         barcode: p.barcode,
-        price: Number(p.price),
+        price: sp.price,
+        list_price: sp.list_price,
         stock: makeableCount(book, p.id, (id) => stockById.get(id) ?? 0) ?? Number(p.stock),
         shop_id: shopId,
         imei1: (p as { imei1?: string | null }).imei1 ?? null,
@@ -111,10 +123,11 @@ export function useOfflineProducts(shopId: string | undefined) {
         units: unitsByProduct.get(p.id) ?? [],
         variants: variantsByProduct.get(p.id) ?? [],
         _syncedAt: Date.now(),
-      }))
+      }
+      })
       .sort((a, b) => a.name.localeCompare(b.name))
     setProducts(merged)
-  }, [shopId])
+  }, [shopId, discountsOn])
 
   // Force a pull+push, then re-read from the store.
   const refresh = useCallback(async () => {

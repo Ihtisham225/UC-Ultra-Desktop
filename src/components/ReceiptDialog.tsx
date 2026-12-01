@@ -20,6 +20,7 @@ import { matchPosShortcut, shortcutLabel } from "@/lib/pos-shortcuts";
 import { useIsMac } from "@/hooks/useIsMac";
 import { fmtDateTime } from "@/lib/date-format";
 import { billReturnTotals, hasBillReturns, returnedLines, takenLine } from "@/lib/bill-returns";
+import { billSaving, lineDiscount, offLabel } from "@/lib/discount";
 
 const escapeHtml = (value: string) =>
   value
@@ -28,6 +29,17 @@ const escapeHtml = (value: string) =>
     .replace(/>/g, "&gt;")
     .replace(/\"/g, "&quot;")
     .replace(/'/g, "&#39;");
+
+/**
+ * Sold at a discounted price (lib/discount): the normal price cut through and
+ * the % off, under the line. Printed per billed unit, like the @ column.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- receipt lines are loosely typed throughout
+const discountRow = (item: any, currency: string): string => {
+  const d = lineDiscount(item);
+  if (!d) return "";
+  return `<tr class="sub"><td colspan="5">Was <s>${escapeHtml(formatAmount(d.originalUnitPrice, currency))}</s> &middot; <b>${escapeHtml(offLabel(d.pct))}</b></td></tr>`;
+};
 
 const withLineBreaks = (value?: string | null) => escapeHtml(value ?? "").replace(/\n/g, "<br />");
 
@@ -167,6 +179,7 @@ const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: { sale: 
                 <td class="r">${escapeHtml(formatAmount(sold.unitPrice, currency))}</td>
                 <td class="a">${escapeHtml(formatAmount(item.line_total, currency))}</td>
               </tr>
+              ${discountRow(item, currency)}
               ${imeis}`;
           })
           .join("")}
@@ -207,6 +220,9 @@ const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: { sale: 
         ]
       : []),
     `<div class="row"><span>${returnTotals ? "Net" : "Subtotal"}</span><span class="value">${escapeHtml(formatMoney(sale.subtotal, currency))}</span></div>`,
+    billSaving(sale.items ?? []) > 0
+      ? `<div class="row"><span>You saved</span><span class="value">${escapeHtml(formatMoney(billSaving(sale.items ?? []), currency))}</span></div>`
+      : "",
     Number(sale.discount) > 0
       ? `<div class="row"><span>Discount</span><span class="value">-${escapeHtml(formatMoney(sale.discount, currency))}</span></div>`
       : "",
@@ -588,6 +604,12 @@ export const ReceiptPaper = ({
                   <td className="py-0.5 pe-1 text-end tabular-nums break-words">{formatAmount(sold.unitPrice, cur)}</td>
                   <td className="py-0.5 text-end tabular-nums break-words">{formatAmount(it.line_total, cur)}</td>
                 </tr>
+                {(() => {
+                  const d = lineDiscount(it);
+                  return d ? (
+                    <tr><td colSpan={5} className="pb-0.5 text-[10px]">Was <s>{formatAmount(d.originalUnitPrice, cur)}</s> · <b>{offLabel(d.pct)}</b></td></tr>
+                  ) : null;
+                })()}
                 {imeis.map((v: string, k: number) => (
                   <tr key={k}><td colSpan={5} className="pb-0.5 text-[10px]">IMEI {v}</td></tr>
                 ))}
@@ -633,6 +655,9 @@ export const ReceiptPaper = ({
           );
         })()}
         <div className="flex justify-between gap-2"><span>{hasBillReturns(sale.items) ? "Net" : "Subtotal"}</span><span className="tabular-nums text-right">{formatMoney(sale.subtotal, cur)}</span></div>
+        {billSaving(sale.items ?? []) > 0 && (
+          <div className="flex justify-between gap-2"><span>You saved</span><span className="tabular-nums text-right">{formatMoney(billSaving(sale.items ?? []), cur)}</span></div>
+        )}
         {Number(sale.discount) > 0 && (
           <div className="flex justify-between gap-2"><span>Discount</span><span className="tabular-nums text-right">-{formatMoney(sale.discount, cur)}</span></div>
         )}

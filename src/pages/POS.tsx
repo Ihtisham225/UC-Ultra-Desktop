@@ -1,3 +1,4 @@
+import { offLabel, offPercent, storedListPrice } from "@/lib/discount";
 import {
   defaultTillOrderType,
   effectiveTillOrderType,
@@ -67,6 +68,8 @@ interface Variant {
   sku: string | null;
   barcode: string | null;
   price_override: number | null;
+  /** Normal price while a discount is in force (lib/discount). */
+  list_price?: number | null;
   stock: number;
   imei1?: string | null;
   imei2?: string | null;
@@ -80,6 +83,8 @@ interface Product {
   name: string;
   barcode: string | null;
   price: number;
+  /** Normal price while a discount is in force (lib/discount). */
+  list_price?: number | null;
   stock: number;
   imei1?: string | null;
   imei2?: string | null;
@@ -146,6 +151,11 @@ interface CartItem {
   /** Price of one BASE unit, so changing unit can re-price the line. */
   base_price: number;
   /**
+   * Normal price of one BASE unit when the product is on a discounted price
+   * (lib/discount) — written on the bill line so the slip prints it struck through.
+   */
+  list_price?: number | null;
+  /**
    * Sold by amount: what the customer is paying for this line ("24 for
    * Rs 1000"). The price per item was worked out from it; it's dropped the
    * moment the quantity, price or unit is changed by hand. See lib/sell-by-amount.
@@ -208,7 +218,7 @@ export default function POS() {
     description: "Ring up sales, scan barcodes, apply discounts and print receipts from any device.",
   });
   const formatMoney = useFormatMoney();
-  const { products, isOnline, lastSynced, refresh } = useOfflineProducts(currentShop?.id);
+  const { products, isOnline, lastSynced, refresh } = useOfflineProducts(currentShop?.id, !!currentShop?.discount_prices_enabled);
   // Settings → Shop → "Product photo or colour": off, the till looks as it always did.
   const lookOn = !!currentShop?.product_look_enabled;
   // For the photo / colour on cart lines.
@@ -429,6 +439,8 @@ export default function POS() {
     else if (exp === "soon") toast.warning(`${p.name} expires within 30 days`);
     const key = v ? v.id : p.id;
     const unit_price = v ? Number(v.price_override ?? p.price) : Number(p.price);
+    // The normal price while a discount is in force (Settings → Shop → Discounted prices).
+    const list_price = v ? (v.list_price ?? null) : (p.list_price ?? null);
     const display_name = v ? `${p.name} — ${v.name}` : p.name;
     setCart((prev) => {
       const existing = prev.find((c) => c.key === key);
@@ -460,6 +472,7 @@ export default function POS() {
         unit_label: null,
         unit_factor: 1,
         base_price: unit_price,
+        list_price,
       }];
     });
   };
@@ -834,6 +847,8 @@ export default function POS() {
       // column is filled whether or not any conversion happened.
       unit_label: c.unit_label ?? c.base_unit ?? null,
       unit_factor: c.unit_label ? c.unit_factor : null,
+      // Normal base-unit price — only while the line really was sold below it.
+      list_price: storedListPrice(c.list_price, c.unit_price / c.unit_factor),
       // IMEI(s) of the specific unit sold, entered at checkout (phone shops).
       imei1: c.imei1?.trim() || null,
       imei2: c.imei2?.trim() || null,
@@ -1406,6 +1421,12 @@ export default function POS() {
                     )}
                     <div className={cn("font-semibold text-sm leading-snug [overflow-wrap:anywhere] group-hover:text-primary mb-2", hasVariants && "pe-8")}>{p.name}{p.is_deal && <span className="ms-1.5 align-middle text-[10px] uppercase rounded px-1 py-0.5 bg-primary/10 text-primary font-semibold">Deal</span>}</div>
                     <div className={cn("font-bold break-words", formatMoney(p.price, cur).length > 12 ? "text-sm" : "text-base")}>{formatMoney(p.price, cur)}</div>
+                    {p.list_price != null && (
+                      <div className="text-xs text-muted-foreground tabular-nums">
+                        <s>{formatMoney(p.list_price, cur)}</s>{" "}
+                        <span className="text-success font-semibold">{offLabel(offPercent(p.list_price, p.price), false)}</span>
+                      </div>
+                    )}
                     {/* Lab tests have nothing to stock — showing a count (often
                         negative from older sales) only confuses the counter. */}
                     {!isLabTest(p) && (
@@ -1475,6 +1496,12 @@ export default function POS() {
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[11px] text-muted-foreground">
                       <span className="text-sm font-semibold tabular-nums text-foreground">{formatMoney(p.price, cur)}</span>
+                      {p.list_price != null && (
+                        <span className="tabular-nums">
+                          <s>{formatMoney(p.list_price, cur)}</s>{" "}
+                          <span className="text-success font-semibold">{offLabel(offPercent(p.list_price, p.price), false)}</span>
+                        </span>
+                      )}
                       {!isLabTest(p) && (
                         <span className={`tabular-nums ${!p.is_service && totalStock <= 0 ? "text-amber-600 font-medium" : ""}`}>
                           {p.is_service ? (cafeShop ? "Made fresh" : "Service") : `${formatQty(totalStock)}${p.unit ? ` ${p.unit}` : ""} in stock`}
@@ -1513,7 +1540,18 @@ export default function POS() {
                         const prod = productById.get(c.product_id);
                         return prod ? <ProductThumb name={prod.name} imageUrl={prod.image_url} color={prod.color} className="size-6" rounded="rounded" textClassName="text-[9px]" /> : null;
                       })()}
-                      <div className="font-medium text-sm truncate">{c.product_name}</div>
+                      <div className="min-w-0">
+                        <div className="font-medium text-sm truncate">{c.product_name}</div>
+                        {(() => {
+                          const orig = c.list_price != null ? c.list_price * c.unit_factor : null;
+                          const pct = orig != null ? offPercent(orig, c.unit_price) : null;
+                          return pct != null && orig != null ? (
+                            <div className="text-[11px] text-muted-foreground tabular-nums">
+                              <s>{formatMoney(orig, cur)}</s> <span className="text-success font-semibold">{offLabel(pct, false)}</span>
+                            </div>
+                          ) : null;
+                        })()}
+                      </div>
                     </div>
                     {/* The line's amount, editable: type what the customer wants to
                         spend for this quantity and the price per item is worked out. */}
