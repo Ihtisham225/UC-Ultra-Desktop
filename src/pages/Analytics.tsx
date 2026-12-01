@@ -16,7 +16,7 @@ import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { format, eachDayOfInterval } from "date-fns";
 import { DateInput } from "@/components/DateInput";
 import { fmtDate } from "@/lib/date-format";
-import { ANALYTICS_PRESETS, analyticsWindow, daysIn, localDay, matchingPreset, parseDay, presetRange } from "@/lib/analytics-window";
+import { ANALYTICS_PRESETS, analyticsWindow, chartBucket, daysIn, localDay, matchingPreset, parseDay, presetRange, type AnalyticsPreset } from "@/lib/analytics-window";
 import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { averageCostsWithRecipes, computePnl } from "@/lib/pnl";
@@ -34,6 +34,36 @@ export default function Analytics() {
   const perms = usePermissions();
   // Local days (lib/analytics-window): Today / 7 / 30 / 90 days / this month, or any From–To.
   const [range, setRange] = useState<{ from: string; to: string }>(() => presetRange("30d"));
+  /** The shop's oldest record, which "All" starts from — read from the local store, so it works offline. */
+  const [firstDay, setFirstDay] = useState<string | null>(null);
+  const loadFirstDay = async (): Promise<string | null> => {
+    if (!currentShop) return null;
+    const shopId = currentShop.id;
+    const [s, p, e] = await Promise.all([
+      getAll<any>("sales", shopId),
+      getAll<any>("purchases", shopId),
+      perms.canManageExpenses ? getAll<any>("expenses", shopId) : Promise.resolve([] as any[]),
+    ]);
+    let first: string | null = null;
+    const take = (day: string) => { if (DAY.test(day) && (!first || day < first)) first = day; };
+    for (const r of s) if (r.created_at) take(localDay(new Date(r.created_at)));
+    for (const r of p) if (r.created_at) take(localDay(new Date(r.created_at)));
+    for (const r of e) if (r.expense_date) take(String(r.expense_date).slice(0, 10));
+    return first;
+  };
+  useEffect(() => {
+    let stale = false;
+    loadFirstDay().then((d) => { if (!stale) setFirstDay(d); }).catch(() => {});
+    return () => { stale = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentShop?.id]);
+  const pickPreset = async (p: AnalyticsPreset) => {
+    if (p !== "all") return setRange(presetRange(p));
+    // Read it again: a record dated earlier may have arrived since.
+    const d = await loadFirstDay().catch(() => firstDay);
+    setFirstDay(d);
+    setRange(presetRange("all", new Date(), d));
+  };
   const [loading, setLoading] = useState(true);
   /** Set once the first load lands; later range changes keep the page up. */
   const [loaded, setLoaded] = useState(false);
@@ -207,6 +237,25 @@ export default function Analytics() {
       }));
     }
     const [a, b] = from <= to ? [from, to] : [to, from];
+    if (chartBucket(a, b) === "month") {
+      // Long windows ("All", a year): one point per month.
+      const months: { label: string; revenue: number; expense: number }[] = [];
+      const idx = new Map<string, number>();
+      const start = parseDay(a);
+      const end = parseDay(b);
+      for (let d = new Date(start.getFullYear(), start.getMonth(), 1); d <= end; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+        idx.set(format(d, "yyyy-MM"), months.length);
+        months.push({ label: format(d, "MMM yyyy"), revenue: 0, expense: 0 });
+      }
+      const add = (key: string, field: "revenue" | "expense", v: number) => {
+        const i = idx.get(key);
+        if (i != null) months[i][field] += v;
+      };
+      for (const s of sales) add(localDay(new Date(s.created_at)).slice(0, 7), "revenue", Number(s.total));
+      for (const e of expenses) add(String(e.expense_date).slice(0, 7), "expense", Number(e.amount));
+      for (const p of payroll) add(String(p.date).slice(0, 7), "expense", Number(p.amount));
+      return months.map((m) => ({ date: m.label, revenue: Math.round(m.revenue * 100) / 100, expense: Math.round(m.expense * 100) / 100 }));
+    }
     const dayList = eachDayOfInterval({ start: parseDay(a), end: parseDay(b) });
     // A bill's day is the shop's local day, not the UTC date in its timestamp.
     const revenueByDay = new Map<string, number>();
@@ -271,12 +320,15 @@ export default function Analytics() {
     // "Slowing down" compares the last week with the window — meaningless on a short one.
     if (sales.length > 0 && days >= 14) {
       const avgDay = stats.revenue / days;
-      const last7 = dailySeries.slice(-7).reduce((a, d) => a + d.revenue, 0) / 7;
+      // From the bills, not the chart: a long window charts by month.
+      const weekStart = parseDay(to);
+      weekStart.setDate(weekStart.getDate() - 6);
+      const last7 = sales.filter((s) => new Date(s.created_at) >= weekStart).reduce((a, s) => a + Number(s.total), 0) / 7;
       if (last7 < avgDay * 0.7) out.push({ tone: "warning", icon: TrendingUp, title: t("analytics.tips.slowingTitle"), body: t("analytics.tips.slowingBody") });
     }
     if (sales.length === 0) out.push({ tone: "info", icon: Sparkles, title: t("analytics.tips.startTitle"), body: t("analytics.tips.startBody") });
     return out;
-  }, [outOfStock, lowStock, topProducts, stats, repeatCustomers, customerCount, sales, dailySeries, days, cur, formatMoney, t]);
+  }, [outOfStock, lowStock, topProducts, stats, repeatCustomers, customerCount, sales, to, days, cur, formatMoney, t]);
 
   const guides = [
     { title: t("analytics.guides.upsellTitle"), body: t("analytics.guides.upsellBody"), category: t("analytics.guides.sales") },
@@ -289,7 +341,7 @@ export default function Analytics() {
 
   if (!loaded) return <div className="p-12 text-center text-muted-foreground">{t("analytics.loadingInsights")}</div>;
 
-  const active = matchingPreset(from, to);
+  const active = matchingPreset(from, to, new Date(), firstDay);
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
@@ -305,7 +357,7 @@ export default function Analytics() {
                 key={p.value}
                 size="sm"
                 variant={active === p.value ? "default" : "ghost"}
-                onClick={() => setRange(presetRange(p.value))}
+                onClick={() => pickPreset(p.value)}
                 className={active === p.value ? "bg-gradient-primary text-primary-foreground" : ""}
               >
                 {p.label}

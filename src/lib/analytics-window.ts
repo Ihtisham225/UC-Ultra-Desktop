@@ -4,7 +4,7 @@
  * shop's today, not the server's. Pure, so the desktop can copy it verbatim.
  */
 
-export type AnalyticsPreset = "today" | "7d" | "30d" | "90d" | "month";
+export type AnalyticsPreset = "today" | "7d" | "30d" | "90d" | "month" | "year" | "all";
 
 export const ANALYTICS_PRESETS: { value: AnalyticsPreset; label: string }[] = [
   { value: "today", label: "Today" },
@@ -12,6 +12,8 @@ export const ANALYTICS_PRESETS: { value: AnalyticsPreset; label: string }[] = [
   { value: "30d", label: "30 days" },
   { value: "90d", label: "90 days" },
   { value: "month", label: "This month" },
+  { value: "year", label: "This year" },
+  { value: "all", label: "All" },
 ];
 
 /** A local day as yyyy-MM-dd. */
@@ -24,8 +26,12 @@ export function parseDay(day: string): Date {
   return new Date(y, m - 1, d);
 }
 
-/** The from/to days a preset stands for, read from the clock now. */
-export function presetRange(p: AnalyticsPreset, now = new Date()): { from: string; to: string } {
+/**
+ * The from/to days a preset stands for, read from the clock now. "all" runs
+ * from `firstDay` (the shop's oldest record, getFirstRecordDayAction) to today;
+ * without one it is just today.
+ */
+export function presetRange(p: AnalyticsPreset, now = new Date(), firstDay?: string | null): { from: string; to: string } {
   const to = localDay(now);
   const back = (n: number) => localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
   switch (p) {
@@ -34,13 +40,16 @@ export function presetRange(p: AnalyticsPreset, now = new Date()): { from: strin
     case "30d": return { from: back(29), to };
     case "90d": return { from: back(89), to };
     case "month": return { from: localDay(new Date(now.getFullYear(), now.getMonth(), 1)), to };
+    case "year": return { from: localDay(new Date(now.getFullYear(), 0, 1)), to };
+    case "all": return { from: firstDay && firstDay < to ? firstDay : to, to };
   }
 }
 
 /** Which preset (if any) a from/to matches, so typing a range by hand highlights none. */
-export function matchingPreset(from: string, to: string, now = new Date()): AnalyticsPreset | null {
+export function matchingPreset(from: string, to: string, now = new Date(), firstDay?: string | null): AnalyticsPreset | null {
   return ANALYTICS_PRESETS.find((p) => {
-    const r = presetRange(p.value, now);
+    if (p.value === "all" && !firstDay) return false;
+    const r = presetRange(p.value, now, firstDay);
     return r.from === from && r.to === to;
   })?.value ?? null;
 }
@@ -59,4 +68,12 @@ export function analyticsWindow(from: string, to: string) {
   const end = parseDay(b);
   end.setDate(end.getDate() + 1);
   return { from: a, to: b, fromIso: start.toISOString(), toIso: end.toISOString() };
+}
+
+/**
+ * How a long window is charted: day by day up to ~3 months, then by month —
+ * "All" can be years, and thousands of daily points are unreadable.
+ */
+export function chartBucket(from: string, to: string): "day" | "month" {
+  return daysIn(from, to) > 92 ? "month" : "day";
 }

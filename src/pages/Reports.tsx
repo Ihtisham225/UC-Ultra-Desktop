@@ -66,6 +66,20 @@ export default function Reports() {
   const [tab, setTab] = useState("sales");
 
   const setQuick = (days: number) => setRange({ from: daysAgoISO(days - 1), to: todayISO() });
+  /** "All": from the shop's oldest record to today (getFirstRecordDayAction on the server). */
+  const [allBusy, setAllBusy] = useState(false);
+  const setAll = async () => {
+    setAllBusy(true);
+    try {
+      const first = (await rpc("getFirstRecordDayAction")) as string | null;
+      const today = todayISO();
+      setRange({ from: first && first < today ? first : today, to: today });
+    } catch {
+      toast.error("Couldn't find the oldest record — check the connection");
+    } finally {
+      setAllBusy(false);
+    }
+  };
 
   if (!perms.canManageExpenses) {
     return <div className="p-12 text-center text-muted-foreground">You don't have access to Reports.</div>;
@@ -92,6 +106,7 @@ export default function Reports() {
             {[7, 30, 90, 365].map((d) => (
               <Button key={d} size="sm" variant="ghost" onClick={() => setQuick(d)} className="h-7 px-2 text-xs">{d}d</Button>
             ))}
+            <Button size="sm" variant="ghost" onClick={setAll} disabled={allBusy} className="h-7 px-2 text-xs">All</Button>
           </div>
         </div>
       </header>

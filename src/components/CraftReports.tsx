@@ -14,6 +14,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { downloadCsv, type CsvColumn } from "@/lib/csv";
 import { rpc } from "@/lib/apiClient";
+import { toast } from "sonner";
 import type {
   PurchasesByPartyRow, JobWorkByProcessRow, PendingAtCompanyRow, PartyBalanceReportRow,
 } from "@/lib/handicraftTypes";
@@ -119,6 +120,20 @@ export default function CraftReports() {
   if (!currentShop) return null;
 
   const setQuick = (days: number) => setRange({ from: daysAgoISO(days - 1), to: todayISO() });
+  /** "All": from the shop's oldest record to today (getFirstRecordDayAction on the server). */
+  const [allBusy, setAllBusy] = useState(false);
+  const setAll = async () => {
+    setAllBusy(true);
+    try {
+      const first = (await rpc("getFirstRecordDayAction")) as string | null;
+      const today = todayISO();
+      setRange({ from: first && first < today ? first : today, to: today });
+    } catch {
+      toast.error("Couldn't find the oldest record — check the connection");
+    } finally {
+      setAllBusy(false);
+    }
+  };
 
   const purchaseTotal = purchases.reduce((s, r) => s + r.amount, 0);
   const purchaseLb = purchases.reduce((s, r) => s + r.weight_lb, 0);
@@ -150,6 +165,7 @@ export default function CraftReports() {
             {[7, 30, 90, 365].map((d) => (
               <Button key={d} size="sm" variant="ghost" onClick={() => setQuick(d)} className="h-7 px-2 text-xs">{d}d</Button>
             ))}
+            <Button size="sm" variant="ghost" onClick={setAll} disabled={allBusy} className="h-7 px-2 text-xs">All</Button>
           </div>
         </div>
       </header>
