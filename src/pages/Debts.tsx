@@ -5,7 +5,9 @@ import { DateRangeFilter } from "@/components/DateRangeFilter";
 import { printDocumentA4 } from "@/lib/printA4";
 import { useLocalStore } from "@/hooks/useLocalStore";
 import { derivePaidAmount } from "@/lib/ledger";
-import { syncNow } from "@/lib/syncEngine";
+import { pushNow } from "@/lib/syncEngine";
+import { isOnline, withinDeadline } from "@/lib/connectivity";
+
 import { rpc } from "@/lib/apiClient";
 import { v4 as uuid } from "uuid";
 import { upsertLocal, deleteLocal, notifyChange, getById, bulkUpsertLocal } from "@/lib/localDb";
@@ -56,6 +58,11 @@ import { useDaybookHandoff } from "@/hooks/useDaybookHandoff";
 import type { DaybookEntryDto } from "@/lib/daybookTypes";
 import { DateInput } from "@/components/DateInput";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
+
+/** Longest a payment waits for its receipt number before the slip opens. */
+const RECEIPT_WAIT_MS = 6_000;
+/** Longest a server-side change waits for this till's rows to upload first. */
+const UPLOAD_WAIT_MS = 15_000;
 
 type Direction = "owed_to_me" | "i_owe";
 type Status = "open" | "settled";
@@ -341,11 +348,12 @@ export default function Debts() {
 
   const savePhoneAndSend = async () => {
     if (!phoneFor) return;
-    if (!navigator.onLine) return toast.error("Saving a phone number needs a connection.");
+    if (!isOnline()) return toast.error("Saving a phone number needs a working connection — try again once the line is back.");
     setSavingPhone(true);
     try {
-      // The rows may only exist on this till so far — push them first.
-      await syncNow().catch(() => {});
+      // The rows may only exist on this till so far — push them first, but
+      // never wait on a slow line for more than a moment.
+      await withinDeadline(pushNow().catch(() => {}), UPLOAD_WAIT_MS);
       const res = (await rpc("setLedgerPhoneAction", phoneFor.debts.map((d) => d.id), phoneDraft)) as {
         ok: boolean;
         error?: string;
@@ -355,7 +363,7 @@ export default function Debts() {
       const g = phoneFor;
       setPhoneFor(null);
       toast.success(`Phone saved for ${g.person_name}`);
-      void syncNow().catch(() => {});
+      void pushNow().catch(() => {});
       openChat(g, res.phone);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not save the phone number.");
@@ -658,9 +666,9 @@ export default function Debts() {
     } finally {
       setSaving(false);
     }
-    void syncNow().catch(() => {});
+    void pushNow().catch(() => {});
     toast.success(editing ? "Ledger entry updated" : "Ledger entry added");
-    if (newId && daybook.entry) await daybook.link(newId, `Ledger entry — ${payload.person_name}`);
+    if (newId && daybook.entry) void daybook.link(newId, `Ledger entry — ${payload.person_name}`);
     setOpen(false);
     await load();
   };
@@ -674,11 +682,11 @@ export default function Debts() {
       if (!paymentForm.cheque_number.trim()) return toast.error("Enter the cheque number");
       if (!paymentForm.cheque_date) return toast.error("Enter the date on the cheque");
       if (!(amt > 0)) return toast.error("Amount must be greater than 0");
-      if (!navigator.onLine) return toast.error("Recording a cheque needs a connection.");
+      if (!isOnline()) return toast.error("Recording a cheque needs a working connection — cheques are kept on the server. A cash or bank payment can be recorded offline.");
       setPaymentSaving(true);
       try {
         // The server must hold every khata row this cheque is spread over.
-        await syncNow();
+        await withinDeadline(pushNow().catch(() => {}), UPLOAD_WAIT_MS);
         const res = await rpc<{ ok: boolean; error?: string; receipt?: PaymentReceiptDto; rows?: { debts: Record<string, unknown>[]; debt_payments: Record<string, unknown>[] } }>("takeChequeAction", {
           debt_ids: selectedGroup.debts.map((d) => d.id),
           cheque_number: paymentForm.cheque_number.trim(),
@@ -696,7 +704,7 @@ export default function Debts() {
           await bulkUpsertLocal("debts", res.rows.debts);
           await bulkUpsertLocal("debt_payments", res.rows.debt_payments);
         }
-        void syncNow().catch(() => {});
+        void pushNow().catch(() => {});
         notifyChange("debt_payments");
         notifyChange("debts");
         if (res.receipt) setReceipt(res.receipt);
@@ -706,7 +714,7 @@ export default function Debts() {
         setPaymentSaving(false);
       }
       toast.success("Cheque recorded — it's on the Cheques page until it clears");
-      if (daybook.entry) await daybook.link(selectedGroup.debts[0].id, `Cheque ${paymentForm.cheque_number.trim()} — ${selectedGroup.person_name}`);
+      if (daybook.entry) void daybook.link(selectedGroup.debts[0].id, `Cheque ${paymentForm.cheque_number.trim()} — ${selectedGroup.person_name}`);
       setPaymentForm({ ...emptyPayment });
       return;
     }
@@ -871,15 +879,28 @@ export default function Debts() {
       // that says "Pending sync" when the number was a second away puts a slip
       // in the customer's hand the books will never match. Offline, it opens
       // pending and can be reprinted from the history once it syncs.
-      if (navigator.onLine) await syncNow().catch(() => {});
+      //
+      // ⚠️ But only for a few seconds. It used to wait on a full sync with no
+      // limit, so on a weak line the counter sat on the payment for minutes.
+      // The payment is already saved here; if the number isn't back in time
+      // the slip opens "Pending sync" and the number drops in once it lands.
+      const upload = pushNow().catch(() => {});
+      if (isOnline()) await withinDeadline(upload, RECEIPT_WAIT_MS);
       const fresh = await getById<Record<string, unknown>>("payment_receipts", receiptId).catch(() => null);
       if (fresh) setReceipt(toReceiptDto(fresh));
+      if (!fresh?.receipt_number) {
+        const id = receiptId;
+        void upload.then(async () => {
+          const again = await getById<Record<string, unknown>>("payment_receipts", id).catch(() => null);
+          if (again?.receipt_number) setReceipt((prev) => (prev && prev.id === id ? toReceiptDto(again) : prev));
+        });
+      }
     } else {
-      void syncNow().catch(() => {});
+      void pushNow().catch(() => {});
     }
 
     toast.success(paymentForm.kind === "payment" ? "Payment recorded" : "Debt increased");
-    if (daybook.entry) await daybook.link(selectedGroup.debts[0].id, `Ledger payment — ${selectedGroup.person_name}`);
+    if (daybook.entry) void daybook.link(selectedGroup.debts[0].id, `Ledger payment — ${selectedGroup.person_name}`);
     setPaymentForm({ ...emptyPayment });
   };
 
@@ -896,7 +917,7 @@ export default function Debts() {
     } catch (e) {
       return toast.error(e instanceof Error ? e.message : "Failed");
     }
-    void syncNow().catch(() => {});
+    void pushNow().catch(() => {});
     toast.success("Ledger entry deleted");
     setConfirmId(null);
   };
@@ -919,7 +940,7 @@ export default function Debts() {
     } catch (e) {
       return toast.error(e instanceof Error ? e.message : "Failed");
     }
-    void syncNow().catch(() => {});
+    void pushNow().catch(() => {});
     toast.success("Payment deleted");
     setConfirmPaymentDeleteId(null);
   };
@@ -931,9 +952,9 @@ export default function Debts() {
    */
   const saveEntryEdit = async (values: LedgerEntryEdit): Promise<string | null> => {
     if (!editEntry) return null;
-    if (!navigator.onLine) return "Editing an entry needs a connection.";
+    if (!isOnline()) return "Editing an entry needs a working connection — try again once the line is back.";
     // The server must hold the payment first — it may have been taken offline.
-    await syncNow();
+    await withinDeadline(pushNow().catch(() => {}), UPLOAD_WAIT_MS);
     const res = await rpc<{
       ok: boolean;
       error?: string;
@@ -950,7 +971,7 @@ export default function Debts() {
     }
     notifyChange("debt_payments");
     notifyChange("debts");
-    void syncNow().catch(() => {});
+    void pushNow().catch(() => {});
     toast.success("Entry updated — balance and account adjusted");
     setEditEntry(null);
     return null;

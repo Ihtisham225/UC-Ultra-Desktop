@@ -40,7 +40,9 @@ import { SCROLL_BATCH } from "@/hooks/usePagination";
 import { toast } from "sonner";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { useProductsWithVariants } from "@/hooks/useProductsWithVariants";
-import { syncNow } from "@/lib/syncEngine";
+import { pushNow } from "@/lib/syncEngine";
+import { createLocalParty } from "@/lib/localParty";
+import { isOnline, withinDeadline } from "@/lib/connectivity";
 import { useLocalStore } from "@/hooks/useLocalStore";
 import { useDaybookHandoff } from "@/hooks/useDaybookHandoff";
 import { upsertLocal, notifyChange } from "@/lib/localDb";
@@ -386,8 +388,11 @@ export default function Purchases() {
   };
 
   const startEdit = async (purchaseId: string) => {
+    if (!isOnline()) return toast.error("Editing a purchase needs a working connection — try again once the line is back.");
     let data: any;
     try {
+      // It may have been entered on this till and still be uploading.
+      await withinDeadline(pushNow().catch(() => {}), 15_000);
       data = await rpc<any>("getPurchaseDetailAction", purchaseId);
     } catch (e) {
       return toast.error(e instanceof Error ? e.message : t("purchases.failed"));
@@ -436,7 +441,9 @@ export default function Purchases() {
       variant: "destructive",
     });
     if (!ok) return;
+    if (!isOnline()) return toast.error("Deleting a purchase needs a working connection — the stock and balances are reversed on the server.");
     try {
+      await withinDeadline(pushNow().catch(() => {}), 15_000);
       const res = await rpc<{ ok: boolean; error?: string }>("deletePurchaseAction", id);
       if (!res.ok) return toast.error(res.error ?? t("purchases.failed"));
     } catch (e) {
@@ -821,26 +828,29 @@ export default function Purchases() {
     };
     // Editing rebuilds stock, the supplier's khata and any investor holding
     // server-side, so it needs a connection — the same rule as editing a bill.
-    if (editingId && !navigator.onLine) {
+    if (editingId && !isOnline()) {
       setBusy(false);
-      return toast.error("Editing a purchase needs a connection — the stock and balances are rebuilt on the server.");
+      return toast.error(
+        navigator.onLine
+          ? "The connection is too slow to edit a purchase right now — the stock and balances are rebuilt on the server. Try again in a moment."
+          : "Editing a purchase needs a connection — the stock and balances are rebuilt on the server.",
+      );
     }
 
     try {
-      if (navigator.onLine) {
-        // Push any locally-created products first so the server can move their
-        // stock — the picker feeds from the offline store, which may be ahead.
-        try { await syncNow(); } catch { /* offline: server sync will catch up */ }
-        const res = editingId
-          ? await rpc<{ ok: boolean; error?: string }>("updatePurchaseAction", editingId, input)
-          : await rpc<{ ok: boolean; id?: string; error?: string }>("createPurchaseAction", input);
+      if (editingId) {
+        // The server must hold anything this purchase points at that was made
+        // on this till (a new product) — upload first, but never wait forever.
+        await withinDeadline(pushNow().catch(() => {}), 15_000);
+        const res = await rpc<{ ok: boolean; error?: string }>("updatePurchaseAction", editingId, input);
         if (!res.ok) return toast.error(res.error ?? t("purchases.failed"));
-        if (!editingId) createdId = (res as { id?: string }).id;
       } else {
-        // Offline: write the bill and its lines locally and queue them. Stock
-        // moves when the lines are pushed, and the push route finishes the
-        // rest — the supplier's khata, the cash out of the account, investor
-        // funding — exactly as createPurchaseAction would have.
+        // ⚠️ A NEW purchase is always saved on this terminal first and uploaded
+        // in the background — online or not. It used to go to the server and
+        // wait, so a weak line held the form for minutes (NIAZ OIL SWAT). The
+        // push route finishes everything createPurchaseAction would have: the
+        // stock (purchase_items), the supplier's khata, the cash out of the
+        // account and investor funding.
         if (!currentShop || !user) return;
         const purchaseId = uuid();
         createdId = purchaseId;
@@ -871,6 +881,8 @@ export default function Purchases() {
           seller_name: input.seller_name,
           seller_phone: input.seller_phone,
           seller_cnic: input.seller_cnic,
+          seller_cnic_front_url: input.seller_cnic_front_url,
+          seller_cnic_back_url: input.seller_cnic_back_url,
           // The purchase date; the push route keeps it (purchases sync on updated_at).
           created_at: input.purchased_at,
         }, true);
@@ -890,7 +902,7 @@ export default function Purchases() {
         }
         notifyChange("purchases");
         notifyChange("purchase_items");
-        toast.info("Saved on this terminal — stock and balances update when it syncs.");
+        if (!isOnline()) toast.info("Saved on this terminal — stock and balances update when it syncs.");
       }
     } catch (e) {
       return toast.error(e instanceof Error ? e.message : t("purchases.failed"));
@@ -898,19 +910,28 @@ export default function Purchases() {
       setBusy(false);
     }
     toast.success(editingId ? t("purchases.purchaseUpdated") : t("purchases.saved"));
-    if (createdId && daybook.entry) await daybook.link(createdId, `Purchase ${reference || ""}`.trim());
+    // Neither of these may hold the form: they run after it has closed.
+    if (createdId && daybook.entry) void daybook.link(createdId, `Purchase ${reference || ""}`.trim());
     // Made from a purchase order: that order has now been received. The order
-    // lives on the server, so this needs a connection even when the purchase didn't.
+    // lives on the server, and so must the purchase before it can be pointed
+    // at — so this waits for the upload, in the background.
     if (createdId && fromPo) {
-      try {
-        const marked = await rpc<{ ok: boolean; error?: string }>("markPurchaseOrderReceivedAction", fromPo.id, createdId);
-        if (marked.ok) toast.success(`${fromPo.number} marked received`);
-        else toast.error(marked.error ?? `${fromPo.number} couldn't be marked received`);
-      } catch {
-        toast.error(`Saved, but ${fromPo.number} couldn't be marked received — do it from Purchase orders when you're online`);
-      }
+      const po = fromPo;
+      const purchaseId = createdId;
+      void (async () => {
+        try {
+          await pushNow();
+          const marked = await rpc<{ ok: boolean; error?: string }>("markPurchaseOrderReceivedAction", po.id, purchaseId);
+          if (marked.ok) toast.success(`${po.number} marked received`);
+          else toast.error(marked.error ?? `${po.number} couldn't be marked received`);
+        } catch {
+          toast.error(`Saved, but ${po.number} couldn't be marked received — do it from Purchase orders when you're online`);
+        }
+      })();
       setFromPo(null);
     }
+    // Upload now rather than on the next background tick.
+    if (!editingId) void pushNow().catch(() => {});
     setOpen(false);
     reset();
     load();
@@ -953,35 +974,25 @@ export default function Purchases() {
       return;
     }
 
+    // ⚠️ Saved on this terminal and uploaded in the background. It used to be
+    // created on the server first, so a weak or dead line stopped the purchase
+    // right here. The supplier is in the dropdown and selected at once.
     let supplier: Supplier;
     try {
-      const res = await rpc<{ ok: boolean; supplier?: Supplier; error?: string }>("createSupplierAction", {
+      supplier = await createLocalParty(currentShop.id, {
         name,
         phone: newSupplier.phone || null,
         email: newSupplier.email || null,
         notes: newSupplier.notes || null,
+        roles: { is_supplier: true },
       });
-      if (!res.ok || !res.supplier) return toast.error(res.error ?? t("purchases.failed"));
-      supplier = res.supplier;
     } catch (e) {
       return toast.error(e instanceof Error ? e.message : t("purchases.failed"));
     }
     toast.success(t("purchases.supplierAdded"));
     setNewSupplier({ name: "", phone: "", email: "", notes: "" });
     setSupplierOpen(false);
-    // ⚠️ The dropdown reads the LOCAL store, but the supplier was just created
-    // on the server — nothing brings it down until the next background sync, so
-    // it used to look as if the save had failed until the page was refreshed.
-    // Write it locally now so it appears and is selected at once, then sync so
-    // the server's full row replaces this one.
-    //
-    // ⚠️ `shop_id` has to be added by hand: the action's DTO doesn't carry it,
-    // and the local store finds rows by table AND shop — without it the new
-    // supplier would be saved but still invisible.
-    await upsertLocal("suppliers", { ...supplier, shop_id: currentShop.id }, false);
-    notifyChange("suppliers");
     setSupplierId(supplier.id);
-    void syncNow().catch(() => { /* offline: the next sync catches up */ });
   };
 
   const onPurchaseDialogChange = (o: boolean) => {

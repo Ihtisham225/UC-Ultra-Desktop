@@ -29,7 +29,16 @@ import {
 
 // ─── Pull ───────────────────────────────────────────────────────────────────
 
+/**
+ * Rows uploaded while the current pull was in flight. The pull's live-id list
+ * was read from the server BEFORE they landed, so without this the prune step
+ * would drop a row this till had only just uploaded (it comes back on the next
+ * pull, but a ledger row vanishing for a moment looks like lost money).
+ */
+const pushedDuringPull = new Set<string>()
+
 export async function pullAll() {
+  pushedDuringPull.clear()
   // Gather each table's watermark and fetch all changes in one request.
   const tables = await Promise.all(
     SYNC_TABLES.map(async (table) => ({ table, since: await getLastPulledAt(table) })),
@@ -104,6 +113,7 @@ export async function pullAll() {
     const queued = await getAllQueued()
     for (const [table, ids] of Object.entries(liveIds)) {
       const keep = new Set(queued.filter((q) => q.table === table).map((q) => q.recordId))
+      for (const k of pushedDuringPull) if (k.startsWith(`${table}:`)) keep.add(k.slice(table.length + 1))
       const removed = await pruneLocalRows(table, liveShopId, new Set(ids), keep)
       if (removed > 0) notifyChange(table)
     }
@@ -115,6 +125,7 @@ export async function pullAll() {
       const live = liveIds[parent]
       if (!live) continue
       const keep = new Set(queued.filter((q) => q.table === parent).map((q) => q.recordId))
+      for (const k of pushedDuringPull) if (k.startsWith(`${parent}:`)) keep.add(k.slice(parent.length + 1))
       const removed = await pruneOrphanChildren(child, fk, liveShopId, new Set(live), keep)
       if (removed > 0) notifyChange(child)
     }
@@ -122,6 +133,26 @@ export async function pullAll() {
 }
 
 // ─── Push ───────────────────────────────────────────────────────────────────
+
+/** The upload in flight. Uploads never overlap each other… */
+let pushing: Promise<void> | null = null
+
+/**
+ * …but they do NOT wait behind a download. ⚠️ The sync used to hold one lock
+ * for upload-then-download, so on a weak line a bill rung up while a pull was
+ * crawling sat in the queue until that pull finished — minutes — even though
+ * the upload itself is small and the counter was waiting for its number.
+ */
+async function runPush(): Promise<void> {
+  while (pushing) await pushing.catch(() => {})
+  const run = pushAll()
+  pushing = run
+  try {
+    await run
+  } finally {
+    if (pushing === run) pushing = null
+  }
+}
 
 export async function pushAll() {
   // ⚠️ In the order the rows were written. IndexedDB hands the queue back
@@ -147,6 +178,7 @@ export async function pushAll() {
     if (failed) continue
     const qid = qidByKey.get(`${r.table}:${r.recordId}`)
     if (qid) await removeFromQueue(qid)
+    pushedDuringPull.add(`${r.table}:${r.recordId}`)
   }
 
   // Apply any server-newer rows the push returned (LWW conflicts).
@@ -179,7 +211,7 @@ let current: Promise<void> | null = null
 function startSync(): Promise<void> {
   const run = (async () => {
     try {
-      await pushAll()
+      await runPush()
       await pullAll()
       for (const fn of synced) {
         try { fn() } catch { /* a listener must never break the sync */ }
@@ -218,6 +250,29 @@ export async function syncNow(): Promise<void> {
   if (!navigator.onLine || !getToken()) return
   if (current) await current.catch(() => {})
   return startSync()
+}
+
+/**
+ * Upload what this till has queued — no download. Waits only for an upload
+ * already in flight (two must not race), never for a download, and asks for
+ * the full sync (the pull) to follow in the background.
+ *
+ * ⚠️ A screen that needs its own rows on the server (a bill's order number, a
+ * payment receipt's number) used to call syncNow(), which also DOWNLOADS every
+ * table — on a weak line that alone took minutes, with the counter waiting.
+ * The upload is the only part that screen needs.
+ *
+ * Callers that wait on this should wrap it in withinDeadline (lib/connectivity)
+ * so a slow line never holds the counter: the upload carries on regardless.
+ */
+export async function pushNow(): Promise<void> {
+  if (!navigator.onLine || !getToken()) return
+  try {
+    await runPush()
+  } catch (e) {
+    console.warn('[sync] pushNow failed:', e)
+  }
+  requestSync(500)
 }
 
 // ─── Sync right after a server write ────────────────────────────────────────
