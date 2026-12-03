@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Check, ChevronsUpDown, Plus, User, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,24 +9,16 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useShop } from "@/contexts/ShopContext";
-import { rpc } from "@/lib/apiClient";
+import { useLocalStore } from "@/hooks/useLocalStore";
+import { createLocalParty } from "@/lib/localParty";
 import { useDuplicatePartyConfirm } from "@/components/DuplicatePartyDialog";
 import { findDuplicatePartiesLocal } from "@/lib/partyDuplicatesLocal";
 
-/** Mirror of the server's LedgerPerson — the desktop can't import it. */
-export interface LedgerPerson {
-  id: string;
-  name: string;
-  phone: string | null;
-  source: "customer" | "party";
-  role_label: string;
-  /** The raw flags, so the picker can group by what a party actually is. */
-  is_customer: boolean;
-  is_supplier: boolean;
-  is_maker: boolean;
-  is_processor: boolean;
-}
+export type { LedgerPerson } from "@/lib/ledger-people";
+import type { LedgerPerson } from "@/lib/ledger-people";
 import { LEDGER_PERSON_TYPES, type LedgerPersonType as PersonType } from "@/lib/handicraft";
+import { toLedgerPeople, type PartyRow } from "@/lib/ledger-people";
+
 
 /**
  * Who a ledger is kept against. Searches customers and every kind of party in
@@ -45,7 +37,6 @@ export function LedgerPersonPicker({
 }) {
   const { currentShop } = useShop();
   const [open, setOpen] = useState(false);
-  const [people, setPeople] = useState<LedgerPerson[]>([]);
   const [search, setSearch] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const { confirmDuplicates, duplicateDialog } = useDuplicatePartyConfirm();
@@ -56,12 +47,14 @@ export function LedgerPersonPicker({
   });
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (!currentShop) return;
-    rpc<LedgerPerson[]>("listLedgerPeopleAction")
-      .then(setPeople)
-      .catch(() => setPeople([]));
-  }, [currentShop, createOpen]);
+  // ⚠️ Read from this terminal's own copy, not the server. It used to ask the
+  // server every time, so on a weak or dead line the list came back EMPTY and
+  // no ledger entry could be added at all. Same people the server lists:
+  // every party that isn't archived, plus any legacy customer the migration
+  // never copied across.
+  const { data: partyRows } = useLocalStore<PartyRow>("suppliers", currentShop?.id);
+  const { data: legacyRows } = useLocalStore<PartyRow>("customers", currentShop?.id);
+  const people = useMemo(() => toLedgerPeople(partyRows, legacyRows), [partyRows, legacyRows]);
 
   const groups = useMemo(() => {
     // Grouped by what someone actually is, not by which table they came from —
@@ -110,14 +103,28 @@ export function LedgerPersonPicker({
       setSearch("");
       return;
     }
-    const result = await rpc<{ ok: boolean; error?: string; person?: LedgerPerson }>(
-      "createLedgerPersonAction",
-      { name: form.name.trim(), phone: form.phone || null, type: form.type },
-    );
+    // Saved on this terminal and uploaded in the background — works offline.
+    if (!currentShop) return setBusy(false);
+    let person: LedgerPerson;
+    try {
+      const row = await createLocalParty(currentShop.id, {
+        name: form.name.trim(),
+        phone: form.phone || null,
+        roles: {
+          is_customer: form.type === "customer",
+          is_supplier: form.type === "supplier",
+          is_maker: form.type === "maker",
+          is_processor: form.type === "processor",
+        },
+      });
+      person = toLedgerPeople([row], [])[0];
+    } catch (e) {
+      setBusy(false);
+      return toast.error(e instanceof Error ? e.message : "Failed");
+    }
     setBusy(false);
-    if (!result.ok || !result.person) return toast.error(result.error ?? "Failed");
-    toast.success(`${result.person.name} added`);
-    onChange(result.person);
+    toast.success(`${person.name} added`);
+    onChange(person);
     setCreateOpen(false);
     setSearch("");
   };

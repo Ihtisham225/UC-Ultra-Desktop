@@ -12,6 +12,7 @@ import type { ReceiptSlipOptions } from "@/lib/receipt-slips";
  */
 
 import { announceServerWrite } from "./serverWrites";
+import { NetworkError, noteNetworkFailure, noteNetworkSuccess } from "./connectivity";
 
 export const API_BASE =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, "") ||
@@ -35,14 +36,40 @@ export function setToken(token: string | null) {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}, auth = true): Promise<T> {
+/** How long an ordinary call may take before it counts as unreachable. */
+export const RPC_TIMEOUT_MS = 30_000;
+/** Sync moves whole batches, so it gets longer — but never forever. */
+export const SYNC_TIMEOUT_MS = 180_000;
+
+/**
+ * fetch with a time limit. ⚠️ Without one a request on a weak line could hang
+ * for many minutes — and the till waited on it (a 15-minute bill at NIAZ OIL
+ * SWAT). A timeout or a network failure marks the line weak (lib/connectivity),
+ * so screens stop waiting on the server and save locally instead.
+ */
+async function timedFetch(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...init, signal: ctrl.signal });
+    noteNetworkSuccess();
+    return res;
+  } catch {
+    noteNetworkFailure();
+    throw new NetworkError();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}, auth = true, timeoutMs = RPC_TIMEOUT_MS): Promise<T> {
   if (!navigator.onLine) throw new Error("offline");
   const headers: Record<string, string> = { "Content-Type": "application/json", ...(init.headers as Record<string, string>) };
   if (auth) {
     const token = getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  const res = await timedFetch(`${API_BASE}${path}`, { ...init, headers }, timeoutMs);
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((body as { error?: string }).error || `HTTP ${res.status}`);
   return body as T;
@@ -238,7 +265,7 @@ export interface PullResult {
   dataResetAt?: string | null;
 }
 export async function syncPull(tables: { table: string; since: string | null }[]): Promise<PullResult> {
-  return request<PullResult>("/api/sync/pull", { method: "POST", body: JSON.stringify({ tables }) });
+  return request<PullResult>("/api/sync/pull", { method: "POST", body: JSON.stringify({ tables }) }, true, SYNC_TIMEOUT_MS);
 }
 
 export interface PushOp {
@@ -253,7 +280,7 @@ export interface PushResult {
   serverTime: string;
 }
 export async function syncPush(ops: PushOp[]): Promise<PushResult> {
-  return request<PushResult>("/api/sync/push", { method: "POST", body: JSON.stringify({ ops }) });
+  return request<PushResult>("/api/sync/push", { method: "POST", body: JSON.stringify({ ops }) }, true, SYNC_TIMEOUT_MS);
 }
 
 // ─── RPC ─────────────────────────────────────────────────────────────────────

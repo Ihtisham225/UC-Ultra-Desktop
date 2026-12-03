@@ -40,7 +40,9 @@ import { CustomerPicker, type CustomerLite } from "@/components/CustomerPicker";
 import { PatientPicker, type PatientLite } from "@/components/PatientPicker";
 import { LabTokenDialog, type LabTokenOrder } from "@/components/LabTokenDialog";
 import { rpc } from "@/lib/apiClient";
-import { syncNow } from "@/lib/syncEngine";
+import { pushNow } from "@/lib/syncEngine";
+import { useWeakLine } from "@/hooks/useWeakLine";
+import { isOnline as lineUsable, withinDeadline } from "@/lib/connectivity";
 import type { LabOrderDto } from "@/lib/labTypes";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { VariantPickerDialog, type VariantOption } from "@/components/VariantPickerDialog";
@@ -208,6 +210,14 @@ interface HeldCart {
   picked_vehicle: VehicleLite | null;
 }
 
+
+/** Longest the counter waits for the server's order number after a bill. */
+const ORDER_NUMBER_WAIT_MS = 6_000;
+/** Longest it waits for an open bill to be claimed before selling anyway. */
+const HELD_CLAIM_WAIT_MS = 5_000;
+/** Longest it waits for the lab token once the number is in. */
+const LAB_TOKEN_WAIT_MS = 3_000;
+
 export default function POS() {
   const { user } = useAuth();
   const { currentShop } = useShop();
@@ -218,6 +228,7 @@ export default function POS() {
     description: "Ring up sales, scan barcodes, apply discounts and print receipts from any device.",
   });
   const formatMoney = useFormatMoney();
+  const weakLine = useWeakLine();
   const { products, isOnline, lastSynced, refresh } = useOfflineProducts(currentShop?.id, !!currentShop?.discount_prices_enabled);
   // Settings → Shop → "Product photo or colour": off, the till looks as it always did.
   const lookOn = !!currentShop?.product_look_enabled;
@@ -274,6 +285,10 @@ export default function POS() {
   const [tenders, setTenders] = useState<Array<{ key: string; account_id: string; amount: string }>>([]);
   const [tendersTouched, setTendersTouched] = useState(false);
   const [completedSale, setCompletedSale] = useState<any | null>(null);
+  // Which receipt is on screen — the background number lookup stops once the
+  // counter has closed it (the Sales page reprints from the synced copy).
+  const openReceiptIdRef = useRef<string | null>(null);
+  useEffect(() => { openReceiptIdRef.current = completedSale?.id ?? null; }, [completedSale]);
   const [customer, setCustomer] = useState<CustomerLite | null>(null);
   const [patient, setPatient] = useState<PatientLite | null>(null);
   const [labTokens, setLabTokens] = useState<LabTokenOrder[] | null>(null);
@@ -349,7 +364,7 @@ export default function POS() {
   const [holdName, setHoldName] = useState("");
   const [holding, setHolding] = useState(false);
   const refreshHeld = useCallback(() => {
-    if (!navigator.onLine) return;
+    if (!lineUsable()) return;
     rpc<HeldBillSummary[]>("listHeldBillsAction").then(setHeldBills).catch(() => {});
   }, []);
   useEffect(() => {
@@ -778,15 +793,20 @@ export default function POS() {
     // sell anyway (this till may be offline) and say the bill is still listed.
     let heldNotClosed = false;
     if (heldId) {
-      try {
-        const closed = await rpc<{ ok: boolean; error?: string; gone?: boolean }>("closeHeldBillAction", heldId);
-        if (!closed.ok) {
-          if (closed.gone) { setBusy(false); return toast.error(closed.error ?? "This open bill was already closed on another till."); }
-          heldNotClosed = true;
-        }
-      } catch {
-        heldNotClosed = true;
+      // Bounded: a weak line must not hold the counter. Not heard back in time
+      // = treated as unreachable, the same as offline.
+      const claim = lineUsable()
+        ? await withinDeadline(
+            rpc<{ ok: boolean; error?: string; gone?: boolean }>("closeHeldBillAction", heldId).catch(() => null),
+            HELD_CLAIM_WAIT_MS,
+          )
+        : ({ done: false } as const);
+      const closed = claim.done ? claim.value : null;
+      if (closed && !closed.ok && closed.gone) {
+        setBusy(false);
+        return toast.error(closed.error ?? "This open bill was already closed on another till.");
       }
+      if (!closed || !closed.ok) heldNotClosed = true;
     }
     const now = new Date().toISOString();
     // ⚠️ The terminal does NOT invent an order number. It used to mint an
@@ -977,44 +997,60 @@ export default function POS() {
     // server when the push lands; it comes back with the order number.
     let issuedBalance: number | null = null;
     let labOrders: LabOrderDto[] = [];
-    if (navigator.onLine) {
-      // ⚠️ Retried, not attempted once. syncNow() swallows a failed push — it
-      // logs and resolves — so a blip leaves the sale absent from the server,
-      // getSaleReceiptAction returns null, and nothing throws. The bill then
-      // printed "Pending sync" where its number should be, and the counter
-      // handed that to a customer. A second attempt costs a moment; a bill
-      // with no number on it costs the shop the paper trail.
-      for (let attempt = 0; attempt < 3 && !issuedNumber; attempt++) {
-        try {
-          if (attempt > 0) await new Promise((r) => setTimeout(r, 500 * attempt));
-          await syncNow();
-          const issued = await rpc<{ receipt_number: string | null; previous_balance?: number | null } | null>(
-            "getSaleReceiptAction", saleId,
-          );
-          if (issued?.receipt_number) issuedNumber = issued.receipt_number;
-          if (issued) issuedBalance = issued.previous_balance ?? null;
-        } catch {
-          /* try again; the bill is already saved locally either way */
+    // ⚠️ BOUNDED. The till used to wait here until the server answered — three
+    // full syncs and lookups with no time limit — and on a weak line a single
+    // bill took 15 minutes (NIAZ OIL TRADING COMPANY SWAT). The bill is already
+    // saved on this terminal; the server is only asked for its order number.
+    // If the answer isn't back within a few seconds the slip opens as "Pending
+    // sync" and the number drops in by itself as soon as the upload lands
+    // (the background loop below).
+    if (lineUsable()) {
+      const fetchIssued = async () => {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            if (attempt > 0) await new Promise((r) => setTimeout(r, 400 * attempt));
+            // Upload only — the download that syncNow() adds is what was slow.
+            await pushNow();
+            const issued = await rpc<{ receipt_number: string | null; previous_balance?: number | null } | null>(
+              "getSaleReceiptAction", saleId,
+            );
+            if (issued?.receipt_number) return issued;
+          } catch {
+            /* try again; the bill is already saved locally either way */
+          }
+          if (!lineUsable()) break;
         }
+        return null;
+      };
+      const got = await withinDeadline(fetchIssued(), ORDER_NUMBER_WAIT_MS);
+      if (got.done && got.value) {
+        issuedNumber = got.value.receipt_number;
+        issuedBalance = got.value.previous_balance ?? null;
       }
-      if (hasLabTests) {
-        try {
-          labOrders = await rpc<LabOrderDto[]>("listLabOrdersForSaleAction", saleId);
-          if (labOrders.length > 0) setLabTokens(labOrders);
-        } catch {
-          toast.info("Lab token will appear in the Lab screen once this sale syncs.");
-        }
+      if (hasLabTests && issuedNumber) {
+        const lab = await withinDeadline(
+          rpc<LabOrderDto[]>("listLabOrdersForSaleAction", saleId).catch(() => [] as LabOrderDto[]),
+          LAB_TOKEN_WAIT_MS,
+        );
+        if (lab.done && lab.value.length > 0) { labOrders = lab.value; setLabTokens(labOrders); }
+      }
+      if (hasLabTests && labOrders.length === 0) {
+        toast.info("Lab token will appear in the Lab screen once this sale syncs.");
       }
       if (!issuedNumber) {
         // Say so out loud rather than letting an unusable slip be printed.
-        toast.warning(
-          "Could not reach the server for this bill's order number. It is saved — reprint it from Sales once the terminal syncs.",
+        toast.info(
+          "Slow connection — the bill is saved on this terminal and is uploading in the background. Its order number appears on the slip as soon as it lands.",
           { duration: 10000 },
         );
       }
     } else {
-      toast.info("Offline — this bill gets its order number when the terminal syncs.");
-      if (hasLabTests) toast.info("Offline — the lab token will be issued when this terminal syncs.");
+      toast.info(
+        navigator.onLine
+          ? "Slow connection — saved on this terminal. It uploads in the background and gets its order number then."
+          : "Offline — this bill gets its order number when the terminal syncs.",
+      );
+      if (hasLabTests) toast.info("The lab token will be issued when this terminal syncs.");
     }
 
     setBusy(false);
@@ -1032,12 +1068,17 @@ export default function POS() {
     // The slip is on screen without a number. Keep trying quietly in the
     // background: the moment the server issues one, the open receipt picks it
     // up so the counter can print a correct bill without re-entering the sale.
-    if (!issuedNumber && navigator.onLine) {
+    if (!issuedNumber) {
       void (async () => {
-        for (let i = 0; i < 10; i++) {
-          await new Promise((r) => setTimeout(r, 3000));
+        // Keeps going for a good while — a weak line may take minutes to get
+        // the bill up — and never blocks the counter, who is already ringing
+        // up the next customer. Waits out a full outage without spinning.
+        for (let i = 0; i < 40; i++) {
+          await new Promise((r) => setTimeout(r, i < 10 ? 3000 : 15000));
+          if (openReceiptIdRef.current !== saleId) return;
+          if (!navigator.onLine) continue;
           try {
-            await syncNow();
+            await pushNow();
             const issued = await rpc<{ receipt_number: string | null; previous_balance?: number | null } | null>(
               "getSaleReceiptAction", saleId,
             );
@@ -1162,7 +1203,7 @@ export default function POS() {
     };
     setHolding(true);
     try {
-      if (!navigator.onLine) { toast.error("Holding a bill needs a connection — open bills are shared by every till."); return; }
+      if (!lineUsable()) { toast.error("Holding a bill needs a connection — open bills are shared by every till."); return; }
       const res = await rpc<{ ok: boolean; id?: string; error?: string }>("saveHeldBillAction", {
         id: heldId,
         label,
@@ -1375,7 +1416,13 @@ export default function POS() {
             <span>Offline — showing cached products. Sales will sync when back online.</span>
           </div>
         )}
-        {isOnline && lastSynced && (
+        {isOnline && weakLine && (
+          <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">
+            <WifiOff className="size-4 shrink-0" />
+            <span>Slow connection — bills are saved on this terminal and upload in the background. Keep selling.</span>
+          </div>
+        )}
+        {isOnline && !weakLine && lastSynced && (
           <div className="text-[11px] text-muted-foreground px-1">
             Last synced: {fmtTime(lastSynced)}
           </div>
