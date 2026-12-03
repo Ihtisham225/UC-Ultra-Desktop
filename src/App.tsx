@@ -15,6 +15,9 @@ import { RequireSubscription } from "@/components/RequireSubscription";
 import { RequireSuperAdmin } from "@/components/RequireSuperAdmin";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { setAccountOptionsLoader } from "@/components/AccountPicker";
+import { loadAccountOptionsLocalFirst, type LocalAccountRow } from "@/lib/accountOptions";
+import { getSession } from "@/lib/deviceSession";
+import { getAll } from "@/lib/localDb";
 import { rpc } from "@/lib/apiClient";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { OAuthBridge } from "@/components/OAuthBridge";
@@ -95,9 +98,16 @@ const Shell = ({ children }: { children: React.ReactNode }) => (
   <RequireAuth><RequireShop><AppLayout>{children}</AppLayout></RequireShop></RequireAuth>
 );
 
-// The shared AccountPicker asks the host how to fetch options; desktop goes
-// over rpc.
-setAccountOptionsLoader(() => rpc("listAccountOptionsAction"));
+// The shared AccountPicker asks the host how to fetch options. The desktop
+// reads its own synced copy first (lib/accountOptions) — asking the server
+// every time hid the picker on a weak line and payments saved with no account.
+setAccountOptionsLoader(() =>
+  loadAccountOptionsLocalFirst({
+    shopId: () => getSession()?.currentShopId,
+    local: (shopId) => getAll<LocalAccountRow>("money_accounts", shopId),
+    remote: () => rpc("listAccountOptionsAction"),
+  }),
+);
 
 const SubShell = ({ children }: { children: React.ReactNode }) => (
   <RequireAuth><RequireShop><RequireSubscription><AppLayout>{children}</AppLayout></RequireSubscription></RequireShop></RequireAuth>
