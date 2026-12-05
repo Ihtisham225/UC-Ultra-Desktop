@@ -73,6 +73,8 @@ const AdminAnnouncements = lazy(() => import("./pages/admin/AdminAnnouncements")
 const AdminPlans = lazy(() => import("./pages/admin/AdminPlans"));
 const AdminSettings = lazy(() => import("./pages/admin/AdminSettings"));
 const Activity = lazy(() => import("./pages/Activity"));
+const SellOnline = lazy(() => import("./pages/SellOnline"));
+const OnlineOrders = lazy(() => import("./pages/OnlineOrders"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const Support = lazy(() => import("./pages/Support"));
 const Debts = lazy(() => import("./pages/Debts"));
@@ -243,6 +245,8 @@ const App = () => {
               {/* Who did what in this store. Owner/manager only, matching the
                   server action's own guard. */}
               <Route path="/activity" element={<SubShell><RequireRole roles={["owner", "manager"]}><Activity /></RequireRole></SubShell>} />
+              <Route path="/online-orders" element={<SubShell><OnlineOrders /></SubShell>} />
+              <Route path="/sell-online" element={<SubShell><RequireRole roles={["owner"]}><SellOnline /></RequireRole></SubShell>} />
               <Route path="/lab" element={<SubShell><Lab /></SubShell>} />
               <Route path="/lab-results" element={<SubShell><LabResults /></SubShell>} />
               <Route path="/billing" element={<Shell><Billing /></Shell>} />

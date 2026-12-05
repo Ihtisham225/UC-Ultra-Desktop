@@ -20,6 +20,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { useWaitingOnlineOrders } from "@/hooks/useWaitingOnlineOrders";
 import { ProBadge } from "@/components/ProBadge";
 
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -95,6 +96,8 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
   const matches = (to: string) => loc.pathname === to || (to !== "/" && loc.pathname.startsWith(to + "/"));
   const activeTo = nav.filter((i) => matches(i.to)).sort((a, b) => b.to.length - a.to.length)[0]?.to ?? null;
 
+  const waitingOrders = useWaitingOnlineOrders();
+
   const renderItem = (item: NavItem, mobile = false) => {
     const active = item.to === activeTo;
 
@@ -115,6 +118,11 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
       >
         <item.icon className="size-4" />
         {!mobile && item.label}
+        {!mobile && item.to === "/online-orders" && waitingOrders > 0 && (
+          <span className="ms-auto min-w-5 h-5 px-1.5 rounded-full bg-amber-500 text-white text-[11px] font-semibold grid place-items-center" aria-label={`${waitingOrders} waiting`}>
+            {waitingOrders > 99 ? "99+" : waitingOrders}
+          </span>
+        )}
       </NavLink>
     );
   };

@@ -4,7 +4,7 @@ import {
   BadgeDollarSign, BarChart3, BookOpenCheck, Boxes, Car, CarFront, ClipboardCheck, Factory, FileBarChart, FlaskConical,
   FolderTree, HandCoins, HeartPulse, Landmark, LayoutDashboard, LifeBuoy, Package, PackageOpen, Receipt,
   FileCheck2, ScanBarcode, Scissors, ScrollText, Settings, ShieldCheck, Tag, TrendingUp, Truck, Undo2, UserPlus, Users,
-  Wallet, FileText, Banknote, SlidersHorizontal, KeyRound, MapPin, Building2, HandHeart, ChefHat, PackageMinus, Wheat,
+  Wallet, FileText, Banknote, SlidersHorizontal, KeyRound, MapPin, Building2, HandHeart, ChefHat, PackageMinus, Wheat, Globe, ShoppingBag,
 } from "lucide-react";
 
 /**
@@ -68,6 +68,8 @@ export interface NavContext {
   chequesEnabled?: boolean;
   /** Settings → Roznamcha (handicraft shops always have it). */
   daybookEnabled?: boolean;
+  /** The shop has an online store on Zapzetta (Sell online). */
+  onlineStore?: boolean;
   perms: {
     canManageProducts: boolean;
     canManagePurchases: boolean;
@@ -91,6 +93,7 @@ export function navPages(ctx: NavContext): NavPage[] {
     { to: "/pos", label: t("nav.pos"), icon: ScanBarcode, section: "Selling", show: !craft, keywords: ["till", "point of sale", "bill", "checkout"] },
     // Point of return: the new-return screen, laid out like the till.
     { to: "/returns/new", label: "Point of Return", icon: RotateCcw, section: "Selling", show: !craft && ownerOrManager(ctx), keywords: ["point of return", "return", "refund", "new return"] },
+    { to: "/online-orders", label: "Online orders", icon: ShoppingBag, section: "Selling", show: !!ctx.onlineStore && !craft, keywords: ["zapzetta", "website", "delivery", "web orders", "ecommerce"] },
     { to: "/products", label: t("nav.products"), icon: Package, section: "Stock", show: !craft, keywords: ["items"] },
     { to: "/categories", label: "Categories", icon: FolderTree, section: "Stock", show: !craft && perms.canManageProducts },
     { to: "/brands", label: "Brands", icon: Tag, section: "Stock", show: !craft && perms.canManageProducts },
@@ -137,6 +140,8 @@ export function navPages(ctx: NavContext): NavPage[] {
     // Who did what in this store. Owner/manager only, matching the action's
     // own guard — a cashier must not be able to read their own trail.
     { to: "/activity", label: "Activity", icon: ScrollText, section: "Store", show: ownerOrManager(ctx), keywords: ["audit", "log", "history"] },
+    // The online store (Zapzetta). Owner only; a handicraft shop has no catalogue to list.
+    { to: "/sell-online", label: "Sell online", icon: Globe, section: "Store", show: ctx.role === "owner" && !ctx.craft, keywords: ["zapzetta", "website", "online store", "ecommerce", "shop online"] },
     { to: "/settings", label: t("nav.settings"), icon: Settings, section: "Store", show: true, keywords: ["preferences", "receipt", "shop"] },
     { to: "/support", label: t("nav.support"), icon: LifeBuoy, section: "Store", show: true, keywords: ["help", "contact"] },
   ];
