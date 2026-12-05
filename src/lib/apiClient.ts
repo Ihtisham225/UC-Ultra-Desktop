@@ -142,6 +142,8 @@ export interface DeviceShop {
   discount_prices_enabled?: boolean;
   /** Products carry a photo or colour (Settings → Shop → Features). Missing = off. */
   product_look_enabled?: boolean;
+  /** Has an online store on Zapzetta: the product form offers "Show online". */
+  online_store?: boolean;
   /** What the return slip prints (Settings → Receipt → Return receipt). */
   return_receipt?: ReturnReceiptOptions;
   /** What the purchase voucher and ledger payment receipt print (lib/receipt-slips). */

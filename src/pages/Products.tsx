@@ -16,7 +16,7 @@ import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { RowActions } from "@/components/RowActions";
-import { Plus, Search, Edit2, Trash2, ScanBarcode, Package as PackageIcon, Printer, RefreshCw, Eye, Layers, Upload, ArrowUpDown, MapPin, Archive, ArchiveRestore, BadgeDollarSign } from "lucide-react";
+import { Plus, Search, Edit2, Trash2, ScanBarcode, Package as PackageIcon, Printer, RefreshCw, Eye, Layers, Upload, ArrowUpDown, MapPin, Archive, ArchiveRestore, BadgeDollarSign, Globe } from "lucide-react";
 import { ImportProductsDialog } from "@/components/ImportProductsDialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
@@ -102,6 +102,8 @@ interface Product {
   is_lab_test?: boolean;
   /** "Sold at the till" (cafe shops). Missing on rows synced before it existed = on. */
   is_sellable?: boolean;
+  /** "Show online" (the shop's Zapzetta store). Missing on older rows = off. */
+  show_online?: boolean;
   /** Recipe mode and yield, straight off the synced row (yield is Decimal text). */
   recipe_mode?: string | null;
   recipe_yield?: number | string | null;
@@ -309,6 +311,8 @@ export default function Products() {
   const cafe = isCafe(currentShop);
   // Settings → Shop → "Product photo or colour". Off: no field, no thumbnails.
   const lookOn = !!currentShop?.product_look_enabled;
+  // The shop has an online store (opened on the web, Sell online).
+  const onlineOn = !!currentShop?.online_store;
   const { data: productionRuns } = useLocalStore<{ id: string; product_id: string; quantity: number | string; total_cost: number | string }>("production_runs", currentShop?.id);
   const { data: recipeLineRows } = useLocalStore<LocalRecipeLine>("product_recipe_lines", currentShop?.id);
   /** Products with at least one recipe line — a batch without any is "Prepared ahead". */
@@ -487,6 +491,9 @@ export default function Products() {
       // even while the switch is off, so turning it off hides them, never wipes them.
       image_url: editing.image_url ?? null,
       color: editing.color ?? null,
+      // A plain column, so it rides the product row offline; the server sends
+      // the product to the online store when the row arrives.
+      show_online: editing.show_online === true,
       updated_at: now,
       created_at: editing.id
         ? ((items.find((p) => p.id === editing.id) as any)?.created_at ?? now)
@@ -617,6 +624,21 @@ export default function Products() {
     }
     notifyChange("products");
     toast.success(`${archived ? "Archived" : "Restored"} ${ids.length} product${ids.length === 1 ? "" : "s"}`);
+    sel.clear();
+    load();
+  };
+
+  /** Show (or hide) products on the online store — a local edit, so it works offline. */
+  const setOnline = async (ids: string[], online: boolean) => {
+    const now = new Date().toISOString();
+    for (const id of ids) {
+      const prod = items.find((p) => p.id === id);
+      if (!prod) continue;
+      const { product_variants: _variants, ...row } = prod as Product & { product_variants?: unknown };
+      await upsertLocal("products", { ...row, show_online: online, updated_at: now }, true);
+    }
+    notifyChange("products");
+    toast.success(`${online ? "Showing" : "Hid"} ${ids.length} product${ids.length === 1 ? "" : "s"} ${online ? "online" : "from the online store"}`);
     sel.clear();
     load();
   };
@@ -915,9 +937,21 @@ export default function Products() {
         onArchive={canEdit ? () => void setArchived(sel.ids, !showArchived) : undefined}
         restoring={showArchived}
         extra={canEdit && !showArchived ? (
-          <Button size="sm" variant="outline" onClick={() => setPriceOpen(true)}>
-            <BadgeDollarSign className="size-4 me-1.5" /> Change price
-          </Button>
+          <>
+            <Button size="sm" variant="outline" onClick={() => setPriceOpen(true)}>
+              <BadgeDollarSign className="size-4 me-1.5" /> Change price
+            </Button>
+            {onlineOn && (() => {
+              // One button that flips the selection: show it all, unless all of it is already online.
+              const picked = items.filter((p) => sel.has(p.id));
+              const allOnline = picked.length > 0 && picked.every((p) => p.show_online);
+              return (
+                <Button size="sm" variant="outline" onClick={() => void setOnline(sel.ids, !allOnline)}>
+                  <Globe className="size-4 me-1.5" /> {allOnline ? "Hide online" : "Show online"}
+                </Button>
+              );
+            })()}
+          </>
         ) : undefined}
       />
       <BulkPriceDialog
@@ -1034,6 +1068,9 @@ export default function Products() {
                               <div className="min-w-0">
                               <div className="font-medium flex items-center gap-2">
                                 {p.name}
+                                {onlineOn && p.show_online && (
+                                  <Globe className="size-3.5 text-primary shrink-0" aria-label="Shown online" />
+                                )}
                                 {special && (
                                   <span className="text-[10px] uppercase tracking-wide bg-primary/10 text-primary rounded px-1.5 py-0.5 font-semibold">
                                     {special}
@@ -1128,6 +1165,7 @@ export default function Products() {
               recipeIngredients={recipeIngredients}
               productId={editing.id ?? null}
               onUploadImage={lookOn ? uploadProductImage : undefined}
+              offerOnline={onlineOn}
             />
           )}
           <DialogFooter>
