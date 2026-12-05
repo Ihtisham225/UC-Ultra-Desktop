@@ -2,7 +2,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { RefreshCw, ScanBarcode, Layers, Pill, Stethoscope, FlaskConical, ShoppingCart } from "lucide-react";
+import { RefreshCw, ScanBarcode, Layers, Pill, Stethoscope, FlaskConical, ShoppingCart, Globe } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useShop } from "@/contexts/ShopContext";
 import { CategorySelect } from "@/components/CategorySelect";
@@ -71,6 +71,8 @@ export interface ProductFormValue {
   image_url?: string | null;
   /** "#RRGGBB" swatch for a product with no photo. */
   color?: string | null;
+  /** Listed on the shop's online store (Zapzetta). Undefined = off. */
+  show_online?: boolean;
 }
 
 interface Props<T extends ProductFormValue> {
@@ -107,6 +109,11 @@ interface Props<T extends ProductFormValue> {
    * don't save those fields), the field isn't shown.
    */
   onUploadImage?: (file: Blob, fileName: string) => Promise<string>;
+  /**
+   * Offer "Show online". Only callers that save `show_online` pass it, and
+   * only for a shop with an online store.
+   */
+  offerOnline?: boolean;
 }
 
 /**
@@ -124,6 +131,7 @@ export function ProductFormFields<T extends ProductFormValue>({
   recipeIngredients,
   productId,
   onUploadImage,
+  offerOnline = false,
 }: Props<T>) {
   const { t } = useTranslation();
   const { currentShop } = useShop();
@@ -246,6 +254,29 @@ export function ProductFormFields<T extends ProductFormValue>({
           upload={onUploadImage}
           onChange={(patch) => set(patch)}
         />
+      )}
+
+      {offerOnline && (
+        <div className="rounded-lg border bg-card p-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <Label htmlFor="showOnline" className="cursor-pointer flex items-center gap-2">
+                <Globe className="size-4 text-primary" />
+                Show online
+              </Label>
+              <p className="text-xs text-muted-foreground mt-1">
+                {value.is_service || value.is_sellable === false || value.recipe?.mode === "at_sale" || value.recipe?.mode === "deal"
+                  ? "Services, made-to-order items, deals and items not sold at the till aren't listed online."
+                  : "List it on your online store with its price, stock and photo. They stay in step with the till."}
+              </p>
+            </div>
+            <Switch
+              id="showOnline"
+              checked={value.show_online === true}
+              onCheckedChange={(checked) => set({ show_online: checked })}
+            />
+          </div>
+        </div>
       )}
 
       {byMarkup && (
