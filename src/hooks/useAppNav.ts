@@ -31,6 +31,7 @@ export function useAppNav() {
       investorsEnabled: !!currentShop?.investors_enabled,
       chequesEnabled: !!currentShop?.cheques_enabled,
       daybookEnabled: !!currentShop?.daybook_enabled,
+      onlineStore: !!currentShop?.online_store,
       perms,
     };
     const pages = navPages(ctx);
