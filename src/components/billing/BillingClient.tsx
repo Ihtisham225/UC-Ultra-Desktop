@@ -196,10 +196,6 @@ function SubscriptionList({ data }: { data: BillingPage }) {
 
   return (
     <>
-      <div>
-        <h1 className="text-3xl font-bold">Subscriptions</h1>
-        <p className="text-muted-foreground text-sm mt-1">Each branch has its own plan. Its online store, if it has one, is billed on Zapzetta.</p>
-      </div>
       <div className="rounded-2xl border bg-card overflow-hidden">
         <div className="p-4 border-b">
           <div className="relative">
@@ -351,7 +347,7 @@ function BranchDetails({
         <Button asChild variant="ghost" size="sm" className="mb-2 -ms-2">
           <Link to="/billing"><ArrowLeft className="size-4 me-1 rtl-flip" /> Subscriptions</Link>
         </Button>
-        <h1 className="text-3xl font-bold">Subscription details</h1>
+        <h2 className="text-2xl font-bold">Subscription details</h2>
       </div>
 
       <div className="rounded-2xl border bg-card p-6 space-y-5 max-w-3xl">
@@ -598,7 +594,6 @@ function PaymentsView({ data, email, contact, onChange }: { data: BillingPage; e
 
   return (
     <>
-      <h1 className="text-3xl font-bold">Payment history</h1>
       <div className="rounded-2xl border bg-card overflow-hidden">
         <div className="flex gap-6 border-b px-5">
           {(["payments", "refunds"] as const).map((t) => (
@@ -670,8 +665,7 @@ function HowToPay({ data, contact, email, onChange }: { data: BillingPage; conta
   const [busy, setBusy] = useState(false);
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="text-3xl font-bold">How to pay</h1>
+      <div className="flex justify-end -mb-2">
         <div className="rounded-full border bg-card px-4 py-2 text-sm flex items-center gap-2">
           <Wallet className="size-4" /> Waiting to be paid: <strong className="tabular-nums">{money(total)}</strong>
         </div>
