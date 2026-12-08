@@ -88,7 +88,7 @@ export function PersonLedgerDialog({
     if (kind === "bills" && l.charge <= 0) return false;
     if (kind === "payments" && l.paid <= 0) return false;
     if (!q) return true;
-    return `${l.title} ${l.detail} ${l.date}`.toLowerCase().includes(q);
+    return `${l.title} ${l.detail} ${l.account ?? ""} ${l.date}`.toLowerCase().includes(q);
   });
 
   const owesWord = balanceWords(st.balance, st.side);
@@ -186,6 +186,7 @@ export function PersonLedgerDialog({
                   <TableHead className="w-12">#</TableHead>
                   <TableHead className="w-28">Date</TableHead>
                   <TableHead>Detail</TableHead>
+                  <TableHead>Account</TableHead>
                   <TableHead className="text-right">{chargeHead}</TableHead>
                   <TableHead className="text-right">{paidHead}</TableHead>
                   <TableHead className="text-right">Balance</TableHead>
@@ -213,6 +214,15 @@ export function PersonLedgerDialog({
                         )}
                       </div>
                       {l.detail && <div className="text-xs text-muted-foreground mt-0.5">{l.detail}</div>}
+                    </TableCell>
+                    <TableCell className="text-sm whitespace-nowrap">
+                      {l.account ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Wallet className="size-3.5 text-muted-foreground" /> {l.account}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground" title="No money moved through an account">—</span>
+                      )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums whitespace-nowrap">{l.charge > 0 ? m(l.charge) : "—"}</TableCell>
                     <TableCell className="text-right tabular-nums whitespace-nowrap text-success">{l.paid > 0 ? m(l.paid) : "—"}</TableCell>
