@@ -4,6 +4,8 @@ export interface CachedProduct {
   id: string
   name: string
   barcode: string | null
+  /** Matched by the scanner when no barcode is (lib/barcode-wedge). */
+  sku?: string | null
   price: number
   /** The normal price while a discount is in force (lib/discount); null/absent = none. */
   list_price?: number | null

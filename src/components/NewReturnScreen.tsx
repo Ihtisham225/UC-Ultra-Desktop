@@ -35,6 +35,7 @@ import {
   type ReturnProductOption,
 } from "@/components/NewReturnDialog";
 import { advanceFrom, focusSoon, focusStep, stepsIn } from "@/lib/checkout-keys";
+import { useBarcodeWedge } from "@/hooks/useBarcodeWedge";
 import { formatMoney } from "@/lib/format";
 import { fmtDate } from "@/lib/date-format";
 
@@ -167,7 +168,7 @@ export function NewReturnScreen({
     return searchProducts(products, search);
   }, [products, search]);
 
-  const addProduct = (o: ReturnProductOption) => {
+  const addProduct = (o: ReturnProductOption, focusQty = true) => {
     const k = optionKey(o);
     setLines((ls) => {
       const found = ls.find((l) => l.key === k);
@@ -175,9 +176,31 @@ export function NewReturnScreen({
       return [...ls, { key: k, option: o, qty: "1", price: String(defaultPrice(o, kind)) }];
     });
     setSearch("");
-    // Straight to how many, so the counter never reaches for the mouse.
-    focusSoon(qtySel(k));
+    // Straight to how many, so the counter never reaches for the mouse — or,
+    // for a scan, back to the search, ready for the next one.
+    focusSoon(focusQty ? qtySel(k) : SEARCH);
   };
+
+  /** Exact barcode, then ignoring case and spaces (scanners differ on Caps Lock). */
+  const findByCode = (raw: string) => {
+    const code = raw.trim();
+    if (!code) return undefined;
+    return products.find((o) => o.barcode && o.barcode === code)
+      ?? products.find((o) => o.barcode && o.barcode.trim().toLowerCase() === code.toLowerCase());
+  };
+
+  /**
+   * The hand-held scanner (hooks/useBarcodeWedge) adds its product wherever
+   * the focus is. Without this a scan landing in a quantity box was typed
+   * into it as a number, and its Enter walked on to the price box.
+   */
+  useBarcodeWedge({
+    onScan: (code) => {
+      const hit = findByCode(code);
+      if (hit) addProduct(hit, false);
+      else { toast.error(`No product with barcode ${code}`); focusSoon(SEARCH); }
+    },
+  });
 
   const setLine = (key: string, patch: Partial<Line>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -344,7 +367,7 @@ export function NewReturnScreen({
                 if (first) focusStep(first);
                 return;
               }
-              const exact = products.find((o) => o.barcode && o.barcode === code);
+              const exact = findByCode(code);
               const pick = exact ?? filtered[0];
               if (pick) addProduct(pick);
             }}
