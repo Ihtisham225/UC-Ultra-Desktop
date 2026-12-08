@@ -21,6 +21,7 @@ import { useIsMac } from "@/hooks/useIsMac";
 import { fmtDateTime } from "@/lib/date-format";
 import { billReturnTotals, hasBillReturns, returnedLines, takenLine } from "@/lib/bill-returns";
 import { billSaving, lineDiscount, offLabel } from "@/lib/discount";
+import { planAccess } from "@/lib/trustedClock";
 
 const escapeHtml = (value: string) =>
   value
@@ -736,7 +737,7 @@ export const ReceiptPaper = ({
 export const ReceiptDialog = ({ sale, onClose }: { sale: any; onClose: () => void }) => {
   const cur = sale.shop?.currency ?? "USD";
   const { currentShop } = useShop();
-  const isPro = !!currentShop?.is_pro && (!currentShop?.pro_until || new Date(currentShop.pro_until) > new Date());
+  const isPro = planAccess(currentShop).active;
   const [sent, setSent] = useState(false);
   const [customer, setCustomer] = useState<ReceiptCustomer | null>(sale.customer ?? null);
   const terms: string = sale.shop?.receipt_terms ?? "";

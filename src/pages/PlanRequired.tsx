@@ -7,6 +7,7 @@ import { Lock, Sparkles, MessageCircle, Mail, Phone, CheckCircle2 } from "lucide
 import { fmtDate } from "@/lib/date-format";
 import { useSupportContact } from "@/hooks/useSupportContact";
 import { callNumber, whatsappHref } from "@/lib/support-contact";
+import { planAccess } from "@/lib/trustedClock";
 
 export default function PlanRequired() {
   const { signOut } = useAuth();
@@ -19,8 +20,9 @@ export default function PlanRequired() {
   const email = contact.email.trim();
 
   const isOwner = role === "owner";
-  const proUntil = currentShop?.pro_until ? new Date(currentShop.pro_until) : null;
-  const expired = !!proUntil && proUntil.getTime() < Date.now();
+  const access = planAccess(currentShop);
+  const proUntil = access.proUntil;
+  const expired = !!proUntil && !access.active;
   const isNew = !currentShop?.is_pro && !proUntil;
 
   return (
@@ -30,13 +32,15 @@ export default function PlanRequired() {
           <Lock className="size-7 text-destructive" />
         </div>
         <h1 className="text-2xl font-bold">
-          {isNew ? "Subscription required" : expired ? "Your 7-day free trial has ended" : "Subscription required"}
+          {access.tampered ? "Check this computer's clock" : isNew ? "Subscription required" : expired ? "This branch's plan has ended" : "Subscription required"}
         </h1>
         <p className="text-muted-foreground text-sm">
-          {isNew
+          {access.tampered
+            ? "This computer's date is earlier than the last time it reached UC Ultra. Set the correct date and time in Windows, or connect to the internet once — the plan is checked again as soon as it's online."
+            : isNew
             ? `Welcome! Your account is ready. To activate your subscription, please contact ${company}.`
             : expired
-              ? <>Your free trial ended on <span className="font-semibold">{proUntil ? fmtDate(proUntil) : ""}</span>. To keep using UCU, please contact <span className="font-semibold">{company}</span> to activate a paid plan.</>
+              ? <>The plan ended on <span className="font-semibold">{proUntil ? fmtDate(proUntil) : ""}</span>. Renew it on Subscriptions, or contact <span className="font-semibold">{company}</span>.</>
               : `This shop does not have an active subscription. Please contact ${company} to activate your plan.`}
         </p>
 
