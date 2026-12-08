@@ -57,6 +57,7 @@ import { STEP, advanceFrom, focusSoon, focusStep, stepsIn } from "@/lib/checkout
 import { isPlainEnter, matchPosShortcut, shortcutLabel } from "@/lib/pos-shortcuts";
 import { useIsMac } from "@/hooks/useIsMac";
 import { useConfirm } from "@/components/ConfirmDialog";
+import { useBarcodeWedge } from "@/hooks/useBarcodeWedge";
 import { useAddNew } from "@/hooks/useAddNew";
 import { ProductThumb } from "@/components/ProductLook";
 import { normalizeColor } from "@/lib/product-look";
@@ -83,6 +84,8 @@ interface Variant {
 interface Product {
   id: string;
   name: string;
+  /** Matched by the scanner when no barcode is (lib/barcode-wedge). */
+  sku?: string | null;
   barcode: string | null;
   price: number;
   /** Normal price while a discount is in force (lib/discount). */
@@ -576,6 +579,9 @@ export default function POS() {
 
   const updateQty = (key: string, delta: number) => {
     clearQtyDraft(key);
+    // Stepping the last one off removes the line, and the − button with it.
+    const line = cart.find((c) => c.key === key);
+    if (line && line.quantity + delta <= 0) focusSoon(SEARCH);
     setCart((prev) => prev
       .map((c) => {
         if (c.key !== key) return c;
@@ -595,6 +601,9 @@ export default function POS() {
   const removeItem = (key: string) => {
     clearQtyDraft(key);
     setCart((prev) => prev.filter((c) => c.key !== key));
+    // The × button that had focus is gone with its line, which would leave
+    // focus on nothing — back to the search, ready for the next scan.
+    focusSoon(SEARCH);
   };
 
   /**
@@ -660,14 +669,43 @@ export default function POS() {
     }));
   };
 
-  const handleScanned = (code: string) => {
-    // 1) Variant barcode wins
-    for (const p of products) {
-      const v = p.variants?.find((x) => x.barcode === code);
-      if (v) { pushToCart(p, v); toast.success(`Added: ${p.name} — ${v.name}`); return; }
+  /**
+   * A scanned code → the product or variant it belongs to. Exact barcode
+   * first (variants before products), then the same ignoring case and
+   * surrounding spaces (scanners differ on Caps Lock), then an exact SKU —
+   * plenty of shops print the SKU as the barcode.
+   */
+  const findByCode = (raw: string): { p: Product; v: Variant | null } | null => {
+    const code = raw.trim();
+    if (!code) return null;
+    const norm = (x: string | null | undefined) => (x ?? "").trim().toLowerCase();
+    const tests: ((x: string | null | undefined) => boolean)[] = [
+      (x) => !!x && x === code,
+      (x) => !!x && norm(x) === code.toLowerCase(),
+    ];
+    for (const test of tests) {
+      for (const p of products) {
+        const v = p.variants?.find((x) => test(x.barcode));
+        if (v) return { p, v };
+      }
+      const p = products.find((x) => test(x.barcode));
+      if (p) return { p, v: null };
     }
+    for (const p of products) {
+      const v = p.variants?.find((x) => norm(x.sku) === code.toLowerCase());
+      if (v) return { p, v };
+    }
+    const p = products.find((x) => norm(x.sku) === code.toLowerCase());
+    return p ? { p, v: null } : null;
+  };
+
+  const handleScanned = (raw: string) => {
+    const code = raw.trim();
+    const hit = findByCode(code);
+    // 1) Variant barcode wins
+    if (hit?.v) { pushToCart(hit.p, hit.v); toast.success(`Added: ${hit.p.name} — ${hit.v.name}`); return; }
     // 2) Product barcode
-    const p = products.find((x) => x.barcode === code);
+    const p = hit?.p;
     if (p) {
       if (p.variants && p.variants.length > 0) {
         setVariantPicker(p);
@@ -1283,6 +1321,37 @@ export default function POS() {
   };
 
   /**
+   * The hand-held scanner (hooks/useBarcodeWedge): a scan adds its product
+   * wherever the focus happens to be — the search, a quantity or price box,
+   * a button, or nothing at all. Its characters may already have changed the
+   * focused line (a quantity box takes them as a number), so the cart and the
+   * in-flight drafts are put back to how they were when the run began before
+   * the product is added. Focus then returns to the search, NOT the new
+   * line's quantity: the next thing a scanning cashier does is scan again.
+   */
+  const scanSnap = useRef<{ cart: CartItem[]; qty: Record<string, string>; amount: Record<string, string>; ret: Record<string, string> } | null>(null);
+  useBarcodeWedge({
+    enabled: !chargeOpen && !completedSale && !variantPicker && !scannerOpen,
+    onRunStart: () => {
+      scanSnap.current = { cart, qty: qtyDraft, amount: amountDraft, ret: returnDraft };
+    },
+    onScan: (code) => {
+      const snap = scanSnap.current;
+      scanSnap.current = null;
+      if (snap) {
+        setCart(snap.cart);
+        setQtyDraft(snap.qty);
+        setAmountDraft(snap.amount);
+        setReturnDraft(snap.ret);
+      }
+      const hit = findByCode(code);
+      handleScanned(code);
+      // A product with variants opens its picker, which takes the focus itself.
+      if (!(hit && !hit.v && (hit.p.variants?.length ?? 0) > 0)) focusSoon(SEARCH);
+    },
+  });
+
+  /**
    * Ctrl/Cmd+Enter: opens checkout from the till, places the order from inside
    * it. Ignored while the slip, a variant picker or the scanner is up, so it
    * can never fire a sale behind a dialog. Re-subscribed each render so it
@@ -1372,12 +1441,9 @@ export default function POS() {
                     if (!(p.variants && p.variants.length > 0)) focusSoon(qtySel(p.id));
                   };
                   if (code) {
-                    for (const p of products) {
-                      const v = p.variants?.find((x) => x.barcode === code);
-                      if (v) { pushToCart(p, v); setSearch(""); focusSoon(qtySel(v.id)); return; }
-                    }
-                    const exact = products.find((p) => p.barcode === code);
-                    if (exact) { addAndFocus(exact); return; }
+                    const hit = findByCode(code);
+                    if (hit?.v) { pushToCart(hit.p, hit.v); setSearch(""); focusSoon(qtySel(hit.v.id)); return; }
+                    if (hit) { addAndFocus(hit.p); return; }
                   }
                   // Nothing typed: the products are in — on to the customer.
                   // (It used to drop the first product in the list into the
@@ -2131,7 +2197,7 @@ export default function POS() {
 
   const extraDialogs = (
     <>
-      <BarcodeScanner open={scannerOpen} onClose={() => setScannerOpen(false)} onDetected={handleScanned} />
+      <BarcodeScanner open={scannerOpen} onClose={() => { setScannerOpen(false); focusSoon(SEARCH); }} onDetected={handleScanned} />
       {variantPicker && (
         <VariantPickerDialog
           open={!!variantPicker}

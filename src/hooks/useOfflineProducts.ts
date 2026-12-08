@@ -7,7 +7,7 @@ import { bookFromRows, makeableCount } from '@/lib/recipe'
 import { productSellingPrice, variantSellingPrice } from '@/lib/discount'
 
 // Raw synced rows (snake_case, from /api/sync/pull) as they land in the local store.
-interface ProductRow { id: string; name: string; barcode: string | null; price: number | string; stock: number | string; shop_id: string; is_active?: boolean; is_sellable?: boolean }
+interface ProductRow { id: string; name: string; sku?: string | null; barcode: string | null; price: number | string; stock: number | string; shop_id: string; is_active?: boolean; is_sellable?: boolean }
 interface RecipeLineRow { product_id: string; ingredient_id: string; quantity: number | string; unit: string; sort_order?: number }
 interface UnitRow { id: string; product_id: string; name: string; factor: number | string; sort_order?: number }
 interface VariantRow { id: string; product_id: string; name: string; sku: string | null; barcode: string | null; price_override: number | string | null; stock: number | string; is_active?: boolean; sort_order?: number; imei1?: string | null; imei2?: string | null }
@@ -95,6 +95,7 @@ export function useOfflineProducts(shopId: string | undefined, discountsOn = fal
         return {
         id: p.id,
         name: p.name,
+        sku: p.sku ?? null,
         barcode: p.barcode,
         price: sp.price,
         list_price: sp.list_price,
