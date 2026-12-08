@@ -13,6 +13,7 @@ import type { ReceiptSlipOptions } from "@/lib/receipt-slips";
 
 import { announceServerWrite } from "./serverWrites";
 import { NetworkError, noteNetworkFailure, noteNetworkSuccess } from "./connectivity";
+import { noteServerTime } from "@/lib/trustedClock";
 
 export const API_BASE =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, "") ||
@@ -71,6 +72,8 @@ async function request<T>(path: string, init: RequestInit = {}, auth = true, tim
   }
   const res = await timedFetch(`${API_BASE}${path}`, { ...init, headers }, timeoutMs);
   const body = await res.json().catch(() => ({}));
+  // Any answer carrying the server's clock moves the trusted time forward (lib/trustedClock).
+  if (body && typeof body === "object" && "server_time" in body) noteServerTime((body as { server_time?: unknown }).server_time);
   if (!res.ok) throw new Error((body as { error?: string }).error || `HTTP ${res.status}`);
   return body as T;
 }
@@ -93,8 +96,11 @@ export interface DeviceShop {
   show_tax_line: boolean;
   notify_low_stock: boolean;
   notify_daily_summary: boolean;
+  /** The server's word on the plan (a mirror of the subscription); judge it with lib/trustedClock planAccess. */
   is_pro: boolean;
   pro_until: string | null;
+  /** The branch's plan and what it includes (null on an older server or before the first subscription row). */
+  plan?: { code: string; name: string; features: string[]; limits: Record<string, number | null> } | null;
   investors_enabled?: boolean;
   lab_tests_enabled?: boolean;
   /** Oil shops: let the till sell stock the system doesn't know about yet. */

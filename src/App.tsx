@@ -253,6 +253,7 @@ const App = () => {
               <Route path="/billing/payments" element={<Shell><Billing view="payments" /></Shell>} />
               <Route path="/billing/how-to-pay" element={<Shell><Billing view="pay" /></Shell>} />
               <Route path="/billing/:shopId" element={<Shell><Billing view="details" /></Shell>} />
+              <Route path="/billing/:shopId/online" element={<Shell><Billing view="details" product="zapzetta" /></Shell>} />
               <Route path="/admin" element={<AdminShell><AdminOverview /></AdminShell>} />
               <Route path="/admin/revenue" element={<AdminShell><AdminRevenue /></AdminShell>} />
               <Route path="/admin/shops" element={<AdminShell><AdminRecords section="shops" /></AdminShell>} />

@@ -15,20 +15,12 @@ import { printHtmlPage } from "@/components/ReturnReceiptDialog";
 import { whatsappHref, type SupportContact } from "@/lib/support-contact";
 import { MAX_PAUSE_DAYS, PAUSE_DAYS_PER_YEAR, REFUND_WINDOW_DAYS, STATUS_LABEL, daysLeft, type BillingPeriod } from "@/lib/billing-rules";
 import { PAYMENT_KIND_LABEL, buildSubscriptionReceiptHtml } from "@/lib/subscription-receipt";
-import {
-  cancelSubscriptionAction,
-  getBillingPageAction,
-  pauseSubscriptionAction,
-  requestPaymentAction,
-  requestRefundAction,
-  resumeSubscriptionAction,
-  scheduleDowngradeAction,
-  withdrawRequestAction,
-} from "@/lib/billingApi";
-import type { BillingPage, BranchBilling, PaymentRow, PublicPlan } from "@/lib/billingTypes";
+import type { BillingOp, OpResult, PaymentRow, PublicPlan, RemoteAccount, RequestRow, SubscriptionAccount } from "@/lib/billing-account-types";
+import { billingOpAction, getBillingPageAction, getOnlineAccountsAction, onlineBillingAction } from "@/lib/billingApi";
+import type { BillingPage } from "@/lib/billingTypes";
 
-const EASYPAISA_NUMBER = "03480152906";
-const EASYPAISA_NAME = "Tech Town Swat";
+/** The refusal's words. `in` (not `ok`) narrows the union — the desktop copy compiles with strict: false. */
+const errorOf = (r: OpResult) => ("error" in r && r.error) || "Couldn't do that";
 
 const day = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—";
@@ -53,17 +45,42 @@ function StatusPill({ status, label }: { status: string; label?: string }) {
 type View = "subscriptions" | "details" | "payments" | "pay";
 
 /**
- * Billing, in four screens sharing one load: every subscription as a list,
- * one branch's details, every payment and refund, and how to pay. A UC Ultra
- * plan belongs to a branch; a branch's Zapzetta online store is billed on
- * Zapzetta and only listed here.
+ * One subscription on the page: a branch's UC Ultra plan, or its Zapzetta
+ * online store (read live from Zapzetta). `shopId` is always the UC Ultra
+ * branch — Zapzetta's changes go through it.
  */
-export default function BillingClient({ view, shopId, contact }: { view: View; shopId?: string; contact: SupportContact }) {
+type Acct = { key: string; shopId: string; branchName: string; account: SubscriptionAccount; href: string };
+
+const isOnline = (a: Acct) => a.account.product === "zapzetta";
+const titleOf = (a: Acct) => (isOnline(a) ? `Online store · ${a.account.subscription.plan.name}` : a.account.subscription.plan.name);
+const subtitleOf = (a: Acct) => (isOnline(a) ? (a.account.address ?? a.branchName) : a.branchName);
+
+/** Send an owner change to whichever app owns the subscription. */
+function runOp(a: Acct, op: BillingOp): Promise<OpResult> {
+  return isOnline(a) ? onlineBillingAction(a.shopId, op) : billingOpAction(a.shopId, op);
+}
+
+/**
+ * Billing, in four screens sharing one load: every subscription as a list,
+ * one subscription's details, every payment and refund, and how to pay. Each
+ * branch's UC Ultra plan is billed here; its online store is billed on
+ * Zapzetta and read live from there, with the same buttons.
+ */
+export default function BillingClient({ view, shopId, product, contact }: {
+  view: View;
+  shopId?: string;
+  product?: "ucultra" | "zapzetta";
+  contact: SupportContact;
+}) {
   const { user } = useAuth();
   const [data, setData] = useState<BillingPage | null>(null);
+  const [remote, setRemote] = useState<Record<string, RemoteAccount> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    // Zapzetta's half is fetched alongside, so a slow or unreachable Zapzetta
+    // never holds up the branch's own plan.
+    getOnlineAccountsAction().then(setRemote).catch(() => setRemote({}));
     try {
       setData(await getBillingPageAction());
       setError(null);
@@ -72,6 +89,17 @@ export default function BillingClient({ view, shopId, contact }: { view: View; s
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+
+  const accts = useMemo<Acct[]>(() => {
+    if (!data) return [];
+    const out: Acct[] = [];
+    for (const b of data.branches) {
+      out.push({ key: `uc:${b.shop_id}`, shopId: b.shop_id, branchName: b.shop_name, account: b, href: `/billing/${b.shop_id}` });
+      const r = remote?.[b.shop_id];
+      if (r?.state === "ok") out.push({ key: `zz:${b.shop_id}`, shopId: b.shop_id, branchName: b.shop_name, account: r.account, href: `/billing/${b.shop_id}/online` });
+    }
+    return out;
+  }, [data, remote]);
 
   const email = user?.email ?? "";
   let body: ReactNode = null;
@@ -82,13 +110,19 @@ export default function BillingClient({ view, shopId, contact }: { view: View; s
       </div>
     );
   } else if (data) {
-    if (view === "subscriptions") body = <SubscriptionList data={data} />;
-    else if (view === "payments") body = <PaymentsView data={data} email={email} contact={contact} onChange={load} />;
-    else if (view === "pay") body = <HowToPay data={data} contact={contact} email={email} onChange={load} />;
+    if (view === "subscriptions") body = <SubscriptionList data={data} accts={accts} remote={remote} />;
+    else if (view === "payments") body = <PaymentsView accts={accts} email={email} contact={contact} onChange={load} />;
+    else if (view === "pay") body = <HowToPay accts={accts} contact={contact} email={email} onChange={load} />;
     else {
-      const b = data.branches.find((x) => x.shop_id === shopId);
-      body = b ? (
-        <BranchDetails branch={b} plans={data.plans} limits={data.limits} contact={contact} email={email} onChange={load} />
+      const key = `${product === "zapzetta" ? "zz" : "uc"}:${shopId}`;
+      const a = accts.find((x) => x.key === key);
+      const r = product === "zapzetta" && shopId ? remote?.[shopId] : undefined;
+      body = a ? (
+        <Details acct={a} contact={contact} email={email} onChange={load} />
+      ) : product === "zapzetta" && !remote ? (
+        <div className="text-sm text-muted-foreground py-10">Asking Zapzetta…</div>
+      ) : r && r.state !== "ok" ? (
+        <RemoteProblem r={r} />
       ) : (
         <div className="rounded-2xl border bg-card p-6 text-sm text-muted-foreground">
           This subscription isn&apos;t one of yours. <Link to="/billing" className="underline">Back to subscriptions</Link>
@@ -106,20 +140,37 @@ export default function BillingClient({ view, shopId, contact }: { view: View; s
   );
 }
 
+function RemoteProblem({ r }: { r: Exclude<RemoteAccount, { state: "ok" }> }) {
+  return (
+    <div className="rounded-2xl border bg-card p-6 text-sm text-muted-foreground space-y-2">
+      {r.state === "unconfirmed" ? (
+        <p>Confirm your email (Settings → Sign-in methods) to see and manage your online store&apos;s plan here.</p>
+      ) : r.state === "not_owner" ? (
+        <p>This online store&apos;s plan is managed by its owner on Zapzetta, and your email isn&apos;t an owner there.</p>
+      ) : (
+        <p>Couldn&apos;t reach Zapzetta right now. Your UC Ultra plan isn&apos;t affected — try again in a moment.</p>
+      )}
+      <Link to="/billing" className="underline">Back to subscriptions</Link>
+    </div>
+  );
+}
+
 // ── Subscriptions list ──────────────────────────────────────────────────────
 
 type ListRow = {
   key: string;
   name: string;
   sub: string;
+  online: boolean;
   status: string;
   statusLabel: string;
   price: string;
   dateLabel: string;
   date: string | null;
   href: string;
-  /** Online store rows: the branch Sell online has to be opened in. */
-  shopId?: string;
+  note?: string;
+  /** Rows whose page works on the open branch (Sell online): switch first. */
+  switchTo?: string;
 };
 
 const ONLINE_LABEL: Record<string, string> = {
@@ -130,14 +181,14 @@ const ONLINE_LABEL: Record<string, string> = {
 };
 const ONLINE_TONE: Record<string, string> = { active: "active", pending: "trial", paused: "expired", error: "expired" };
 
-function renewalPrice(sub: BranchBilling["subscription"]) {
+function renewalPrice(sub: SubscriptionAccount["subscription"]) {
   if (sub.status === "trial" || sub.status === "expired") return "—";
   const per = sub.period ?? "monthly";
   const amt = sub.price ?? (per === "yearly" ? sub.plan.yearly_price : sub.plan.monthly_price);
   return `${money(amt, sub.plan.currency)} / ${per === "yearly" ? "year" : "month"}`;
 }
 
-function dateLabelFor(sub: BranchBilling["subscription"]) {
+function dateLabelFor(sub: SubscriptionAccount["subscription"]) {
   switch (sub.status) {
     case "trial": return "Trial ends";
     case "active": return "Paid until";
@@ -147,41 +198,46 @@ function dateLabelFor(sub: BranchBilling["subscription"]) {
   }
 }
 
-function SubscriptionList({ data }: { data: BillingPage }) {
+function SubscriptionList({ data, accts, remote }: { data: BillingPage; accts: Acct[]; remote: Record<string, RemoteAccount> | null }) {
   const { setCurrentShopId } = useShop();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ by: "name" | "date"; dir: 1 | -1 }>({ by: "date", dir: 1 });
   const rows = useMemo(() => {
-    const out: ListRow[] = [];
-    for (const b of data.branches) {
-      const s = b.subscription;
-      out.push({
-        key: `uc:${b.shop_id}`,
-        name: s.plan.name,
-        sub: b.shop_name,
+    const out: ListRow[] = accts.map((a) => {
+      const s = a.account.subscription;
+      return {
+        key: a.key,
+        name: titleOf(a),
+        sub: subtitleOf(a),
+        online: isOnline(a),
         status: s.status,
         statusLabel: STATUS_LABEL[s.status as keyof typeof STATUS_LABEL] ?? s.status,
         price: renewalPrice(s),
         dateLabel: dateLabelFor(s),
         date: s.status === "paused" ? s.pause_until : s.access_ends_at,
-        href: `/billing/${b.shop_id}`,
+        href: a.href,
+      };
+    });
+    // Stores Zapzetta didn't answer for (yet): show what UC Ultra knows.
+    for (const b of data.branches) {
+      const o = b.online_store;
+      if (!o || remote?.[b.shop_id]?.state === "ok") continue;
+      const r = remote?.[b.shop_id];
+      out.push({
+        key: `zz:${b.shop_id}`,
+        name: "Online store",
+        sub: o.slug ? `${o.slug}.zapzetta.com` : b.shop_name,
+        online: true,
+        status: ONLINE_TONE[o.status] ?? "expired",
+        statusLabel: ONLINE_LABEL[o.status] ?? o.status,
+        price: "Billed on Zapzetta",
+        dateLabel: o.status === "active" ? "Paid until" : "",
+        date: o.status === "active" ? o.addon_until : null,
+        href: "/sell-online",
+        switchTo: b.shop_id,
+        note: !remote ? "Asking Zapzetta…" : r?.state === "unconfirmed" ? "Confirm your email to manage it here" : r?.state === "not_owner" ? "Managed by the store's owner on Zapzetta" : r?.state === "unreachable" ? "Couldn't reach Zapzetta right now" : undefined,
       });
-      if (b.online_store) {
-        const o = b.online_store;
-        out.push({
-          key: `zz:${b.shop_id}`,
-          name: "Online store",
-          sub: o.slug ? `${o.slug}.zapzetta.com` : b.shop_name,
-          status: ONLINE_TONE[o.status] ?? "expired",
-          statusLabel: ONLINE_LABEL[o.status] ?? o.status,
-          price: "Billed on Zapzetta",
-          dateLabel: o.status === "active" ? "Paid until" : "",
-          date: o.status === "active" ? o.addon_until : null,
-          href: "/sell-online",
-          shopId: b.shop_id,
-        });
-      }
     }
     const needle = q.trim().toLowerCase();
     const shown = needle ? out.filter((r) => `${r.name} ${r.sub} ${r.statusLabel}`.toLowerCase().includes(needle)) : out;
@@ -190,7 +246,7 @@ function SubscriptionList({ data }: { data: BillingPage }) {
       const dx = x.date ? Date.parse(x.date) : Infinity, dy = y.date ? Date.parse(y.date) : Infinity;
       return (dx - dy) * sort.dir;
     });
-  }, [data, q, sort]);
+  }, [data, accts, remote, q, sort]);
 
   const toggle = (by: "name" | "date") => setSort((s) => ({ by, dir: s.by === by ? (s.dir === 1 ? -1 : 1) : 1 }));
 
@@ -223,22 +279,24 @@ function SubscriptionList({ data }: { data: BillingPage }) {
                 <tr key={r.key} className="border-b last:border-0">
                   <td className="px-5 py-4">
                     <div className="font-semibold flex items-center gap-1.5">
-                      {r.key.startsWith("zz:") && <Globe className="size-3.5 text-muted-foreground" />}
+                      {r.online && <Globe className="size-3.5 text-muted-foreground" />}
                       {r.name}
                     </div>
                     <div className="text-muted-foreground">{r.sub}</div>
+                    {r.note && <div className="text-xs text-muted-foreground mt-0.5">{r.note}</div>}
                   </td>
                   <td className="px-5 py-4"><StatusPill status={r.status} label={r.statusLabel} /></td>
-                  <td className="px-5 py-4 whitespace-nowrap tabular-nums">{r.price}</td>
+                  <td className="px-5 py-4 whitespace-nowrap">{r.price}</td>
                   <td className="px-5 py-4 whitespace-nowrap">
-                    {r.date ? (<><div className="text-muted-foreground text-xs">{r.dateLabel}</div><div>{day(r.date)}</div></>) : <span className="text-muted-foreground">—</span>}
+                    {r.dateLabel && <div className="text-xs text-muted-foreground">{r.dateLabel}</div>}
+                    {day(r.date)}
                   </td>
                   <td className="px-5 py-4 text-end">
-                    {r.shopId && r.shopId !== data.current_shop_id ? (
+                    {r.switchTo && r.switchTo !== data.current_shop_id ? (
                       // Sell online works on the open branch: switch to this one first.
                       <Button size="sm" onClick={async () => {
                         try {
-                          await setCurrentShopId(r.shopId!);
+                          await setCurrentShopId(r.switchTo!);
                           navigate(r.href);
                         } catch (e) {
                           toast.error((e as Error).message);
@@ -271,7 +329,7 @@ function PolicyNote() {
   );
 }
 
-// ── One branch's subscription ───────────────────────────────────────────────
+// ── One subscription ────────────────────────────────────────────────────────
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -282,22 +340,10 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
   );
 }
 
-function BranchDetails({
-  branch: b,
-  plans,
-  limits,
-  contact,
-  email,
-  onChange,
-}: {
-  branch: BranchBilling;
-  plans: PublicPlan[];
-  limits: BillingPage["limits"];
-  contact: SupportContact;
-  email: string;
-  onChange: () => void;
-}) {
+function Details({ acct: a, contact, email, onChange }: { acct: Acct; contact: SupportContact; email: string; onChange: () => void }) {
+  const b = a.account;
   const sub = b.subscription;
+  const online = isOnline(a);
   const [choose, setChoose] = useState(false);
   const [pause, setPause] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -305,12 +351,13 @@ function BranchDetails({
   const left = daysLeft(sub.access_ends_at ? new Date(sub.access_ends_at) : null, new Date());
   const per = sub.period ?? "monthly";
   const renewAmount = sub.price ?? (per === "yearly" ? sub.plan.yearly_price : sub.plan.monthly_price);
+  const closes = online ? "Your online store goes offline" : "The paid screens close";
 
-  const run = async (fn: () => Promise<{ ok: boolean; error?: string }>, done: string) => {
+  const run = async (op: BillingOp, done: string) => {
     setBusy(true);
     try {
-      const r = await fn();
-      if (!r.ok) toast.error(r.error ?? "Couldn't do that");
+      const r = await runOp(a, op);
+      if (!r.ok) toast.error(errorOf(r));
       else { toast.success(done); onChange(); }
     } catch (e) {
       toast.error((e as Error).message);
@@ -322,7 +369,7 @@ function BranchDetails({
   const banner = (() => {
     switch (sub.status) {
       case "trial":
-        return { tone: "amber", icon: Gift, title: `Free trial — ${left} day${left === 1 ? "" : "s"} left`, text: `Ends on ${day(sub.access_ends_at)}. Choose a plan to keep the paid screens open after that.`, action: "Choose a plan" };
+        return { tone: "amber", icon: Gift, title: `Free trial — ${left} day${left === 1 ? "" : "s"} left`, text: `Ends on ${day(sub.access_ends_at)}. Choose a plan to keep it going after that.`, action: "Choose a plan" };
       case "active":
         return { tone: "emerald", icon: CheckCircle2, title: "Your plan is active", text: `Paid until ${day(sub.access_ends_at)} (${left} day${left === 1 ? "" : "s"} left). Renewing for ${per === "yearly" ? "1 year" : "1 month"} costs ${money(renewAmount, sub.plan.currency)} and adds it after your paid time.`, action: "Renew" };
       case "cancelled":
@@ -330,7 +377,7 @@ function BranchDetails({
       case "paused":
         return { tone: "sky", icon: Pause, title: "Paused", text: `Until ${day(sub.pause_until)}. ${sub.paused_days_left ?? 0} paid day${sub.paused_days_left === 1 ? "" : "s"} are kept and added back when it resumes.`, action: null };
       default:
-        return { tone: "red", icon: AlertTriangle, title: "Not active", text: "The paid screens are closed. Your data is kept — renew to open them again.", action: "Renew" };
+        return { tone: "red", icon: AlertTriangle, title: "Not active", text: `${closes}. Your data is kept — renew to open it again.`, action: "Renew" };
     }
   })();
   const TONES: Record<string, string> = {
@@ -340,6 +387,7 @@ function BranchDetails({
     amber: "text-amber-600", emerald: "text-emerald-600", orange: "text-orange-600", sky: "text-sky-600", red: "text-destructive",
   };
   const BannerIcon = banner.icon;
+  const myPayments = b.payments.slice(0, 5).map((p) => ({ p, a }));
 
   return (
     <>
@@ -352,8 +400,8 @@ function BranchDetails({
 
       <div className="rounded-2xl border bg-card p-6 space-y-5 max-w-3xl">
         <div>
-          <div className="text-xl font-semibold">{sub.plan.name}</div>
-          <div className="text-muted-foreground">{b.shop_name}</div>
+          <div className="text-xl font-semibold flex items-center gap-2">{online && <Globe className="size-5 text-muted-foreground" />}{titleOf(a)}</div>
+          <div className="text-muted-foreground">{online ? `${a.branchName} · ${subtitleOf(a)} · billed on Zapzetta` : a.branchName}</div>
         </div>
 
         <div className={`rounded-2xl p-5 flex gap-3 ${TONES[banner.tone]}`}>
@@ -367,12 +415,12 @@ function BranchDetails({
               <Button onClick={() => setChoose(true)} disabled={busy} className="rounded-full">{banner.action}</Button>
             )}
             {sub.status === "paused" && (
-              <Button variant="outline" className="rounded-full" disabled={busy} onClick={() => run(() => resumeSubscriptionAction(b.shop_id), "Resumed")}>
+              <Button variant="outline" className="rounded-full" disabled={busy} onClick={() => run({ op: "resume" }, "Resumed")}>
                 <Play className="size-4 me-1.5" /> Resume now
               </Button>
             )}
             {sub.status === "cancelled" && (
-              <Button variant="outline" className="rounded-full" disabled={busy} onClick={() => run(() => cancelSubscriptionAction(b.shop_id, true), "Cancellation undone")}>
+              <Button variant="outline" className="rounded-full" disabled={busy} onClick={() => run({ op: "undo_cancel" }, "Cancellation undone")}>
                 <RotateCcw className="size-4 me-1.5" /> Undo cancel
               </Button>
             )}
@@ -380,8 +428,8 @@ function BranchDetails({
         </div>
 
         {pending && (
-          <PendingPayment request={pending} branch={b} contact={contact} email={email} busy={busy}
-            onWithdraw={() => run(() => withdrawRequestAction(pending.id), "Request withdrawn")} />
+          <PendingPayment request={pending} acct={a} contact={contact} email={email} busy={busy}
+            onWithdraw={() => run({ op: "withdraw", request_id: pending.id }, "Request withdrawn")} />
         )}
         {b.requests.filter((r) => r.status === "rejected").slice(0, 1).map((r) => (
           <div key={r.id} className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
@@ -391,7 +439,7 @@ function BranchDetails({
         {b.requests.filter((r) => r.kind === "refund" && r.status === "pending").map((r) => (
           <div key={r.id} className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm flex items-center justify-between gap-2">
             <span>Refund of {money(r.amount_due ?? 0)} requested on {day(r.created_at)} — waiting for us.</span>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => withdrawRequestAction(r.id), "Refund request withdrawn")}>Withdraw</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => run({ op: "withdraw", request_id: r.id }, "Refund request withdrawn")}>Withdraw</Button>
           </div>
         ))}
 
@@ -420,11 +468,11 @@ function BranchDetails({
               <span className="inline-flex items-center gap-3">
                 {sub.pending_plan.name}, when this period ends
                 <button className="underline text-muted-foreground text-sm" disabled={busy}
-                  onClick={() => run(() => scheduleDowngradeAction(b.shop_id, null), "Kept your current plan")}>Keep current</button>
+                  onClick={() => run({ op: "downgrade", plan_id: null }, "Kept your current plan")}>Keep current</button>
               </span>
             </DetailRow>
           )}
-          {limits.filter((l) => sub.plan.limits[l.key] != null).map((l) => (
+          {b.limits.filter((l) => sub.plan.limits[l.key] != null).map((l) => (
             <DetailRow key={l.key} label={l.label}>
               <span className="tabular-nums">{b.usage[l.key] ?? 0} of {sub.plan.limits[l.key]} used</span>
             </DetailRow>
@@ -445,10 +493,15 @@ function BranchDetails({
           )}
           {sub.status === "active" && (
             <Button variant="outline" className="rounded-full text-destructive hover:text-destructive" disabled={busy} onClick={() => {
-              if (confirm(`Cancel? ${b.shop_name} keeps everything until ${day(sub.access_ends_at)}, then the paid screens close. Your data is never deleted.`))
-                run(() => cancelSubscriptionAction(b.shop_id), "Cancelled at period end");
+              if (confirm(`Cancel? Everything keeps working until ${day(sub.access_ends_at)}; then ${closes.toLowerCase()}. Your data is never deleted.`))
+                run({ op: "cancel" }, "Cancelled at period end");
             }}>
               Cancel subscription
+            </Button>
+          )}
+          {online && (
+            <Button asChild variant="ghost" className="rounded-full">
+              <Link to="/sell-online">Store settings</Link>
             </Button>
           )}
           {sub.status === "active" && !b.can_pause.ok && b.can_pause.reason && (
@@ -463,43 +516,51 @@ function BranchDetails({
             <h2 className="font-semibold">Recent payments</h2>
             <Link to="/billing/payments" className="text-sm text-primary">All payments</Link>
           </div>
-          <PaymentTable rows={b.payments.slice(0, 5).map((p) => ({ p, b }))} email={email} contact={contact} />
+          <PaymentTable rows={myPayments} email={email} contact={contact} />
         </div>
       )}
 
-      {choose && <ChoosePlanDialog branch={b} plans={plans} onClose={() => setChoose(false)} onDone={() => { setChoose(false); onChange(); }} />}
-      {pause && <PauseDialog branch={b} onClose={() => setPause(false)} onDone={() => { setPause(false); onChange(); }} />}
+      {choose && <ChoosePlanDialog acct={a} onClose={() => setChoose(false)} onDone={() => { setChoose(false); onChange(); }} />}
+      {pause && <PauseDialog acct={a} onClose={() => setPause(false)} onDone={() => { setPause(false); onChange(); }} />}
     </>
   );
 }
 
-function PendingPayment({ request: r, branch: b, contact, email, busy, onWithdraw }: {
-  request: BranchBilling["requests"][number];
-  branch: BranchBilling;
+function PendingPayment({ request: r, acct: a, contact, email, busy, onWithdraw }: {
+  request: RequestRow;
+  acct: Acct;
   contact: SupportContact;
   email: string;
   busy: boolean;
   onWithdraw: () => void;
 }) {
+  const pay = a.account.pay_to;
   const what = r.kind === "upgrade" ? `upgrade to ${r.plan_name}` : r.kind === "renew" ? `renew ${r.plan_name} (${r.period})` : `start ${r.plan_name} (${r.period})`;
-  const msg = `Assalam o Alaikum, I want to ${what} for my store.\nStore: ${b.shop_name}\nEmail: ${email}\nAmount: ${money(r.amount_due ?? 0)}\nI have sent the payment to EasyPaisa ${EASYPAISA_NUMBER}. Receipt attached.`;
-  const wa = whatsappHref(contact.whatsapp, msg);
+  const forWhat = isOnline(a) ? `my online store ${a.account.address ?? ""}`.trim() : "my store";
+  const msg = `Assalam o Alaikum, I want to ${what} for ${forWhat}.\nStore: ${a.branchName}\nEmail: ${email}\nAmount: ${money(r.amount_due ?? 0)}\nI have sent the payment to EasyPaisa ${pay.account_number ?? ""}. Receipt attached.`;
+  const wa = whatsappHref(pay.whatsapp || contact.whatsapp, msg);
   return (
     <div className="rounded-xl border-2 border-emerald-500/30 bg-emerald-500/5 p-4 space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="font-semibold">Waiting for your payment — {money(r.amount_due ?? 0)}</div>
-          <div className="text-sm text-muted-foreground">To {what}. Requested {day(r.created_at)}. Nothing changes until we confirm the money.</div>
+          <div className="text-sm text-muted-foreground">
+            To {what}{isOnline(a) ? " (online store)" : ""} for {a.branchName}. Requested {day(r.created_at)}. Nothing changes until we confirm the money.
+          </div>
         </div>
         <Button size="sm" variant="ghost" disabled={busy} onClick={onWithdraw}>Withdraw</Button>
       </div>
-      <ol className="text-sm list-decimal list-inside space-y-1">
-        <li>Send <strong>{money(r.amount_due ?? 0)}</strong> by EasyPaisa to{" "}
-          <span className="font-mono">{EASYPAISA_NUMBER}</span>
-          <button className="mx-1 align-middle" onClick={() => navigator.clipboard.writeText(EASYPAISA_NUMBER).then(() => toast.success("Copied"))}><Copy className="inline size-3.5" /></button>
-          ({EASYPAISA_NAME}).</li>
-        <li>Send us the receipt on WhatsApp — the message is written for you.</li>
-      </ol>
+      {pay.account_number ? (
+        <ol className="text-sm list-decimal list-inside space-y-1">
+          <li>Send <strong>{money(r.amount_due ?? 0)}</strong> by EasyPaisa to{" "}
+            <span className="font-mono">{pay.account_number}</span>
+            <button className="mx-1 align-middle" onClick={() => navigator.clipboard.writeText(pay.account_number!).then(() => toast.success("Copied"))}><Copy className="inline size-3.5" /></button>
+            {pay.account_title ? `(${pay.account_title}).` : ""}</li>
+          <li>Send us the receipt on WhatsApp — the message is written for you.</li>
+        </ol>
+      ) : (
+        <p className="text-sm">Contact support on WhatsApp for how to pay.</p>
+      )}
       {wa && (
         <Button asChild size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
           <a href={wa} target="_blank" rel="noopener noreferrer"><MessageCircle className="size-4 mr-1.5" /> Send receipt on WhatsApp</a>
@@ -511,7 +572,7 @@ function PendingPayment({ request: r, branch: b, contact, email, busy, onWithdra
 
 // ── Payments and refunds ────────────────────────────────────────────────────
 
-type PayRow = { p: PaymentRow; b: BranchBilling };
+type PayRow = { p: PaymentRow; a: Acct };
 
 function PaymentTable({ rows, email, contact, onRefund }: {
   rows: PayRow[];
@@ -519,12 +580,12 @@ function PaymentTable({ rows, email, contact, onRefund }: {
   contact: SupportContact;
   onRefund?: (r: PayRow) => void;
 }) {
-  const print = ({ p, b }: PayRow) =>
+  const print = ({ p, a }: PayRow) =>
     printHtmlPage(buildSubscriptionReceiptHtml({
       ...p,
-      shop_name: b.shop_name,
+      shop_name: isOnline(a) ? `${a.branchName} — online store` : a.branchName,
       owner_email: email || null,
-      issuer: { name: contact.companyName, email: contact.email, phone: contact.whatsapp },
+      issuer: { name: isOnline(a) ? "Zapzetta" : contact.companyName, email: contact.email, phone: contact.whatsapp },
     }));
   return (
     <div className="overflow-x-auto rounded-2xl border bg-card">
@@ -541,11 +602,14 @@ function PaymentTable({ rows, email, contact, onRefund }: {
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.p.id} className="border-b last:border-0">
+            <tr key={`${r.a.key}:${r.p.id}`} className="border-b last:border-0">
               <td className="px-5 py-4 font-mono text-xs font-semibold whitespace-nowrap">{r.p.receipt_number}</td>
               <td className="px-5 py-4">
-                <div>{PAYMENT_KIND_LABEL[r.p.kind] ?? r.p.kind} · {r.p.plan_name}</div>
-                <div className="text-muted-foreground">{r.b.shop_name}</div>
+                <div className="flex items-center gap-1.5">
+                  {isOnline(r.a) && <Globe className="size-3.5 text-muted-foreground" />}
+                  {PAYMENT_KIND_LABEL[r.p.kind] ?? r.p.kind} · {r.p.plan_name}
+                </div>
+                <div className="text-muted-foreground">{isOnline(r.a) ? `${r.a.branchName} · online store` : r.a.branchName}</div>
               </td>
               <td className="px-5 py-4 whitespace-nowrap text-muted-foreground">{day(r.p.period_start)} – {day(r.p.period_end)}</td>
               <td className="px-5 py-4 whitespace-nowrap">{day(r.p.approved_at)}</td>
@@ -565,31 +629,31 @@ function PaymentTable({ rows, email, contact, onRefund }: {
   );
 }
 
-function PaymentsView({ data, email, contact, onChange }: { data: BillingPage; email: string; contact: SupportContact; onChange: () => void }) {
+function PaymentsView({ accts, email, contact, onChange }: { accts: Acct[]; email: string; contact: SupportContact; onChange: () => void }) {
   const [tab, setTab] = useState<"payments" | "refunds">("payments");
   const [q, setQ] = useState("");
-  const [refundFor, setRefundFor] = useState<PaymentRow | null>(null);
+  const [refundFor, setRefundFor] = useState<PayRow | null>(null);
   const needle = q.trim().toLowerCase();
   const match = (text: string) => !needle || text.toLowerCase().includes(needle);
 
-  const payments: PayRow[] = data.branches
-    .flatMap((b) => b.payments.map((p) => ({ p, b })))
-    .filter(({ p, b }) => match(`${p.receipt_number} ${p.plan_name} ${b.shop_name} ${p.reference ?? ""}`))
+  const payments: PayRow[] = accts
+    .flatMap((a) => a.account.payments.map((p) => ({ p, a })))
+    .filter(({ p, a }) => match(`${p.receipt_number} ${p.plan_name} ${a.branchName} ${subtitleOf(a)} ${p.reference ?? ""}`))
     .sort((x, y) => Date.parse(y.p.approved_at) - Date.parse(x.p.approved_at));
 
-  const refunds = data.branches
-    .flatMap((b) => [
-      ...b.payments.filter((p) => p.refunded_at).map((p) => ({
-        key: p.id, b, date: p.refunded_at!, what: `${p.plan_name} — ${p.receipt_number}`,
+  const refunds = accts
+    .flatMap((a) => [
+      ...a.account.payments.filter((p) => p.refunded_at).map((p) => ({
+        key: `${a.key}:${p.id}`, a, date: p.refunded_at!, what: `${p.plan_name} — ${p.receipt_number}`,
         amount: p.refund_amount ?? p.amount, currency: p.currency, status: "Refunded", tone: "active",
       })),
-      ...b.requests.filter((r) => r.kind === "refund" && r.status !== "approved").map((r) => ({
-        key: r.id, b, date: r.created_at, what: r.plan_name ?? "Refund", amount: r.amount_due ?? 0, currency: "PKR",
+      ...a.account.requests.filter((r) => r.kind === "refund" && r.status !== "approved").map((r) => ({
+        key: `${a.key}:${r.id}`, a, date: r.created_at, what: r.plan_name ?? "Refund", amount: r.amount_due ?? 0, currency: "PKR",
         status: r.status === "pending" ? "Waiting" : r.status === "rejected" ? `Not approved${r.decision_note ? `: ${r.decision_note}` : ""}` : r.status,
         tone: r.status === "pending" ? "trial" : "expired",
       })),
     ])
-    .filter((r) => match(`${r.what} ${r.b.shop_name}`))
+    .filter((r) => match(`${r.what} ${r.a.branchName}`))
     .sort((x, y) => Date.parse(y.date) - Date.parse(x.date));
 
   return (
@@ -613,7 +677,7 @@ function PaymentsView({ data, email, contact, onChange }: { data: BillingPage; e
 
       {tab === "payments" && (
         payments.length
-          ? <PaymentTable rows={payments} email={email} contact={contact} onRefund={(r) => setRefundFor(r.p)} />
+          ? <PaymentTable rows={payments} email={email} contact={contact} onRefund={(r) => setRefundFor(r)} />
           : <Empty text={needle ? "Nothing matches." : "No payments yet."} />
       )}
       {tab === "refunds" && (
@@ -632,7 +696,7 @@ function PaymentsView({ data, email, contact, onChange }: { data: BillingPage; e
                 {refunds.map((r) => (
                   <tr key={r.key} className="border-b last:border-0">
                     <td className="px-5 py-4 whitespace-nowrap">{day(r.date)}</td>
-                    <td className="px-5 py-4"><div>{r.what}</div><div className="text-muted-foreground">{r.b.shop_name}</div></td>
+                    <td className="px-5 py-4"><div>{r.what}</div><div className="text-muted-foreground">{isOnline(r.a) ? `${r.a.branchName} · online store` : r.a.branchName}</div></td>
                     <td className="px-5 py-4"><StatusPill status={r.tone} label={r.status} /></td>
                     <td className="px-5 py-4 text-end tabular-nums">{money(r.amount, r.currency)}</td>
                   </tr>
@@ -644,7 +708,7 @@ function PaymentsView({ data, email, contact, onChange }: { data: BillingPage; e
       )}
       <PolicyNote />
       {refundFor && (
-        <RefundDialog payment={refundFor} onClose={() => setRefundFor(null)}
+        <RefundDialog row={refundFor} onClose={() => setRefundFor(null)}
           onDone={() => { setRefundFor(null); onChange(); }} />
       )}
     </>
@@ -657,11 +721,12 @@ function Empty({ text }: { text: string }) {
 
 // ── How to pay ──────────────────────────────────────────────────────────────
 
-function HowToPay({ data, contact, email, onChange }: { data: BillingPage; contact: SupportContact; email: string; onChange: () => void }) {
-  const waiting = data.branches.flatMap((b) =>
-    b.requests.filter((r) => r.status === "pending" && r.kind !== "refund").map((r) => ({ r, b })),
+function HowToPay({ accts, contact, email, onChange }: { accts: Acct[]; contact: SupportContact; email: string; onChange: () => void }) {
+  const waiting = accts.flatMap((a) =>
+    a.account.requests.filter((r) => r.status === "pending" && r.kind !== "refund").map((r) => ({ r, a })),
   );
-  const total = waiting.reduce((a, { r }) => a + (r.amount_due ?? 0), 0);
+  const total = waiting.reduce((s, { r }) => s + (r.amount_due ?? 0), 0);
+  const pay = accts.find((a) => !isOnline(a))?.account.pay_to ?? { account_number: null, account_title: null, whatsapp: contact.whatsapp };
   const [busy, setBusy] = useState(false);
   return (
     <>
@@ -679,53 +744,56 @@ function HowToPay({ data, contact, email, onChange }: { data: BillingPage; conta
         </div>
       </div>
 
-      <div className="rounded-2xl border bg-card overflow-hidden">
-        <div className="px-5 py-4 border-b font-semibold">Payment method</div>
-        <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="size-10 rounded-lg bg-emerald-600 text-white grid place-items-center font-bold text-xs">EP</div>
-            <div>
-              <div className="font-mono font-semibold">{EASYPAISA_NUMBER}</div>
-              <div className="text-sm text-muted-foreground">EasyPaisa · {EASYPAISA_NAME}</div>
-            </div>
-          </div>
-          <Button variant="outline" className="rounded-full" onClick={() => navigator.clipboard.writeText(EASYPAISA_NUMBER).then(() => toast.success("Number copied"))}>
-            <Copy className="size-4 me-1.5" /> Copy number
-          </Button>
-        </div>
-        {contact.whatsapp && (
-          <div className="px-5 py-4 border-t flex flex-wrap items-center justify-between gap-3">
+      {pay.account_number && (
+        <div className="rounded-2xl border bg-card overflow-hidden">
+          <div className="px-5 py-4 border-b font-semibold">Payment method</div>
+          <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="size-10 rounded-lg bg-[#25D366] text-white grid place-items-center"><MessageCircle className="size-5" /></div>
+              <div className="size-10 rounded-lg bg-emerald-600 text-white grid place-items-center font-bold text-xs">EP</div>
               <div>
-                <div className="font-semibold">Send the receipt</div>
-                <div className="text-sm text-muted-foreground">WhatsApp {contact.whatsapp}</div>
+                <div className="font-mono font-semibold">{pay.account_number}</div>
+                <div className="text-sm text-muted-foreground">EasyPaisa{pay.account_title ? ` · ${pay.account_title}` : ""}</div>
               </div>
             </div>
+            <Button variant="outline" className="rounded-full" onClick={() => navigator.clipboard.writeText(pay.account_number!).then(() => toast.success("Number copied"))}>
+              <Copy className="size-4 me-1.5" /> Copy number
+            </Button>
           </div>
-        )}
-      </div>
+          {(pay.whatsapp || contact.whatsapp) && (
+            <div className="px-5 py-4 border-t flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="size-10 rounded-lg bg-[#25D366] text-white grid place-items-center"><MessageCircle className="size-5" /></div>
+                <div>
+                  <div className="font-semibold">Send the receipt</div>
+                  <div className="text-sm text-muted-foreground">WhatsApp {pay.whatsapp || contact.whatsapp}</div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="rounded-2xl border bg-card p-5">
         <div className="font-semibold mb-3">Steps</div>
         <ol className="text-sm list-decimal ps-5 space-y-1.5">
-          <li>Open the branch on <Link to="/billing" className="underline">Subscriptions</Link> and press Renew or Choose a plan. That tells us how much to expect.</li>
-          <li>Send the amount by EasyPaisa to <span className="font-mono">{EASYPAISA_NUMBER}</span>.</li>
+          <li>Open the subscription on <Link to="/billing" className="underline">Subscriptions</Link> and press Renew or Choose a plan. That tells us how much to expect.</li>
+          <li>Send the amount by EasyPaisa{pay.account_number ? <> to <span className="font-mono">{pay.account_number}</span></> : null}.</li>
           <li>Send the receipt on WhatsApp — the message is written for you on the request.</li>
           <li>We confirm the money and your plan starts. You get a numbered receipt in Payment history.</li>
         </ol>
+        <p className="text-xs text-muted-foreground mt-3">An online store is billed by Zapzetta; its request shows the account to pay there.</p>
       </div>
 
       {waiting.length > 0 && (
         <div className="space-y-3">
           <h2 className="font-semibold">Waiting for your payment</h2>
-          {waiting.map(({ r, b }) => (
-            <PendingPayment key={r.id} request={r} branch={b} contact={contact} email={email} busy={busy}
+          {waiting.map(({ r, a }) => (
+            <PendingPayment key={`${a.key}:${r.id}`} request={r} acct={a} contact={contact} email={email} busy={busy}
               onWithdraw={async () => {
                 setBusy(true);
-                const res = await withdrawRequestAction(r.id);
+                const res = await runOp(a, { op: "withdraw", request_id: r.id });
                 setBusy(false);
-                if (!res.ok) toast.error(res.error); else { toast.success("Request withdrawn"); onChange(); }
+                if (!res.ok) toast.error(errorOf(res)); else { toast.success("Request withdrawn"); onChange(); }
               }} />
           ))}
         </div>
@@ -734,13 +802,9 @@ function HowToPay({ data, contact, email, onChange }: { data: BillingPage; conta
   );
 }
 
-function ChoosePlanDialog({ branch: b, plans, onClose, onDone }: {
-  branch: BranchBilling;
-  plans: PublicPlan[];
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const sub = b.subscription;
+function ChoosePlanDialog({ acct: a, onClose, onDone }: { acct: Acct; onClose: () => void; onDone: () => void }) {
+  const sub = a.account.subscription;
+  const plans = a.account.plans;
   const paidUp = sub.status === "active" || sub.status === "cancelled";
   const [period, setPeriod] = useState<BillingPeriod>((sub.period as BillingPeriod) ?? "monthly");
   const [busy, setBusy] = useState(false);
@@ -760,10 +824,12 @@ function ChoosePlanDialog({ branch: b, plans, onClose, onDone }: {
     setBusy(true);
     try {
       const cheaper = isCheaper(plan);
-      const r = cheaper ? await scheduleDowngradeAction(b.shop_id, plan.id) : await requestPaymentAction({ shop_id: b.shop_id, plan_id: plan.id, period });
-      if (!r.ok) return toast.error(r.error);
+      const r = await runOp(a, cheaper ? { op: "downgrade", plan_id: plan.id } : { op: "request_payment", plan_id: plan.id, period });
+      if (!r.ok) return toast.error(errorOf(r));
       toast.success(cheaper ? `Moves to ${plan.name} when this period ends` : "Request sent — pay and send the receipt");
       onDone();
+    } catch (e) {
+      toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -773,7 +839,7 @@ function ChoosePlanDialog({ branch: b, plans, onClose, onDone }: {
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
-          <DialogTitle>Choose a plan for {b.shop_name}</DialogTitle>
+          <DialogTitle>Choose a plan for {isOnline(a) ? `${a.branchName}'s online store` : a.branchName}</DialogTitle>
           <DialogDescription>
             {paidUp
               ? "Renewing adds a period after your paid time. A dearer plan starts now — you pay only the difference for the days left. A cheaper one starts when this period ends."
@@ -817,25 +883,30 @@ function ChoosePlanDialog({ branch: b, plans, onClose, onDone }: {
   );
 }
 
-function PauseDialog({ branch: b, onClose, onDone }: { branch: BranchBilling; onClose: () => void; onDone: () => void }) {
+function PauseDialog({ acct: a, onClose, onDone }: { acct: Acct; onClose: () => void; onDone: () => void }) {
   const [days, setDays] = useState("14");
   const [busy, setBusy] = useState(false);
-  const leftThisYear = Math.max(0, PAUSE_DAYS_PER_YEAR - b.pause_days_used);
+  const leftThisYear = Math.max(0, PAUSE_DAYS_PER_YEAR - a.account.pause_days_used);
   const submit = async () => {
     setBusy(true);
-    const r = await pauseSubscriptionAction(b.shop_id, Number(days));
-    setBusy(false);
-    if (!r.ok) return toast.error(r.error);
-    toast.success("Paused");
-    onDone();
+    try {
+      const r = await runOp(a, { op: "pause", days: Math.round(Number(days)) });
+      if (!r.ok) return toast.error(errorOf(r));
+      toast.success("Paused");
+      onDone();
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Pause {b.shop_name}</DialogTitle>
+          <DialogTitle>Pause {isOnline(a) ? `${a.branchName}'s online store` : a.branchName}</DialogTitle>
           <DialogDescription>
-            The paid screens close while paused, and the paid days you have left are added back when it resumes. The till keeps your data.
+            {isOnline(a)
+              ? "The store goes offline while paused, and the paid days you have left are added back when it resumes. Products and orders are kept."
+              : "The paid screens close while paused, and the paid days you have left are added back when it resumes. The till keeps your data."}{" "}
             Up to {MAX_PAUSE_DAYS} days at a time, {PAUSE_DAYS_PER_YEAR} a year — {leftThisYear} left this year.
           </DialogDescription>
         </DialogHeader>
@@ -852,16 +923,19 @@ function PauseDialog({ branch: b, onClose, onDone }: { branch: BranchBilling; on
   );
 }
 
-function RefundDialog({ payment: p, onClose, onDone }: { payment: PaymentRow; onClose: () => void; onDone: () => void }) {
+function RefundDialog({ row: { p, a }, onClose, onDone }: { row: PayRow; onClose: () => void; onDone: () => void }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
-    const r = await requestRefundAction(p.id, reason);
-    setBusy(false);
-    if (!r.ok) return toast.error(r.error);
-    toast.success("Refund requested");
-    onDone();
+    try {
+      const r = await runOp(a, { op: "refund", payment_id: p.id, reason });
+      if (!r.ok) return toast.error(errorOf(r));
+      toast.success("Refund requested");
+      onDone();
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -869,7 +943,7 @@ function RefundDialog({ payment: p, onClose, onDone }: { payment: PaymentRow; on
         <DialogHeader>
           <DialogTitle>Request a refund of {money(p.amount, p.currency)}</DialogTitle>
           <DialogDescription>
-            Once refunded, this subscription ends straight away (your data is kept). A branch can have one refund a year.
+            Once refunded, this subscription ends straight away (your data is kept). Each subscription can have one refund a year.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">

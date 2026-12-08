@@ -17,7 +17,7 @@ const ITEMS = [
  * server over RPC: a subscription is billed centrally, so there is nothing to
  * keep offline.
  */
-export default function Billing({ view }: { view: "subscriptions" | "details" | "payments" | "pay" }) {
+export default function Billing({ view, product }: { view: "subscriptions" | "details" | "payments" | "pay"; product?: "ucultra" | "zapzetta" }) {
   usePageMeta({ title: "Subscriptions — UCU", description: "Your branches' plans, payments and receipts.", path: "/billing" });
   const { shopId } = useParams();
   const { pathname } = useLocation();
@@ -27,7 +27,7 @@ export default function Billing({ view }: { view: "subscriptions" | "details" | 
     <div className="max-w-5xl mx-auto space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Billing</h1>
-        <p className="text-muted-foreground text-sm mt-1">Each branch has its own plan. Its online store, if it has one, is billed on Zapzetta.</p>
+        <p className="text-muted-foreground text-sm mt-1">Each branch has its own plan. Its online store, if it has one, has its own plan on Zapzetta — shown and managed here too.</p>
       </div>
       <Tabs value={active}>
         <TabsList className="flex-wrap h-auto">
@@ -38,7 +38,7 @@ export default function Billing({ view }: { view: "subscriptions" | "details" | 
           ))}
         </TabsList>
       </Tabs>
-      <BillingClient view={view} shopId={shopId} contact={contact} />
+      <BillingClient view={view} shopId={shopId} product={product} contact={contact} />
     </div>
   );
 }
