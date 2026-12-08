@@ -87,6 +87,8 @@ interface Debt {
   /** The bill this row was raised by, when it came from a sale or a purchase. */
   sale_id?: string | null;
   purchase_id?: string | null;
+  /** An overpayment's excess row: the account its cash went through. */
+  advance_account_id?: string | null;
 }
 
 type Group = LedgerGroup<Debt>;
@@ -495,8 +497,9 @@ export default function Debts() {
         ...d,
         amount: Number(d.amount),
         bill_number: d.sale_id ? billNo.get(d.sale_id) ?? null : d.purchase_id ? billNo.get(d.purchase_id) ?? null : null,
+        account_name: d.advance_account_id ? (moneyAccounts.find((a) => a.id === d.advance_account_id)?.name ?? null) : null,
       })),
-    [ledgerGroup, groups, billNo],
+    [ledgerGroup, groups, billNo, moneyAccounts],
   );
   const ledgerPayments = useMemo(() => {
     const ids = new Set(ledgerDebts.map((d) => d.id));

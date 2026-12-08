@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Wallet, Plus, ArrowLeftRight, History, Pencil, Archive, ArchiveRestore, RefreshCw, Printer } from "lucide-react";
+import { Wallet, Plus, ArrowLeftRight, History, Pencil, Archive, ArchiveRestore, RefreshCw, Printer, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { useShop } from "@/contexts/ShopContext";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
@@ -37,6 +37,10 @@ export interface AccountEntry {
   note: string | null;
   transfer_name: string | null;
   running: number;
+  /** What the line came from, so the history can open it (older hosts send none). */
+  sale_id?: string | null;
+  purchase_id?: string | null;
+  debt_id?: string | null;
 }
 
 /**
@@ -57,6 +61,20 @@ export interface AccountsApi {
    * (lib/printA4); without it the sheet prints through a hidden frame.
    */
   printDocument?: (html: string, name: string) => Promise<void>;
+  /**
+   * Opens what a history line came from — the bill, the purchase, or the
+   * person's ledger — over the history, so the page never changes. The host
+   * owns the dialogs; without it the lines are plain text.
+   */
+  openEntry?: (link: { sale_id: string | null; purchase_id: string | null; debt_id: string | null }) => void;
+}
+
+/** What a history line opens, in words, for its hint. */
+function entryTarget(e: AccountEntry): string | null {
+  if (e.sale_id) return "Open this bill";
+  if (e.purchase_id) return "Open this purchase";
+  if (e.debt_id) return "Open this ledger";
+  return null;
 }
 
 /** The browser's own print, from a frame parked off-screen at A4 size. */
@@ -549,11 +567,28 @@ export function AccountsScreen({ api, canEdit }: { api: AccountsApi; canEdit: bo
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {shownEntries.map((e) => (
-                  <TableRow key={e.id}>
+                {shownEntries.map((e) => {
+                  const target = api.openEntry ? entryTarget(e) : null;
+                  const open = () => api.openEntry?.({ sale_id: e.sale_id ?? null, purchase_id: e.purchase_id ?? null, debt_id: e.debt_id ?? null });
+                  return (
+                  <TableRow
+                    key={e.id}
+                    className={target ? "group cursor-pointer" : undefined}
+                    title={target ?? undefined}
+                    tabIndex={target ? 0 : undefined}
+                    onClick={target ? open : undefined}
+                    onKeyDown={target ? (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } } : undefined}
+                  >
                     <TableCell className="text-sm whitespace-nowrap">{fmtDate(new Date(e.date + "T00:00:00"))}</TableCell>
                     <TableCell className="text-sm">
-                      {KIND_LABEL[e.kind] ?? e.kind}
+                      {api.openEntry && entryTarget(e) ? (
+                        <span className="font-medium text-primary underline-offset-2 group-hover:underline">
+                          {KIND_LABEL[e.kind] ?? e.kind}
+                          <ExternalLink className="inline size-3 ms-1 -mt-0.5 opacity-70" />
+                        </span>
+                      ) : (
+                        KIND_LABEL[e.kind] ?? e.kind
+                      )}
                       {e.transfer_name && <span className="text-muted-foreground"> · {e.transfer_name}</span>}
                       {e.note && <div className="text-xs text-muted-foreground">{e.note}</div>}
                     </TableCell>
@@ -562,7 +597,8 @@ export function AccountsScreen({ api, canEdit }: { api: AccountsApi; canEdit: bo
                     </TableCell>
                     <TableCell className="text-end tabular-nums">{formatMoney(e.running, cur)}</TableCell>
                   </TableRow>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
           )}

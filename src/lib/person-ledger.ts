@@ -23,6 +23,8 @@ export interface StatementDebt {
   sale_id?: string | null;
   purchase_id?: string | null;
   bill_number?: string | null;
+  /** The money account an advance row's cash went through (debts.advance_account_id). */
+  account_name?: string | null;
 }
 
 export interface StatementPayment {
@@ -59,8 +61,13 @@ export interface StatementLine {
   kind: StatementKind;
   /** "Bill 1173", "Payment", "Purchase PO-12"… */
   title: string;
-  /** How it was paid, the note, the discount — whatever explains the line. */
+  /** The note, the discount — whatever explains the line. */
   detail: string;
+  /**
+   * The money account the line's cash went into or came out of; "Cheque" for
+   * one paid by cheque; null when no money moved (credit, opening figures).
+   */
+  account: string | null;
   /** Adds to the balance. */
   charge: number;
   /** Takes off the balance. */
@@ -163,6 +170,7 @@ export function buildLedgerStatement(
         kind: v < 0 && t.kind === "debt" ? "credit" : t.kind,
         title,
         detail: t.detail,
+        account: d.account_name ?? null,
         charge: v > 0 ? r2(v) : 0,
         paid: v < 0 ? r2(-v) : 0,
         payment_ids: [],
@@ -206,7 +214,6 @@ export function buildLedgerStatement(
     if (first.kind === "increase") {
       kind = "debt";
       title = first.cheque_id ? "Cheque bounced" : "More debt added";
-      if (first.account_name) bits.push(`via ${first.account_name}`);
     } else if (first.sale_return_id || first.supplier_return_id) {
       kind = "credit";
       title = "Goods returned";
@@ -216,8 +223,6 @@ export function buildLedgerStatement(
     } else {
       kind = "payment";
       title = side === "payable" && v < 0 ? "Paid to them" : side === "receivable" && v < 0 ? "Payment received" : "Payment";
-      if (first.cheque_id) bits.push("by cheque");
-      else if (first.account_name) bits.push(`via ${first.account_name}`);
       if (discount > 0) bits.push(`includes ${r2(discount).toLocaleString()} discount`);
       if (parts.length > 1) bits.push(`over ${parts.length} bills`);
     }
@@ -232,6 +237,9 @@ export function buildLedgerStatement(
         kind,
         title,
         detail: bits.join(" · "),
+        account: first.kind === "increase" || kind === "payment"
+          ? first.cheque_id && first.kind !== "increase" ? "Cheque" : first.account_name ?? null
+          : null,
         charge: v > 0 ? v : 0,
         paid: v < 0 ? -v : 0,
         payment_ids: parts.map((p) => p.id),

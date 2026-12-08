@@ -7,6 +7,20 @@ const pay = (id: string, debt_id: string, amount: number, day: string, extra: Pa
   ({ id, debt_id, amount, discount: 0, kind: "payment", payment_date: day, created_at: `${day}T12:00:00`, notes: null, account_name: "Cash", ...extra });
 
 describe("buildLedgerStatement", () => {
+  it("names the money account on each line, and none where no money moved", () => {
+    const st = buildLedgerStatement(
+      [debt("a", "owed_to_me", 1000000, "2026-12-07", { notes: "ADVANCE PAYMENT" }), debt("b", "i_owe", 500, "2026-12-09", { account_name: "Bank" })],
+      [
+        pay("i1", "a", 300000, "2026-12-08", { kind: "increase", account_name: "Meezan" }),
+        pay("p1", "a", 1000, "2026-12-09", { account_name: "Cash" }),
+        pay("c1", "a", 2000, "2026-12-10", { cheque_id: "q1", account_name: null }),
+      ],
+      "receivable",
+    );
+    expect(st.lines.map((l) => l.account)).toEqual([null, "Meezan", "Bank", "Cash", "Cheque"]);
+    expect(st.lines.every((l) => !l.detail.includes("via "))).toBe(true);
+  });
+
   it("folds both directions of a supplier's account into one payable balance", () => {
     const st = buildLedgerStatement(
       [
