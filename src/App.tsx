@@ -249,7 +249,10 @@ const App = () => {
               <Route path="/sell-online" element={<SubShell><RequireRole roles={["owner"]}><SellOnline /></RequireRole></SubShell>} />
               <Route path="/lab" element={<SubShell><Lab /></SubShell>} />
               <Route path="/lab-results" element={<SubShell><LabResults /></SubShell>} />
-              <Route path="/billing" element={<Shell><Billing /></Shell>} />
+              <Route path="/billing" element={<Shell><Billing view="subscriptions" /></Shell>} />
+              <Route path="/billing/payments" element={<Shell><Billing view="payments" /></Shell>} />
+              <Route path="/billing/how-to-pay" element={<Shell><Billing view="pay" /></Shell>} />
+              <Route path="/billing/:shopId" element={<Shell><Billing view="details" /></Shell>} />
               <Route path="/admin" element={<AdminShell><AdminOverview /></AdminShell>} />
               <Route path="/admin/revenue" element={<AdminShell><AdminRevenue /></AdminShell>} />
               <Route path="/admin/shops" element={<AdminShell><AdminRecords section="shops" /></AdminShell>} />
