@@ -194,13 +194,19 @@ export function computeTodayMoney(input: TodayMoneyInput): TodayMoney {
     const src: MoneySource = (kind === "increase" ? !owedOut : owedOut) ? "ledger_out" : "ledger_in";
     add(src, p.cheque_id ? "cheque" : instrumentOf(p.account_id), num(p.amount));
   }
-  // An overpayment's excess: the new row faces the other way, so a customer's
-  // excess is an `i_owe` row — money IN.
+  // A row whose own opening moved money: an overpayment's excess (the new row
+  // faces the other way, so a customer's excess is an `i_owe` row — money IN),
+  // or an entry opened with an account (owed to the shop = paid OUT). Counted
+  // at what the row STARTED at: later "add more debt" entries are counted above.
+  const increasesOf = new Map<string, number>();
+  for (const p of input.debtPayments) {
+    if ((p.kind ?? "payment") === "increase") increasesOf.set(p.debt_id, num(increasesOf.get(p.debt_id)) + num(p.amount));
+  }
   for (const d of input.debts) {
     if (!d.advance_account_id && !d.cheque_id) continue;
     if (!onOrAfter(d.created_at, input.since)) continue;
     const src: MoneySource = d.direction === "i_owe" ? "ledger_in" : "ledger_out";
-    add(src, d.cheque_id ? "cheque" : instrumentOf(d.advance_account_id), num(d.amount));
+    add(src, d.cheque_id ? "cheque" : instrumentOf(d.advance_account_id), round2(num(d.amount) - num(increasesOf.get(d.id))));
   }
 
   for (const p of input.purchases) {

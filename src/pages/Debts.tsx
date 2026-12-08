@@ -143,6 +143,8 @@ const empty = {
   amount: "",
   due_date: "",
   notes: "",
+  /** The money account the amount went out of / came into; "" = none moved. */
+  account_id: "",
 };
 
 const emptyPayment = {
@@ -486,6 +488,7 @@ export default function Debts() {
       amount: String(d.amount),
       due_date: d.due_date ?? "",
       notes: d.notes ?? "",
+      account_id: d.advance_account_id ?? "",
     });
     setOpen(true);
   };
@@ -628,6 +631,10 @@ export default function Debts() {
       amount: amt,
       due_date: form.due_date || null,
       notes: form.notes.trim() || null,
+      // The money that opened the entry: the server books it into this
+      // account when the row is pushed (and rebuilds it when it changes). A
+      // bill's row keeps the bill's money, so it never carries one.
+      ...(editing && (editing.sale_id || editing.purchase_id) ? {} : { advance_account_id: form.account_id || null }),
     };
     // Written locally and queued: the khata has to work with no line. `debts`
     // is last-write-wins on the server, so an edit made offline lands cleanly.
@@ -1312,6 +1319,22 @@ export default function Debts() {
                 <DateInput value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} />
               </div>
             </div>
+            {!(editing && (editing.sale_id || editing.purchase_id)) && (
+              <div className="space-y-1">
+                <AccountPicker
+                  key={editing?.id ?? "new"}
+                  value={form.account_id}
+                  onChange={(v) => setForm((f) => ({ ...f, account_id: v ?? "" }))}
+                  autoDefault={false}
+                  label={form.direction === "owed_to_me"
+                    ? "Paid out of (leave empty if no money was paid)"
+                    : "Received into (leave empty if no money was received)"}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Choose an account only if this money actually left or came into it — it moves that account's balance.
+                </p>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label>Notes (optional)</Label>
               <Textarea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
