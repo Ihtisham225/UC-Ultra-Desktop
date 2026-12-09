@@ -11,6 +11,8 @@ import { useEffect, useMemo, useState, type ComponentType } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { CsvColumn } from "@/lib/csv";
 import { formatQty } from "@/lib/format";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
@@ -22,6 +24,10 @@ import {
   type ChequeReportRow,
   type CollectionRow,
   type MoreReportsApi,
+  type PaymentKind,
+  type PaymentRow,
+  type PaymentsReport as PaymentsData,
+  PAYMENT_KIND_LABEL,
   type PayrollReport,
   type ReturnReportRow,
 } from "@/lib/more-reports";
@@ -777,6 +783,294 @@ export function CollectionReport({ api, ui, fromDate, toDate, formatMoney, cur }
           )}
           <p className="mt-3 text-xs text-muted-foreground">
             Payments customers made against their ledger. A cheque counts on the day it was taken; a bounced one is struck through and left out of the totals. Bills set off against credit and returns credited to the ledger moved no money, so they are not here.
+          </p>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Payments: every payment in and out ---------- */
+
+const NO_PAYMENTS: PaymentsData = { rows: [], accounts: [] };
+const paymentCounts = (r: PaymentRow) => r.cheque_status !== "bounced";
+const ACCOUNT_TYPE: Record<string, string> = { cash: "Cash", bank: "Bank", wallet: "Wallet" };
+const PAYMENT_KINDS = Object.keys(PAYMENT_KIND_LABEL) as PaymentKind[];
+
+interface PaymentGroup {
+  key: string;
+  name: string;
+  sub: string | null;
+  count: number;
+  in: number;
+  out: number;
+}
+
+/**
+ * Every payment in and out — sales, the ledger both ways, purchases, refunds,
+ * expenses and wages — with who it was to or from and the account it went
+ * through. Rows are filtered on the page; by person / by account are views of
+ * the same filtered rows, so all three always agree.
+ */
+export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, formatMoney, cur }: MoreReportProps) {
+  const { KPI, Toolbar, Empty } = ui;
+  const { data, error, loading } = useReport(
+    () => (api.payments ? api.payments(fromDate, toDate, fromISO, toISO) : Promise.resolve(NO_PAYMENTS)),
+    `${fromDate}|${toDate}|${fromISO}|${toISO}`,
+  );
+  const all = (data ?? NO_PAYMENTS).rows;
+  const accounts = (data ?? NO_PAYMENTS).accounts;
+  const [view, setView] = useState<"payments" | "people" | "accounts">("payments");
+  const [dir, setDir] = useState<"all" | "in" | "out">("all");
+  const [kind, setKind] = useState<"all" | PaymentKind>("all");
+  const [account, setAccount] = useState<string>("all");
+  const [q, setQ] = useState("");
+
+  const rows = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return all.filter((r) =>
+      (dir === "all" || r.dir === dir) &&
+      (kind === "all" || r.kind === kind) &&
+      (account === "all" || (account === "none" ? !r.account_id && r.via !== "cheque" : account === "cheque" ? r.via === "cheque" : r.account_id === account)) &&
+      (!needle || [r.party_name, r.party_phone, r.ref, r.via_label, r.detail, PAYMENT_KIND_LABEL[r.kind]]
+        .some((v) => v?.toLowerCase().includes(needle))));
+  }, [all, dir, kind, account, q]);
+
+  const live = rows.filter(paymentCounts);
+  const sum = (list: PaymentRow[]) => Math.round(list.reduce((a, r) => a + r.amount, 0) * 100) / 100;
+  const totalIn = sum(live.filter((r) => r.dir === "in"));
+  const totalOut = sum(live.filter((r) => r.dir === "out"));
+  const bounced = rows.length - live.length;
+
+  const group = (keyOf: (r: PaymentRow) => string, label: (r: PaymentRow) => { name: string; sub: string | null }) => {
+    const map = new Map<string, PaymentGroup>();
+    for (const r of live) {
+      const key = keyOf(r);
+      const g = map.get(key) ?? { key, ...label(r), count: 0, in: 0, out: 0 };
+      g.count += 1;
+      if (r.dir === "in") g.in = Math.round((g.in + r.amount) * 100) / 100;
+      else g.out = Math.round((g.out + r.amount) * 100) / 100;
+      if (!g.sub) g.sub = label(r).sub;
+      map.set(key, g);
+    }
+    return [...map.values()].sort((a, b) => b.in + b.out - (a.in + a.out));
+  };
+  const byPerson = useMemo(
+    () => group(
+      (r) => r.party_key ?? "none",
+      (r) => r.party_key
+        ? { name: r.party_name ?? "—", sub: [r.party_role, r.party_phone].filter(Boolean).join(" · ") || null }
+        : { name: "No person named", sub: "Walk-in sales, expenses with no payee…" },
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [live],
+  );
+  const accountById = new Map(accounts.map((a) => [a.id, a]));
+  const byAccount = useMemo(
+    () => group(
+      // With no account, the payment method still says how it was paid.
+      (r) => r.account_id ?? (r.via === "cheque" ? "cheque" : `none:${r.via_label}`),
+      (r) => {
+        const a = r.account_id ? accountById.get(r.account_id) : null;
+        if (a) return { name: a.name, sub: ACCOUNT_TYPE[a.type] ?? a.type };
+        if (r.via === "cheque") return { name: "Cheques", sub: "Counted on the day they were taken" };
+        return { name: r.via_label, sub: "Recorded without choosing an account" };
+      },
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [live, accounts],
+  );
+
+  const paymentCols: CsvColumn<PaymentRow>[] = [
+    { header: "Date", value: (r) => r.date },
+    { header: "In / out", value: (r) => (r.dir === "in" ? "In" : "Out") },
+    { header: "Type", value: (r) => PAYMENT_KIND_LABEL[r.kind] },
+    { header: "Number", value: (r) => r.ref ?? "" },
+    { header: "Customer / supplier", value: (r) => r.party_name ?? "" },
+    { header: "Role", value: (r) => r.party_role ?? "" },
+    { header: "Phone", value: (r) => r.party_phone ?? "" },
+    { header: "Account / cheque", value: (r) => r.via_label },
+    { header: "Cheque status", value: (r) => (r.cheque_status ? CHEQUE_STATUS[r.cheque_status] : "") },
+    { header: "Details", value: (r) => r.detail ?? "" },
+    { header: "In", value: (r) => (r.dir === "in" ? money2(r.amount) : "") },
+    { header: "Out", value: (r) => (r.dir === "out" ? money2(r.amount) : "") },
+  ];
+  const groupCols = (title: string): CsvColumn<PaymentGroup>[] => [
+    { header: title, value: (g) => g.name },
+    { header: "Details", value: (g) => g.sub ?? "" },
+    { header: "Payments", value: (g) => g.count },
+    { header: "In", value: (g) => money2(g.in) },
+    { header: "Out", value: (g) => money2(g.out) },
+    { header: "Net", value: (g) => money2(g.in - g.out) },
+  ];
+
+  if (loading) return <Loading />;
+  if (error) return <Failed msg={error} />;
+
+  const open = api.openEntry;
+  const canOpen = (r: PaymentRow) => !!open && !!(r.sale_id || r.purchase_id || r.debt_id);
+  const refHint = (r: PaymentRow) => (r.sale_id ? "Open this bill" : r.purchase_id ? "Open this purchase" : "Open this ledger");
+
+  const groupTable = (title: string, groups: PaymentGroup[]) => (
+    <Card className="shadow-card p-4">
+      <Toolbar title={`Payments by ${title.toLowerCase()}`} rows={groups} columns={groupCols(title)} filename={`payments_by_${title.toLowerCase()}_${fromDate}_${toDate}`} />
+      {groups.length === 0 ? <Empty msg="No payments match." /> : (
+        <div className="mt-3 overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{title}</TableHead><TableHead className="text-right">Payments</TableHead>
+                <TableHead className="text-right">In</TableHead><TableHead className="text-right">Out</TableHead><TableHead className="text-right">Net</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {groups.map((g) => (
+                <TableRow key={g.key}>
+                  <TableCell>
+                    <div className="font-medium">{g.name}</div>
+                    {g.sub && <div className="text-xs text-muted-foreground">{g.sub}</div>}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{g.count}</TableCell>
+                  <TableCell className="text-right tabular-nums text-success">{g.in > 0 ? formatMoney(g.in, cur) : "—"}</TableCell>
+                  <TableCell className="text-right tabular-nums text-destructive">{g.out > 0 ? formatMoney(g.out, cur) : "—"}</TableCell>
+                  <TableCell className="text-right tabular-nums font-semibold">{formatMoney(g.in - g.out, cur)}</TableCell>
+                </TableRow>
+              ))}
+              <TableRow>
+                <TableCell className="font-semibold">Total</TableCell>
+                <TableCell className="text-right tabular-nums">{live.length}</TableCell>
+                <TableCell className="text-right tabular-nums font-semibold text-success">{formatMoney(totalIn, cur)}</TableCell>
+                <TableCell className="text-right tabular-nums font-semibold text-destructive">{formatMoney(totalOut, cur)}</TableCell>
+                <TableCell className="text-right tabular-nums font-bold">{formatMoney(totalIn - totalOut, cur)}</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </Card>
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <KPI label="Money in" value={formatMoney(totalIn, cur)} sub={`${live.filter((r) => r.dir === "in").length} payments`} />
+        <KPI label="Money out" value={formatMoney(totalOut, cur)} sub={`${live.filter((r) => r.dir === "out").length} payments`} />
+        <KPI label="Net" value={formatMoney(totalIn - totalOut, cur)} sub={totalIn - totalOut >= 0 ? "More came in than went out" : "More went out than came in"} />
+        <KPI label="Payments" value={String(live.length)} sub={bounced ? `${bounced} bounced cheque${bounced === 1 ? "" : "s"}, not counted` : undefined} />
+      </div>
+
+      <div className="flex flex-wrap gap-2 print:hidden">
+        <Select value={dir} onValueChange={(v) => setDir(v as typeof dir)}>
+          <SelectTrigger className="h-9 w-36"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">In and out</SelectItem>
+            <SelectItem value="in">Money in</SelectItem>
+            <SelectItem value="out">Money out</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={kind} onValueChange={(v) => setKind(v as typeof kind)}>
+          <SelectTrigger className="h-9 w-44"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Every type</SelectItem>
+            {PAYMENT_KINDS.map((k) => <SelectItem key={k} value={k}>{PAYMENT_KIND_LABEL[k]}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={account} onValueChange={setAccount}>
+          <SelectTrigger className="h-9 w-48"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Every account</SelectItem>
+            {accounts.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+            <SelectItem value="cheque">Cheques</SelectItem>
+            <SelectItem value="none">No account</SelectItem>
+          </SelectContent>
+        </Select>
+        <Input className="h-9 w-56" placeholder="Search name, phone, number…" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+
+      <div className="flex gap-1 print:hidden">
+        <Button size="sm" variant={view === "payments" ? "default" : "outline"} onClick={() => setView("payments")}>Every payment</Button>
+        <Button size="sm" variant={view === "people" ? "default" : "outline"} onClick={() => setView("people")}>By person</Button>
+        <Button size="sm" variant={view === "accounts" ? "default" : "outline"} onClick={() => setView("accounts")}>By account</Button>
+      </div>
+
+      {view === "people" ? groupTable("Person", byPerson) : view === "accounts" ? groupTable("Account", byAccount) : (
+        <Card className="shadow-card p-4">
+          <Toolbar title="Every payment" rows={rows} columns={paymentCols} filename={`payments_${fromDate}_${toDate}`} />
+          {rows.length === 0 ? <Empty msg="No payments in this range." /> : (
+            <div className="mt-3 overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead><TableHead>Type</TableHead><TableHead>Customer / supplier</TableHead>
+                    <TableHead>Account</TableHead><TableHead className="text-right">In</TableHead><TableHead className="text-right">Out</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((r) => {
+                    const a = r.account_id ? accountById.get(r.account_id) : null;
+                    return (
+                      <TableRow key={r.id} className={paymentCounts(r) ? undefined : "opacity-60"}>
+                        <TableCell className="text-xs whitespace-nowrap">{fmtDate(r.date)}</TableCell>
+                        <TableCell className="text-xs">
+                          <div className="font-medium">{PAYMENT_KIND_LABEL[r.kind]}</div>
+                          {r.ref && (canOpen(r) ? (
+                            <button
+                              type="button"
+                              title={refHint(r)}
+                              className="font-mono text-primary hover:underline"
+                              onClick={() => open?.({ sale_id: r.sale_id, purchase_id: r.purchase_id, debt_id: r.debt_id })}
+                            >
+                              {r.ref}
+                            </button>
+                          ) : <span className="font-mono text-muted-foreground">{r.ref}</span>)}
+                          {!r.ref && canOpen(r) && (
+                            <button
+                              type="button"
+                              className="text-primary hover:underline"
+                              onClick={() => open?.({ sale_id: r.sale_id, purchase_id: r.purchase_id, debt_id: r.debt_id })}
+                            >
+                              {refHint(r)}
+                            </button>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <div className="font-medium">{r.party_name ?? <span className="text-muted-foreground font-normal">—</span>}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {[r.party_role, r.party_phone, r.detail].filter(Boolean).join(" · ")}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          <div>{r.via_label}</div>
+                          {a && (ACCOUNT_TYPE[a.type] ?? a.type).toLowerCase() !== a.name.trim().toLowerCase() && (
+                            <div className="text-muted-foreground">{ACCOUNT_TYPE[a.type] ?? a.type} account</div>
+                          )}
+                          {r.cheque_status && (
+                            <div className={r.cheque_status === "bounced" ? "text-destructive" : r.cheque_status === "pending" ? "text-warning" : "text-success"}>
+                              {CHEQUE_STATUS[r.cheque_status]}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className={`text-right tabular-nums font-semibold text-success ${paymentCounts(r) ? "" : "line-through"}`}>
+                          {r.dir === "in" ? formatMoney(r.amount, cur) : ""}
+                        </TableCell>
+                        <TableCell className={`text-right tabular-nums font-semibold text-destructive ${paymentCounts(r) ? "" : "line-through"}`}>
+                          {r.dir === "out" ? formatMoney(r.amount, cur) : ""}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                  <TableRow>
+                    <TableCell colSpan={4} className="font-semibold">Total</TableCell>
+                    <TableCell className="text-right tabular-nums font-semibold text-success">{formatMoney(totalIn, cur)}</TableCell>
+                    <TableCell className="text-right tabular-nums font-semibold text-destructive">{formatMoney(totalOut, cur)}</TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </div>
+          )}
+          <p className="mt-3 text-xs text-muted-foreground">
+            Every payment that moved money: sales, ledger payments received and given, purchases paid, refunds, expenses and wages.
+            A cheque counts on the day it was taken; a bounced one is struck through and left out of the totals. Ledger entries settled by goods or by a return moved no money, so they are not here.
           </p>
         </Card>
       )}

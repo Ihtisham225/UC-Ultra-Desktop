@@ -12,6 +12,7 @@ import type {
   CollectionRow,
   FlowProductOption,
   MoreReportsApi,
+  PaymentsReport,
   PayrollReport,
   ProductFlow,
   ReturnReportRow,
@@ -25,6 +26,7 @@ export const moreReportsApi: MoreReportsApi = {
   accounts: (fromDate, toDate) => rpc<AccountsReport>("accountsReportAction", fromDate, toDate),
   cheques: (fromDate, toDate) => rpc<ChequeReportRow[]>("chequesReportAction", fromDate, toDate),
   collection: (fromDate, toDate) => rpc<CollectionRow[]>("collectionReportAction", fromDate, toDate),
+  payments: (fromDate, toDate, fromISO, toISO) => rpc<PaymentsReport>("paymentsReportAction", fromDate, toDate, fromISO, toISO),
   flowProducts: () => rpc<FlowProductOption[]>("flowProductsAction"),
   productFlow: (productId, variantId, fromISO, toISO) => rpc<ProductFlow>("productFlowAction", productId, variantId, fromISO, toISO),
   // Category / Brand filters; offline they come back empty and the filters hide.
