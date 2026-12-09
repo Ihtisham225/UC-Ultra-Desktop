@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Trophy, Download, Printer, FileBarChart, ShoppingCart, PackageOpen, Boxes, TrendingUp, Wallet, Users, Percent, HandCoins, PackageCheck, Undo2, BadgeDollarSign, Building2, Landmark, ScrollText, Banknote, Route } from "lucide-react";
+import { Trophy, Download, Printer, FileBarChart, ShoppingCart, PackageOpen, Boxes, TrendingUp, Wallet, Users, Percent, HandCoins, PackageCheck, Undo2, BadgeDollarSign, Building2, Landmark, ScrollText, Banknote, Route, ArrowLeftRight } from "lucide-react";
 import { downloadCsv, CsvColumn } from "@/lib/csv";
 import { format, subDays, startOfDay, endOfDay } from "date-fns";
 import { isHandicraft } from "@/lib/handicraft";
@@ -38,11 +38,19 @@ import {
   AssetsReport,
   ChequesReport,
   CollectionReport,
+  PaymentsReport,
   PayrollReportTab,
   ReturnsReport,
   type MoreReportProps,
 } from "@/components/reports/MoreReports";
 import { moreReportsApi } from "@/lib/moreReportsApi";
+import type { MoreReportsApi } from "@/lib/more-reports";
+import { PersonLedgerDialog } from "@/components/PersonLedgerDialog";
+import { ReceiptDialog } from "@/components/ReceiptDialog";
+import { PurchaseReceiptDialog } from "@/components/PurchaseReceiptDialog";
+import type { PurchaseSlip } from "@/lib/purchase-receipt";
+import type { StatementDebt, StatementPayment, StatementSide } from "@/lib/person-ledger";
+import { printThermalHtml } from "@/lib/printThermal";
 import { ProductFlowReport } from "@/components/reports/ProductFlowReport";
 import { SalesReportView, type SalesReportRow } from "@/components/reports/SalesReportView";
 import { CatalogFilterBar, useCatalogFilter } from "@/components/reports/CatalogFilterBar";
@@ -128,6 +136,7 @@ export default function Reports() {
           <TabsTrigger value="customers"><Users className="size-3.5 mr-1.5" />Customers</TabsTrigger>
           <TabsTrigger value="ledger"><HandCoins className="size-3.5 mr-1.5" />Ledger</TabsTrigger>
           <TabsTrigger value="collection"><Banknote className="size-3.5 mr-1.5" />Collection</TabsTrigger>
+          <TabsTrigger value="payments"><ArrowLeftRight className="size-3.5 mr-1.5" />Payments</TabsTrigger>
           {currentShop.cheques_enabled && <TabsTrigger value="cheques"><ScrollText className="size-3.5 mr-1.5" />Cheques</TabsTrigger>}
           <TabsTrigger value="tax"><Percent className="size-3.5 mr-1.5" />Tax</TabsTrigger>
         </TabsList>
@@ -153,6 +162,7 @@ export default function Reports() {
           <TabsContent value="customers"><CustomersReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
           <TabsContent value="ledger"><LedgerReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
           <TabsContent value="collection"><ServerReport report={CollectionReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+          <TabsContent value="payments"><PaymentsTab range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
           {currentShop.cheques_enabled && (
             <TabsContent value="cheques"><ServerReport report={ChequesReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
           )}
@@ -261,6 +271,76 @@ function useShopCatalog(shopId: string): CatalogLists {
 function tagLine(l: any, productById: Map<string, any>) {
   const p = l.product_id ? productById.get(l.product_id) : undefined;
   return { ...l, category_id: p?.category_id ?? null, category: p?.category ?? null, brand_id: p?.brand_id ?? null, brand: p?.brand ?? null };
+}
+
+/** What getPersonLedgerAction answers (loose shape: strict is off here). */
+interface LedgerResult {
+  ok: boolean;
+  error?: string;
+  name?: string;
+  phone?: string | null;
+  currency?: string | null;
+  side?: StatementSide;
+  debts?: StatementDebt[];
+  payments?: StatementPayment[];
+}
+
+/**
+ * Payments, with what each one came from opening over the report — the bill,
+ * the purchase voucher or the person's ledger — so the page never changes.
+ * Read from the server, like the report itself.
+ */
+function PaymentsTab({ range, formatMoney, cur }: { range: Rng; formatMoney: ReportProps["formatMoney"]; cur: string }) {
+  const { fromISO, toISO, fromDate, toDate } = useRange(range);
+  const { currentShop } = useShop();
+  const [openSale, setOpenSale] = useState<Record<string, unknown> | null>(null);
+  const [voucher, setVoucher] = useState<PurchaseSlip | null>(null);
+  const [ledger, setLedger] = useState<LedgerResult | null>(null);
+
+  const openBill = async (b: { sale_id: string | null; purchase_id: string | null }) => {
+    if (b.sale_id) {
+      const data = await rpc<Record<string, unknown> | null>("getSaleReceiptAction", b.sale_id).catch(() => null);
+      if (!data) return void toast.error("This bill could not be opened — it may have been deleted.");
+      setOpenSale({ ...data, shop: currentShop });
+    } else if (b.purchase_id) {
+      const slip = await rpc<PurchaseSlip | null>("getPurchaseReceiptAction", b.purchase_id).catch(() => null);
+      if (!slip) return void toast.error("This purchase could not be opened — it may have been deleted.");
+      setVoucher(slip);
+    }
+  };
+  const api = useMemo<MoreReportsApi>(() => ({
+    ...moreReportsApi,
+    openEntry: (link) => {
+      if (link.sale_id || link.purchase_id) return void openBill(link);
+      if (!link.debt_id) return;
+      rpc<LedgerResult>("getPersonLedgerAction", link.debt_id)
+        .then((res) => {
+          if (res?.ok) setLedger(res);
+          else toast.error(res?.error ?? "This ledger could not be opened.");
+        })
+        .catch(() => toast.error("This ledger could not be opened."));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [currentShop]);
+
+  return (
+    <>
+      <PaymentsReport api={api} ui={moreUi} fromDate={fromDate} toDate={toDate} fromISO={fromISO} toISO={toISO} formatMoney={formatMoney} cur={cur} />
+      <PersonLedgerDialog
+        open={!!ledger}
+        onClose={() => setLedger(null)}
+        name={ledger?.name ?? ""}
+        phone={ledger?.phone ?? null}
+        currency={ledger?.currency ?? currentShop?.currency ?? "PKR"}
+        side={ledger?.side}
+        debts={ledger?.debts ?? []}
+        payments={ledger?.payments ?? []}
+        onOpenBill={(b) => void openBill(b)}
+      />
+      {openSale && <ReceiptDialog sale={openSale} onClose={() => setOpenSale(null)} />}
+      <PurchaseReceiptDialog slip={voucher} onClose={() => setVoucher(null)} print={printThermalHtml} />
+    </>
+  );
 }
 
 function ServerReport({ report: Report, range, formatMoney, cur }: { report: (p: MoreReportProps) => React.ReactNode; range: Rng; formatMoney: ReportProps["formatMoney"]; cur: string }) {

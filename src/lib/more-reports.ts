@@ -161,7 +161,74 @@ export interface CollectionRow {
   notes: string | null;
 }
 
+/** What a payment was for, in the Payments report. */
+export type PaymentKind =
+  | "sale" | "ledger_in" | "supplier_refund"
+  | "ledger_out" | "purchase" | "refund" | "expense" | "salary";
+
+export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
+  sale: "Sale",
+  ledger_in: "Ledger received",
+  supplier_refund: "Supplier refund",
+  ledger_out: "Ledger paid",
+  purchase: "Purchase paid",
+  refund: "Customer refund",
+  expense: "Expense",
+  salary: "Salary",
+};
+
+/**
+ * One payment in or out, in the Payments report — every way money changes
+ * hands, on the same rules as the dashboard's Today's money (lib/today-money):
+ * a sale by its tenders, ledger settlements (a payment spread over several
+ * bills is one row), purchases by what was handed over, refunds, expenses and
+ * wages. Settlements made by goods or return credits moved no money and are
+ * not here.
+ */
+export interface PaymentRow {
+  /** Unique within the report. */
+  id: string;
+  /** yyyy-mm-dd. */
+  date: string;
+  dir: "in" | "out";
+  kind: PaymentKind;
+  /** Bill / purchase / receipt / return number, when there is one. */
+  ref: string | null;
+  /** Groups a person's rows: party id when there is one, else the name. */
+  party_key: string | null;
+  party_name: string | null;
+  party_phone: string | null;
+  /** "Customer", "Supplier", "Customer & supplier", "Staff"… */
+  party_role: string | null;
+  via: CollectionVia;
+  account_id: string | null;
+  /** The account's name, "Cheque 123456 · Bank", or "No account". */
+  via_label: string;
+  amount: number;
+  cheque_status: "pending" | "cleared" | "bounced" | null;
+  /** Category, ledger note, payment kind… */
+  detail: string | null;
+  /** What `ref` opens: the bill, the purchase, or the person's ledger. */
+  sale_id: string | null;
+  purchase_id: string | null;
+  debt_id: string | null;
+}
+
+export interface MoneyAccountInfo {
+  id: string;
+  name: string;
+  type: string;
+}
+
+export interface PaymentsReport {
+  rows: PaymentRow[];
+  accounts: MoneyAccountInfo[];
+}
+
 export interface MoreReportsApi {
+  payments?: (fromDate: string, toDate: string, fromISO: string, toISO: string) => Promise<PaymentsReport>;
+  /** Opens what a payment came from over the report (host-owned dialogs). */
+  openEntry?: (link: { sale_id: string | null; purchase_id: string | null; debt_id: string | null }) => void;
   assets: (fromDate: string, toDate: string) => Promise<AssetReportRow[]>;
   payroll: (fromDate: string, toDate: string) => Promise<PayrollReport>;
   returns: (fromISO: string, toISO: string) => Promise<ReturnReportRow[]>;
