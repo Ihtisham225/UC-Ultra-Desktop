@@ -1522,8 +1522,11 @@ export default function POS() {
                         name={p.name}
                         imageUrl={p.image_url}
                         color={p.color}
-                        className="w-[calc(100%+1.5rem)] h-20 -mx-3 -mt-3 mb-2"
-                        rounded="rounded-t-xl rounded-b-none"
+                        // block + max-w-none: Tailwind caps every <img> at max-width 100%,
+                        // which kept a photo from bleeding to the card's right edge. The
+                        // card (overflow-hidden) rounds the top corners.
+                        className="block max-w-none w-[calc(100%+1.5rem)] h-20 -mx-3 -mt-3 mb-2"
+                        rounded="rounded-none"
                         textClassName="text-xl"
                       />
                     )}
