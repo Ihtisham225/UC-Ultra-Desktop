@@ -77,6 +77,9 @@ export interface OnlineOrderDto {
   /** A change the store hasn't confirmed yet ("Not sent to the store yet"). */
   status_unsent: boolean;
   status_error: string | null;
+  /** Staff mode: the rider taking it out (optional — older servers send none). */
+  rider_id?: string | null;
+  rider_name?: string | null;
   lines: OnlineOrderLine[];
 }
 
@@ -105,16 +108,25 @@ export function awaitingPayment(o: Pick<OnlineOrderDto, "store_status" | "paymen
   return o.store_status === "pending_payment" && o.payment_status !== "paid";
 }
 
-/** What the shop can do to an order right now. */
-export function orderActions(o: Pick<OnlineOrderDto, "status" | "store_status" | "payment_status" | "sale_id" | "cash_collected_at" | "balance_due">) {
+/**
+ * What the shop can do to an order right now. `asRider` = staff mode: a rider
+ * only takes their own order out and brings the cash back — accepting,
+ * rejecting and giving it to someone else stay with the shop.
+ */
+export function orderActions(
+  o: Pick<OnlineOrderDto, "status" | "store_status" | "payment_status" | "sale_id" | "cash_collected_at" | "balance_due">,
+  asRider = false,
+) {
   const live = o.status === "accepted" || o.status === "dispatched";
   return {
-    accept: o.status === "new" && !awaitingPayment(o),
-    reject: o.status === "new" || (live && !o.sale_id),
+    accept: !asRider && o.status === "new" && !awaitingPayment(o),
+    reject: !asRider && (o.status === "new" || (live && !o.sale_id)),
     dispatch: o.status === "accepted",
     deliver: live,
     /** Cash on delivery taken in, once the bill still has something owed. */
     collect: (live || o.status === "delivered") && !!o.sale_id && !o.cash_collected_at && (o.balance_due ?? 0) > 0,
+    /** Give it to a rider (or take it back). */
+    assign: !asRider && live,
   };
 }
 
