@@ -36,7 +36,7 @@ export function DueChequesCard({
           return (
             <div key={c.id} className="flex items-center justify-between gap-3 py-2 text-sm">
               <div className="min-w-0">
-                <div className="font-medium truncate">#{c.cheque_number} · {c.person_name}</div>
+                <div className="font-medium truncate">#{c.cheque_number}{c.person_name ? ` · ${c.person_name}` : ""}</div>
                 <div className="text-xs text-muted-foreground">{c.bank_name ?? "Cheque"} · {fmtDate(c.cheque_date)}</div>
               </div>
               <div className="text-end shrink-0">
