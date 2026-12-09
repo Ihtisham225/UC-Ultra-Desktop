@@ -1,4 +1,3 @@
-import { ScanBarcode } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface LogoProps {
@@ -8,10 +7,18 @@ interface LogoProps {
 }
 
 const sizeMap = {
-  sm: { box: "size-8 rounded-lg", icon: "size-4" },
-  md: { box: "size-9 rounded-xl", icon: "size-5" },
-  lg: { box: "size-11 rounded-xl", icon: "size-6" },
+  sm: { box: "size-8 rounded-lg", icon: "size-5" },
+  md: { box: "size-9 rounded-xl", icon: "size-6" },
+  lg: { box: "size-11 rounded-xl", icon: "size-7" },
 };
+
+/** The magnet U (ucultra web: public/brand/ucultra-mark.svg), in the current text colour. */
+export const BrandMark = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 100 100" fill="currentColor" className={className} aria-hidden="true">
+    <path d="M16 30 V56 A34 34 0 0 0 84 56 V30 H63 V56 A13 13 0 0 1 37 56 V30 Z" />
+    <path d="M16 25 V14 Q16 10 20 10 H33 Q37 10 37 14 V25 ZM63 25 V14 Q63 10 67 10 H80 Q84 10 84 14 V25 Z" />
+  </svg>
+);
 
 /**
  * The unified UC Ultra brand mark used across the app
@@ -29,7 +36,7 @@ export const Logo = ({ size = "md", className }: LogoProps) => {
       )}
       aria-hidden="true"
     >
-      <ScanBarcode className={cn("text-primary-foreground", s.icon)} />
+      <BrandMark className={cn("text-primary-foreground", s.icon)} />
     </div>
   );
 };
