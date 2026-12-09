@@ -8,14 +8,15 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Printer } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { formatAmount, formatMoney } from "@/lib/format";
 import { offLabel, offPercent, productSellingPrice, variantSellingPrice } from "@/lib/discount";
 import {
-  buildLabelPrintHtml, cleanLabelSize, DEFAULT_LABEL, LABEL_PRESETS, MAX_STICKERS, LABEL_ROTATE_KEY, labelKey, labelPageSize, readLabelSize, storeLabelSize,
-  type LabelSize,
+  buildLabelPrintHtml, cleanLabelSize, cleanTextSize, DEFAULT_LABEL, LABEL_PRESETS, LABEL_TEXT_KEY, LABEL_TEXT_SIZES, labelKey, readLabelSize, storeLabelSize,
+  type LabelSize, type LabelTextSize,
 } from "@/lib/barcode-label";
 
 interface Props {
@@ -37,8 +38,8 @@ interface Props {
   /** Settings → Shop → "Discounted prices" is on: stickers can print the discount. */
   discounts?: boolean;
   /**
-   * How the page reaches the printer. `page` is the PAGE size (the label, or
-   * the label on its side when rotated). Omitted: a hidden frame + the browser's print dialog.
+   * How the page reaches the printer. `page` is the label's size. Omitted: a
+   * hidden frame + the browser's print dialog.
    */
   print?: (html: string, page: LabelSize) => void | Promise<void>;
 }
@@ -115,11 +116,14 @@ function printInFrame(html: string) {
  */
 export const BarcodeStickerDialog = ({ open, onClose, product, print, currency, discounts = false }: Props) => {
   // Keyed on what is printed, not the object — a caller building `variants`
-  // inline would otherwise reset the copies on every render.
+  // inline would otherwise reset the selection on every render.
   const entrySig = JSON.stringify(entriesFor(product, discounts));
   const entries = useMemo(() => JSON.parse(entrySig) as Entry[], [entrySig]);
-  /** Copies per entry, as typed; a blank or 0 skips it. */
-  const [copies, setCopies] = useState<Record<string, string>>({});
+  /**
+   * Which barcodes print — one sticker each. How MANY is set in the printer's
+   * own copies box, so the app doesn't ask twice.
+   */
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
   /** The entry shown in the preview. */
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   /** PNG per barcode value; null = not a printable code. */
@@ -131,7 +135,7 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print, currency, 
   const [caption, setCaption] = useState(false);
   const [showPrice, setShowPrice] = useState(false);
   const [showDiscount, setShowDiscount] = useState(false);
-  const [rotate, setRotate] = useState(false);
+  const [textSize, setTextSize] = useState<LabelTextSize>("medium");
 
   // localStorage only after mount (hydration).
   useEffect(() => {
@@ -142,17 +146,17 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print, currency, 
     setCustomH(String(s.height));
     try {
       setCaption(localStorage.getItem(CAPTION_KEY) === "1");
-      setRotate(localStorage.getItem(LABEL_ROTATE_KEY) === "1");
+      setTextSize(cleanTextSize(localStorage.getItem(LABEL_TEXT_KEY)));
       setShowPrice(localStorage.getItem(PRICE_KEY) === "1");
       setShowDiscount(localStorage.getItem(DISCOUNT_KEY) === "1");
     } catch { /* ignore */ }
   }, []);
 
-  // A fresh product: one sticker of the first printable barcode, none of the rest.
+  // A fresh product: the first printable barcode, none of the rest.
   useEffect(() => {
     if (!open) return;
     const first = entries.find((e) => e.barcode);
-    setCopies(Object.fromEntries(entries.map((e) => [e.key, e === first ? "1" : ""])));
+    setPicked(Object.fromEntries(entries.map((e) => [e.key, e === first])));
     setPreviewKey(first?.key ?? null);
   }, [open, entries]);
 
@@ -166,19 +170,19 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print, currency, 
     return () => cancelAnimationFrame(raf);
   }, [open, entries]);
 
-  const countOf = (key: string) => Math.max(0, Math.min(MAX_STICKERS, parseInt(copies[key] ?? "") || 0));
   const printable = entries.filter((e) => e.barcode && images[e.barcode]);
-  const chosen = printable.filter((e) => countOf(e.key) > 0);
-  const total = Math.min(MAX_STICKERS, chosen.reduce((n, e) => n + countOf(e.key), 0));
+  // A single barcode always prints; with variants, the ticked ones.
+  const chosen = printable.length === 1 ? printable : printable.filter((e) => picked[e.key]);
+  const total = chosen.length;
   const preview = entries.find((e) => e.key === previewKey && e.barcode) ?? chosen[0] ?? printable[0] ?? null;
   const previewImg = preview?.barcode ? images[preview.barcode] : null;
   const anyBarcode = entries.some((e) => e.barcode);
 
-  const setCount = (key: string, v: string) => {
-    setCopies((c) => ({ ...c, [key]: v.replace(/[^\d]/g, "").slice(0, 3) }));
+  const setPick = (key: string, on: boolean) => {
+    setPicked((c) => ({ ...c, [key]: on }));
     setPreviewKey(key);
   };
-  const setAll = (n: number) => setCopies(Object.fromEntries(entries.map((e) => [e.key, e.barcode && images[e.barcode] ? String(n || "") : ""])));
+  const setAll = (on: boolean) => setPicked(Object.fromEntries(entries.map((e) => [e.key, on && !!e.barcode && !!images[e.barcode]])));
 
   const pickPreset = (v: string) => {
     if (v === "custom") {
@@ -227,28 +231,41 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print, currency, 
       : null;
   const anyPrice = entries.some((e) => e.price != null);
 
-  const toggleRotate = (on: boolean) => {
-    setRotate(on);
-    try { localStorage.setItem(LABEL_ROTATE_KEY, on ? "1" : "0"); } catch { /* ignore */ }
+  const pickTextSize = (v: string) => {
+    const t = cleanTextSize(v);
+    setTextSize(t);
+    try { localStorage.setItem(LABEL_TEXT_KEY, t); } catch { /* ignore */ }
+  };
+
+  /** What one entry prints. */
+  const itemOf = (e: Entry) => {
+    const d = discountOf(e);
+    return { imageUrl: images[e.barcode!]!, copies: 1, caption: caption ? e.caption : null, price: d?.price ?? priceText(e), original: d?.original ?? null, off: d?.off ?? null };
   };
 
   const doPrint = async () => {
     if (!total || customBad) return;
     const html = buildLabelPrintHtml({
-      items: chosen.map((e) => ({ imageUrl: images[e.barcode!]!, copies: countOf(e.key), caption: caption ? e.caption : null, price: discountOf(e)?.price ?? priceText(e), original: discountOf(e)?.original ?? null, off: discountOf(e)?.off ?? null })),
+      items: chosen.map(itemOf),
       size,
-      rotate,
+      text: textSize,
     });
     try {
-      if (print) await print(html, labelPageSize(size, rotate));
+      if (print) await print(html, size);
       else printInFrame(html);
     } catch (e) {
       toast({ title: "Could not print", description: e instanceof Error ? e.message : String(e), variant: "destructive" });
     }
   };
 
-  // Preview at the label's own proportions, 4px per mm (capped to the dialog).
-  const scale = Math.min(4, 240 / size.width);
+  // Preview at the page's own proportions, 4px per mm (capped to the dialog).
+  const { width: pageW, height: pageH } = size;
+  const scale = Math.min(4, 240 / pageW, 200 / pageH);
+  const previewHtml = useMemo(() => {
+    if (!preview?.barcode || !previewImg || customBad) return null;
+    return buildLabelPrintHtml({ items: [itemOf(preview)], size, text: textSize, preview: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- itemOf reads the toggles listed here
+  }, [preview?.key, previewImg, size, textSize, caption, showPrice, showDiscount, currency, customBad]);
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -264,80 +281,59 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print, currency, 
         ) : (
           <div className="space-y-4">
             <div className="border rounded-lg p-4 flex items-center justify-center bg-muted/40">
-              <div
-                className="bg-white text-black shadow-sm border flex flex-col items-center justify-center overflow-hidden"
-                style={{ width: size.width * scale, height: size.height * scale, padding: `${1.5 * scale}px ${2 * scale}px` }}
-              >
-                {caption && (
-                  <div className="w-full text-center font-bold truncate leading-tight" style={{ fontSize: Math.max(8, scale * 2.8) }}>
-                    {preview?.caption}
-                  </div>
+              {/* The print page itself, drawn without printing — so the preview can't disagree with the sticker. */}
+              <div className="bg-white shadow-sm border overflow-hidden" style={{ width: pageW * scale, height: pageH * scale }}>
+                {previewHtml && (
+                  <iframe
+                    title="Sticker preview"
+                    srcDoc={previewHtml}
+                    className="border-0 pointer-events-none origin-top-left"
+                    style={{ width: `${pageW}mm`, height: `${pageH}mm`, transform: `scale(${(scale * 25.4) / 96})` }}
+                  />
                 )}
-                {previewImg && (
-                  <img src={previewImg} alt="barcode" className="w-full min-h-0 flex-1 object-contain" />
-                )}
-                {(() => {
-                  const d = discountOf(preview);
-                  const text = d?.price ?? priceText(preview);
-                  if (!text) return null;
-                  return (
-                    <>
-                      {d && (
-                        <div className="w-full text-center font-bold truncate leading-tight" style={{ fontSize: Math.max(8, scale * 2.8) }}>
-                          <s>{d.original}</s>{" "}
-                          <span className="inline-block bg-black text-white px-1 rounded-sm">{d.off}</span>
-                        </div>
-                      )}
-                      <div className="w-full text-center font-extrabold truncate leading-tight" style={{ fontSize: Math.max(9, scale * (size.height < 25 ? 3.2 : 3.9)) }}>
-                        {text}
-                      </div>
-                    </>
-                  );
-                })()}
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <Label>{entries.length > 1 ? "Barcodes to print" : "Number of copies"}</Label>
-                {entries.length > 1 && (
+            {entries.length > 1 ? (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label>Barcodes to print</Label>
                   <div className="flex gap-1">
-                    <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setAll(1)}>1 of each</Button>
-                    <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setAll(0)}>Clear</Button>
+                    <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setAll(true)}>All</Button>
+                    <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setAll(false)}>None</Button>
                   </div>
-                )}
-              </div>
-              <div className={`rounded-lg border divide-y ${entries.length > 4 ? "max-h-52 overflow-y-auto" : ""}`}>
-                {entries.map((e) => {
-                  const bad = !!e.barcode && images[e.barcode] === null;
-                  const usable = !!e.barcode && !bad;
-                  return (
-                    <div
-                      key={e.key}
-                      className={`flex items-center gap-3 px-3 py-2 text-sm ${preview?.key === e.key ? "bg-muted/50" : ""}`}
-                      onClick={() => usable && setPreviewKey(e.key)}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-medium">{e.label}</div>
-                        <div className={`truncate text-xs ${usable ? "text-muted-foreground font-mono" : "text-destructive"}`}>
-                          {!e.barcode ? "No barcode — add one in the product form" : bad ? `${e.barcode} — can't be drawn as a barcode` : e.barcode}
+                </div>
+                <div className={`rounded-lg border divide-y ${entries.length > 4 ? "max-h-52 overflow-y-auto" : ""}`}>
+                  {entries.map((e) => {
+                    const bad = !!e.barcode && images[e.barcode] === null;
+                    const usable = !!e.barcode && !bad;
+                    return (
+                      <label
+                        key={e.key}
+                        className={`flex items-center gap-3 px-3 py-2 text-sm ${usable ? "cursor-pointer" : ""} ${preview?.key === e.key ? "bg-muted/50" : ""}`}
+                      >
+                        <Checkbox
+                          checked={usable && !!picked[e.key]}
+                          disabled={!usable}
+                          aria-label={`Print ${e.label}`}
+                          onCheckedChange={(v) => setPick(e.key, v === true)}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-medium">{e.label}</div>
+                          <div className={`truncate text-xs ${usable ? "text-muted-foreground font-mono" : "text-destructive"}`}>
+                            {!e.barcode ? "No barcode — add one in the product form" : bad ? `${e.barcode} — can't be drawn as a barcode` : e.barcode}
+                          </div>
                         </div>
-                      </div>
-                      <Input
-                        inputMode="numeric"
-                        aria-label={`Copies of ${e.label}`}
-                        className="h-8 w-16 text-end tabular-nums"
-                        placeholder="0"
-                        disabled={!usable}
-                        value={copies[e.key] ?? ""}
-                        onFocus={() => usable && setPreviewKey(e.key)}
-                        onChange={(ev) => setCount(e.key, ev.target.value)}
-                      />
-                    </div>
-                  );
-                })}
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            ) : (
+              printable.length === 0 && entries[0]?.barcode && (
+                <p className="text-sm text-destructive">{entries[0].barcode} can&apos;t be drawn as a barcode.</p>
+              )
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5 col-span-2">
@@ -349,6 +345,17 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print, currency, 
                       <SelectItem key={labelKey(p)} value={labelKey(p)}>{p.width} × {p.height} mm</SelectItem>
                     ))}
                     <SelectItem value="custom">Custom size…</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5 col-span-2">
+                <Label>Text size</Label>
+                <Select value={textSize} onValueChange={pickTextSize}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {LABEL_TEXT_SIZES.map((t) => (
+                      <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -394,19 +401,10 @@ export const BarcodeStickerDialog = ({ open, onClose, product, print, currency, 
               </label>
             )}
 
-            <label className="flex items-start justify-between gap-3 text-sm">
-              <span>
-                Rotate 90°
-                <span className="block text-xs text-muted-foreground">
-                  Turn on if the barcode prints sideways — running along the roll across two labels.
-                </span>
-              </span>
-              <Switch checked={rotate} onCheckedChange={toggleRotate} />
-            </label>
-
             <p className="text-xs text-muted-foreground">
-              Measure one label on the roll (not counting the gap) and pick that size. In the print window choose the
-              label printer, paper size {labelPageSize(size, rotate).width} × {labelPageSize(size, rotate).height} mm, margins <b>None</b>, scale <b>100%</b>, and
+              Measure one label on the roll (not counting the gap) and pick that size. Set how many stickers in the
+              print window&apos;s <b>Copies</b> box. There choose the
+              label printer, paper size {size.width} × {size.height} mm, margins <b>None</b>, scale <b>100%</b>, and
               turn off headers and footers.
             </p>
           </div>

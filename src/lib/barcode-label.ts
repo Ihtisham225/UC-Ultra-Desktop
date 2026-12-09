@@ -66,6 +66,32 @@ export function storeLabelSize(s: LabelSize) {
 }
 
 export const LABEL_ROTATE_KEY = "ucu.labelRotate";
+export const LABEL_TEXT_KEY = "ucu.labelText";
+
+/**
+ * How big the words on the sticker print. The name, the cut-through price,
+ * the % off and the price all share ONE size, so the name reads as clearly as
+ * the price; the barcode takes whatever height is left.
+ */
+export type LabelTextSize = "small" | "medium" | "large" | "xlarge";
+
+export const LABEL_TEXT_SIZES: { value: LabelTextSize; label: string }[] = [
+  { value: "small", label: "Small" },
+  { value: "medium", label: "Medium" },
+  { value: "large", label: "Large" },
+  { value: "xlarge", label: "Extra large" },
+];
+
+const TEXT_SCALE: Record<LabelTextSize, number> = { small: 0.8, medium: 1, large: 1.25, xlarge: 1.5 };
+
+export const cleanTextSize = (raw: unknown): LabelTextSize =>
+  raw === "small" || raw === "large" || raw === "xlarge" ? raw : "medium";
+
+/** The text size in points for a label of this height (medium = the old price size). */
+export function labelTextPt(size: LabelSize, text: LabelTextSize): number {
+  const base = size.height < 25 ? 9 : 11;
+  return Math.round(base * TEXT_SCALE[text] * 10) / 10;
+}
 
 /**
  * The PAGE the printer is sent. Normally the label itself; rotated, it is the
@@ -115,8 +141,13 @@ export function buildLabelPrintHtml(opts: {
   size: LabelSize;
   /** Draw the sticker at 90° on a page turned on its side (see labelPageSize). */
   rotate?: boolean;
+  /** One size for every line of text (default medium). */
+  text?: LabelTextSize;
+  /** Draw only, don't open the print window (the dialog's preview). */
+  preview?: boolean;
 }): string {
   const { width: w, height: h } = opts.size;
+  const pt = labelTextPt(opts.size, opts.text ?? "medium");
   const page = labelPageSize(opts.size, !!opts.rotate);
   let left = MAX_STICKERS;
   const stickers = opts.items.map((it) => {
@@ -148,24 +179,62 @@ export function buildLabelPrintHtml(opts: {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
   }
   .sticker:last-child { break-after: auto; page-break-after: auto; }
-  .cap {
-    width: 100%; text-align: center; font-size: ${h < 25 ? 7 : 8}pt; font-weight: 700; line-height: 1.1;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 0.5mm; color: #000;
+  .cap, .was-row, .price {
+    width: 100%; text-align: center; font-size: ${pt}pt; line-height: 1.25; color: #000; overflow: hidden; flex: none;
   }
-  .price {
-    width: 100%; text-align: center; font-size: ${h < 25 ? 9 : 11}pt; font-weight: 800; line-height: 1.1;
-    white-space: nowrap; overflow: hidden; margin-top: 0.5mm; color: #000;
-  }
-  .was-row { width: 100%; text-align: center; font-size: ${h < 25 ? 7 : 8}pt; font-weight: 700; line-height: 1.15; white-space: nowrap; overflow: hidden; margin-top: 0.4mm; color: #000; }
+  .cap { font-weight: 700; white-space: nowrap; margin-bottom: 0.5mm; }
+  .was-row { font-weight: 700; white-space: nowrap; margin-top: 0.4mm; }
   .was-row .off { background: #000; color: #fff; padding: 0 0.6mm; border-radius: 0.4mm; }
-  .code { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+  .price { font-weight: 800; white-space: nowrap; margin-top: 0.5mm; }
+  .code { flex: 1 1 0; min-height: ${Math.round(h * 0.38 * 10) / 10}mm; width: 100%; display: flex; align-items: center; justify-content: center; }
   .code img { width: 100%; height: 100%; object-fit: contain; display: block; image-rendering: pixelated; }
 </style></head><body>${stickers}
 <script>
   (function () {
+    // Text that doesn't fit shrinks rather than running off the label or
+    // squeezing the barcode below what a scanner can read: first to the width,
+    // then the whole face to its height. Never below 5pt.
+    function fit() {
+      Array.prototype.forEach.call(document.querySelectorAll(".face"), function (face) {
+        var lines = face.querySelectorAll(".cap, .was-row, .price");
+        var pt = ${pt};
+        function shrinkToWidth(el) {
+          var p = pt;
+          while (el.scrollWidth > el.clientWidth + 0.5 && p > 5) { p -= 0.5; el.style.fontSize = p + "pt"; }
+          return p;
+        }
+        // The name fits on its own, so a long name doesn't shrink the price.
+        var cap = face.querySelector(".cap");
+        if (cap) shrinkToWidth(cap);
+        // The cut-through price and the price stay ONE size, whichever is tighter.
+        var money = face.querySelectorAll(".was-row, .price");
+        var fitPt = pt;
+        Array.prototype.forEach.call(money, function (el) { fitPt = Math.min(fitPt, shrinkToWidth(el)); });
+        Array.prototype.forEach.call(money, function (el) { el.style.fontSize = fitPt + "pt"; });
+        function over() {
+          var cs = getComputedStyle(face);
+          var room = face.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+          var used = 0;
+          Array.prototype.forEach.call(face.children, function (c) {
+            var k = getComputedStyle(c);
+            used += c.offsetHeight + parseFloat(k.marginTop) + parseFloat(k.marginBottom);
+          });
+          return used > room + 0.5;
+        }
+        var guard = 40;
+        while (over() && guard-- > 0) {
+          var shrunk = false;
+          Array.prototype.forEach.call(lines, function (el) {
+            var p = parseFloat(el.style.fontSize || pt + "pt");
+            if (p > 5) { el.style.fontSize = (p - 0.5) + "pt"; shrunk = true; }
+          });
+          if (!shrunk) break;
+        }
+      });
+    }
     var imgs = Array.prototype.slice.call(document.images);
     var left = imgs.filter(function (i) { return !i.complete; }).length;
-    function go() { window.print(); }
+    function go() { fit();${opts.preview ? "" : " window.print();"} }
     if (!left) return go();
     imgs.forEach(function (i) { if (!i.complete) i.onload = i.onerror = function () { if (--left === 0) go(); }; });
   })();
