@@ -163,8 +163,10 @@ export interface CollectionRow {
 
 /** What a payment was for, in the Payments report. */
 export type PaymentKind =
-  | "sale" | "ledger_in" | "supplier_refund"
-  | "ledger_out" | "purchase" | "refund" | "expense" | "salary";
+  | "sale" | "ledger_in" | "supplier_refund" | "cheque_in"
+  | "ledger_out" | "purchase" | "refund" | "expense" | "salary" | "cheque_out"
+  // No money moved — what was left on the ledger (dir "ledger").
+  | "sale_credit" | "purchase_credit" | "ledger_entry";
 
 export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
   sale: "Sale",
@@ -175,6 +177,11 @@ export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
   refund: "Customer refund",
   expense: "Expense",
   salary: "Salary",
+  cheque_in: "Cheque received",
+  cheque_out: "Cheque given",
+  sale_credit: "Bill not paid",
+  purchase_credit: "Purchase not paid",
+  ledger_entry: "Ledger entry",
 };
 
 /**
@@ -190,8 +197,11 @@ export interface PaymentRow {
   id: string;
   /** yyyy-mm-dd. */
   date: string;
-  dir: "in" | "out";
+  /** "ledger": nothing changed hands — it went on the ledger (an unpaid bill or purchase, a ledger entry). */
+  dir: "in" | "out" | "ledger";
   kind: PaymentKind;
+  /** For dir "ledger": which way it is owed. */
+  owed?: "to_you" | "by_you" | null;
   /** Bill / purchase / receipt / return number, when there is one. */
   ref: string | null;
   /** Groups a person's rows: party id when there is one, else the name. */

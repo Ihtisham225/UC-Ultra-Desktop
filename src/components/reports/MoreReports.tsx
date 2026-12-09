@@ -804,7 +804,12 @@ interface PaymentGroup {
   count: number;
   in: number;
   out: number;
+  /** Left on the ledger: + they owe you, − you owe them. */
+  ledger: number;
 }
+
+/** Signed ledger amount of a row: + owed to you, − owed by you. */
+const ledgerSigned = (r: PaymentRow) => (r.dir !== "ledger" ? 0 : r.owed === "by_you" ? -r.amount : r.amount);
 
 /**
  * Every payment in and out — sales, the ledger both ways, purchases, refunds,
@@ -821,7 +826,9 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
   const all = (data ?? NO_PAYMENTS).rows;
   const accounts = (data ?? NO_PAYMENTS).accounts;
   const [view, setView] = useState<"payments" | "people" | "accounts">("payments");
-  const [dir, setDir] = useState<"all" | "in" | "out">("all");
+  const [dir, setDir] = useState<"all" | "in" | "out" | "money" | "ledger">("all");
+  /** A person picked from "By person": the list narrows to everything of theirs. */
+  const [person, setPerson] = useState<{ key: string; name: string } | null>(null);
   const [kind, setKind] = useState<"all" | PaymentKind>("all");
   const [account, setAccount] = useState<string>("all");
   const [q, setQ] = useState("");
@@ -829,45 +836,49 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return all.filter((r) =>
-      (dir === "all" || r.dir === dir) &&
+      (dir === "all" || (dir === "money" ? r.dir !== "ledger" : r.dir === dir)) &&
+      (!person || (r.party_key ?? "none") === person.key) &&
       (kind === "all" || r.kind === kind) &&
       (account === "all" || (account === "none" ? !r.account_id && r.via !== "cheque" : account === "cheque" ? r.via === "cheque" : r.account_id === account)) &&
       (!needle || [r.party_name, r.party_phone, r.ref, r.via_label, r.detail, PAYMENT_KIND_LABEL[r.kind]]
         .some((v) => v?.toLowerCase().includes(needle))));
-  }, [all, dir, kind, account, q]);
+  }, [all, dir, kind, account, q, person]);
 
   const live = rows.filter(paymentCounts);
   const sum = (list: PaymentRow[]) => Math.round(list.reduce((a, r) => a + r.amount, 0) * 100) / 100;
   const totalIn = sum(live.filter((r) => r.dir === "in"));
   const totalOut = sum(live.filter((r) => r.dir === "out"));
   const bounced = rows.length - live.length;
+  const owedToYou = sum(live.filter((r) => r.dir === "ledger" && r.owed !== "by_you"));
+  const owedByYou = sum(live.filter((r) => r.dir === "ledger" && r.owed === "by_you"));
+  const moneyCount = live.filter((r) => r.dir !== "ledger").length;
 
-  const group = (keyOf: (r: PaymentRow) => string, label: (r: PaymentRow) => { name: string; sub: string | null }) => {
+  const groupOf = (list: PaymentRow[], keyOf: (r: PaymentRow) => string, label: (r: PaymentRow) => { name: string; sub: string | null }) => {
     const map = new Map<string, PaymentGroup>();
-    for (const r of live) {
+    for (const r of list) {
       const key = keyOf(r);
-      const g = map.get(key) ?? { key, ...label(r), count: 0, in: 0, out: 0 };
+      const g = map.get(key) ?? { key, ...label(r), count: 0, in: 0, out: 0, ledger: 0 };
       g.count += 1;
       if (r.dir === "in") g.in = Math.round((g.in + r.amount) * 100) / 100;
-      else g.out = Math.round((g.out + r.amount) * 100) / 100;
+      else if (r.dir === "out") g.out = Math.round((g.out + r.amount) * 100) / 100;
+      else g.ledger = Math.round((g.ledger + ledgerSigned(r)) * 100) / 100;
       if (!g.sub) g.sub = label(r).sub;
       map.set(key, g);
     }
-    return [...map.values()].sort((a, b) => b.in + b.out - (a.in + a.out));
+    return [...map.values()].sort((a, b) => b.in + b.out + Math.abs(b.ledger) - (a.in + a.out + Math.abs(a.ledger)));
   };
   const byPerson = useMemo(
-    () => group(
+    () => groupOf(live,
       (r) => r.party_key ?? "none",
       (r) => r.party_key
         ? { name: r.party_name ?? "—", sub: [r.party_role, r.party_phone].filter(Boolean).join(" · ") || null }
         : { name: "No person named", sub: "Walk-in sales, expenses with no payee…" },
     ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [live],
   );
   const accountById = new Map(accounts.map((a) => [a.id, a]));
   const byAccount = useMemo(
-    () => group(
+    () => groupOf(live.filter((r) => r.dir !== "ledger"),
       // With no account, the payment method still says how it was paid.
       (r) => r.account_id ?? (r.via === "cheque" ? "cheque" : `none:${r.via_label}`),
       (r) => {
@@ -883,7 +894,7 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
 
   const paymentCols: CsvColumn<PaymentRow>[] = [
     { header: "Date", value: (r) => r.date },
-    { header: "In / out", value: (r) => (r.dir === "in" ? "In" : "Out") },
+    { header: "In / out", value: (r) => (r.dir === "in" ? "In" : r.dir === "out" ? "Out" : "On ledger") },
     { header: "Type", value: (r) => PAYMENT_KIND_LABEL[r.kind] },
     { header: "Number", value: (r) => r.ref ?? "" },
     { header: "Customer / supplier", value: (r) => r.party_name ?? "" },
@@ -894,6 +905,7 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
     { header: "Details", value: (r) => r.detail ?? "" },
     { header: "In", value: (r) => (r.dir === "in" ? money2(r.amount) : "") },
     { header: "Out", value: (r) => (r.dir === "out" ? money2(r.amount) : "") },
+    { header: "On ledger", value: (r) => (r.dir === "ledger" ? money2(ledgerSigned(r)) : "") },
   ];
   const groupCols = (title: string): CsvColumn<PaymentGroup>[] => [
     { header: title, value: (g) => g.name },
@@ -902,6 +914,7 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
     { header: "In", value: (g) => money2(g.in) },
     { header: "Out", value: (g) => money2(g.out) },
     { header: "Net", value: (g) => money2(g.in - g.out) },
+    { header: "On ledger (+ they owe you)", value: (g) => money2(g.ledger) },
   ];
 
   if (loading) return <Loading />;
@@ -911,7 +924,19 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
   const canOpen = (r: PaymentRow) => !!open && !!(r.sale_id || r.purchase_id || r.debt_id);
   const refHint = (r: PaymentRow) => (r.sale_id ? "Open this bill" : r.purchase_id ? "Open this purchase" : "Open this ledger");
 
-  const groupTable = (title: string, groups: PaymentGroup[]) => (
+  /** + they owe you, − you owe them. */
+  const ledgerCell = (v: number) =>
+    Math.abs(v) < 0.005 ? "—" : (
+      <span className={v > 0 ? "text-warning" : "text-info"}>
+        {formatMoney(Math.abs(v), cur)} <span className="text-xs font-normal">{v > 0 ? "they owe" : "you owe"}</span>
+      </span>
+    );
+  const pickPerson = (g: PaymentGroup) => {
+    setPerson({ key: g.key, name: g.name });
+    setDir("all"); setKind("all"); setAccount("all"); setQ("");
+    setView("payments");
+  };
+  const groupTable = (title: string, groups: PaymentGroup[], withLedger = false, onPick?: (g: PaymentGroup) => void) => (
     <Card className="shadow-card p-4">
       <Toolbar title={`Payments by ${title.toLowerCase()}`} rows={groups} columns={groupCols(title)} filename={`payments_by_${title.toLowerCase()}_${fromDate}_${toDate}`} />
       {groups.length === 0 ? <Empty msg="No payments match." /> : (
@@ -921,27 +946,35 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
               <TableRow>
                 <TableHead>{title}</TableHead><TableHead className="text-right">Payments</TableHead>
                 <TableHead className="text-right">In</TableHead><TableHead className="text-right">Out</TableHead><TableHead className="text-right">Net</TableHead>
+                {withLedger && <TableHead className="text-right">On ledger</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
               {groups.map((g) => (
-                <TableRow key={g.key}>
+                <TableRow
+                  key={g.key}
+                  className={onPick ? "cursor-pointer hover:bg-muted/50" : undefined}
+                  onClick={onPick ? () => onPick(g) : undefined}
+                  title={onPick ? `Show everything for ${g.name}` : undefined}
+                >
                   <TableCell>
-                    <div className="font-medium">{g.name}</div>
+                    <div className={`font-medium ${onPick ? "text-primary" : ""}`}>{g.name}</div>
                     {g.sub && <div className="text-xs text-muted-foreground">{g.sub}</div>}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{g.count}</TableCell>
                   <TableCell className="text-right tabular-nums text-success">{g.in > 0 ? formatMoney(g.in, cur) : "—"}</TableCell>
                   <TableCell className="text-right tabular-nums text-destructive">{g.out > 0 ? formatMoney(g.out, cur) : "—"}</TableCell>
                   <TableCell className="text-right tabular-nums font-semibold">{formatMoney(g.in - g.out, cur)}</TableCell>
+                  {withLedger && <TableCell className="text-right tabular-nums">{ledgerCell(g.ledger)}</TableCell>}
                 </TableRow>
               ))}
               <TableRow>
                 <TableCell className="font-semibold">Total</TableCell>
-                <TableCell className="text-right tabular-nums">{live.length}</TableCell>
+                <TableCell className="text-right tabular-nums">{groups.reduce((a, g) => a + g.count, 0)}</TableCell>
                 <TableCell className="text-right tabular-nums font-semibold text-success">{formatMoney(totalIn, cur)}</TableCell>
                 <TableCell className="text-right tabular-nums font-semibold text-destructive">{formatMoney(totalOut, cur)}</TableCell>
                 <TableCell className="text-right tabular-nums font-bold">{formatMoney(totalIn - totalOut, cur)}</TableCell>
+                {withLedger && <TableCell className="text-right tabular-nums font-semibold">{ledgerCell(owedToYou - owedByYou)}</TableCell>}
               </TableRow>
             </TableBody>
           </Table>
@@ -952,20 +985,34 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      {person && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm print:hidden">
+          <span>Everything for <b>{person.name}</b> — money in and out, bills and purchases left unpaid, ledger entries and cheques.</span>
+          <Button size="sm" variant="outline" className="ms-auto h-7" onClick={() => { setPerson(null); setView("people"); }}>Back to everyone</Button>
+        </div>
+      )}
+      {person && <div className="hidden print:block text-sm font-semibold">{person.name}</div>}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <KPI label="Money in" value={formatMoney(totalIn, cur)} sub={`${live.filter((r) => r.dir === "in").length} payments`} />
         <KPI label="Money out" value={formatMoney(totalOut, cur)} sub={`${live.filter((r) => r.dir === "out").length} payments`} />
         <KPI label="Net" value={formatMoney(totalIn - totalOut, cur)} sub={totalIn - totalOut >= 0 ? "More came in than went out" : "More went out than came in"} />
-        <KPI label="Payments" value={String(live.length)} sub={bounced ? `${bounced} bounced cheque${bounced === 1 ? "" : "s"}, not counted` : undefined} />
+        <KPI
+          label="Left on the ledger"
+          value={formatMoney(owedToYou - owedByYou, cur)}
+          sub={`They owe ${formatMoney(owedToYou, cur)} · You owe ${formatMoney(owedByYou, cur)}`}
+        />
+        <KPI label="Payments" value={String(moneyCount)} sub={bounced ? `${bounced} bounced cheque${bounced === 1 ? "" : "s"}, not counted` : undefined} />
       </div>
 
       <div className="flex flex-wrap gap-2 print:hidden">
         <Select value={dir} onValueChange={(v) => setDir(v as typeof dir)}>
-          <SelectTrigger className="h-9 w-36"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-9 w-44"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">In and out</SelectItem>
+            <SelectItem value="all">Everything</SelectItem>
+            <SelectItem value="money">Money in and out</SelectItem>
             <SelectItem value="in">Money in</SelectItem>
             <SelectItem value="out">Money out</SelectItem>
+            <SelectItem value="ledger">Left on the ledger</SelectItem>
           </SelectContent>
         </Select>
         <Select value={kind} onValueChange={(v) => setKind(v as typeof kind)}>
@@ -993,7 +1040,7 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
         <Button size="sm" variant={view === "accounts" ? "default" : "outline"} onClick={() => setView("accounts")}>By account</Button>
       </div>
 
-      {view === "people" ? groupTable("Person", byPerson) : view === "accounts" ? groupTable("Account", byAccount) : (
+      {view === "people" ? groupTable("Person", byPerson, true, pickPerson) : view === "accounts" ? groupTable("Account", byAccount) : (
         <Card className="shadow-card p-4">
           <Toolbar title="Every payment" rows={rows} columns={paymentCols} filename={`payments_${fromDate}_${toDate}`} />
           {rows.length === 0 ? <Empty msg="No payments in this range." /> : (
@@ -1003,6 +1050,7 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
                   <TableRow>
                     <TableHead>Date</TableHead><TableHead>Type</TableHead><TableHead>Customer / supplier</TableHead>
                     <TableHead>Account</TableHead><TableHead className="text-right">In</TableHead><TableHead className="text-right">Out</TableHead>
+                    <TableHead className="text-right">On ledger</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1056,6 +1104,9 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
                         <TableCell className={`text-right tabular-nums font-semibold text-destructive ${paymentCounts(r) ? "" : "line-through"}`}>
                           {r.dir === "out" ? formatMoney(r.amount, cur) : ""}
                         </TableCell>
+                        <TableCell className="text-right tabular-nums font-semibold">
+                          {r.dir === "ledger" ? ledgerCell(ledgerSigned(r)) : ""}
+                        </TableCell>
                       </TableRow>
                     );
                   })}
@@ -1063,14 +1114,17 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
                     <TableCell colSpan={4} className="font-semibold">Total</TableCell>
                     <TableCell className="text-right tabular-nums font-semibold text-success">{formatMoney(totalIn, cur)}</TableCell>
                     <TableCell className="text-right tabular-nums font-semibold text-destructive">{formatMoney(totalOut, cur)}</TableCell>
+                    <TableCell className="text-right tabular-nums font-semibold">{ledgerCell(owedToYou - owedByYou)}</TableCell>
                   </TableRow>
                 </TableBody>
               </Table>
             </div>
           )}
           <p className="mt-3 text-xs text-muted-foreground">
-            Every payment that moved money: sales, ledger payments received and given, purchases paid, refunds, expenses and wages.
+            Every payment that moved money — sales, ledger payments received and given, purchases paid, refunds, expenses, wages and cheques —
+            and, under On ledger, what was left unpaid: bills and purchases not paid in full, and ledger entries made without money. Those are not money, so they stay out of Money in / out.
             A cheque counts on the day it was taken; a bounced one is struck through and left out of the totals. Ledger entries settled by goods or by a return moved no money, so they are not here.
+            In By person, click a name to see everything for that person.
           </p>
         </Card>
       )}
