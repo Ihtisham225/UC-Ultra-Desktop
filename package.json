@@ -35,7 +35,7 @@
     "extraResources": [],
     "mac": {
       "category": "public.app-category.business",
-      "icon": "public/icon-512.png",
+      "icon": "build/icon.icns",
       "target": [
         {
           "target": "dmg",
@@ -67,7 +67,7 @@
       }
     },
     "win": {
-      "icon": "public/icon-512.png",
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",

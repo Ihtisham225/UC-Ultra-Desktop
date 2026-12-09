@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Store, Sparkles, Plus, ArrowRight, Lock, LogOut } from "lucide-react";
+import { Store, Plus, ArrowRight, Lock, LogOut } from "lucide-react";
 import { toast } from "sonner";
+import { BrandMark } from "@/components/Logo";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "AED", "SAR", "KWD", "BHD", "OMR", "QAR", "JOD", "EGP", "INR", "PKR", "NGN", "KES", "ZAR", "BRL", "MXN"];
 
@@ -85,7 +86,7 @@ export default function Onboarding() {
       <div className="w-full max-w-xl">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center size-14 rounded-2xl bg-gradient-primary shadow-glow mb-4">
-            <Sparkles className="size-7 text-primary-foreground" />
+            <BrandMark className="size-9 text-primary-foreground" />
           </div>
           <h1 className="text-3xl font-bold">
             {hasShops ? t("onboarding.titleHas") : t("onboarding.titleNew")}
