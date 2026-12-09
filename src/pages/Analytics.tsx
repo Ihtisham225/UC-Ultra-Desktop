@@ -103,7 +103,7 @@ export default function Analytics() {
         getAll<any>("sale_items", shopId),
         getAll<any>("products", shopId),
         perms.canManageExpenses ? getAll<any>("expenses", shopId) : Promise.resolve([] as any[]),
-        getAll<any>("customers", shopId),
+        getAll<any>("suppliers", shopId),
         getAll<any>("purchase_items", shopId),
         getAll<any>("sale_returns", shopId),
         getAll<any>("sale_return_items", shopId),
@@ -150,7 +150,8 @@ export default function Analytics() {
       setItems(salesData.flatMap((sl: any) => (sl.sale_items ?? []).map((it: any) => ({ ...it, created_at: sl.created_at }))));
       setProducts(allProducts.filter((p) => p.is_active !== false));
       setExpenses(allExpenses.filter((e) => dayIn(e.expense_date)));
-      setCustomerCount(allCustomers.length);
+      // Customers are parties flagged as customers (the legacy customers table is frozen).
+      setCustomerCount(allCustomers.filter((p: any) => p.is_customer && !p.is_archived).length);
 
       // Payroll isn't synced locally — fetch it online (0 when offline).
       if (perms.canManageExpenses && navigator.onLine) {

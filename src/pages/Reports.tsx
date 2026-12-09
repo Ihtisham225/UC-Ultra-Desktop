@@ -359,10 +359,11 @@ function SalesReport({ shopId, range, formatMoney, cur }: ReportProps) {
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const [allSales, allItems, allCustomers, allProducts] = await Promise.all([
+      const [allSales, allItems, allCustomers, allParties, allProducts] = await Promise.all([
         getAll<any>("sales", shopId),
         getAll<any>("sale_items", shopId),
         getAll<any>("customers", shopId),
+        getAll<any>("suppliers", shopId),
         getAll<any>("products", shopId),
       ]);
       // A sold line's category / brand is its product's, as the product reads now.
@@ -381,7 +382,9 @@ function SalesReport({ shopId, range, formatMoney, cur }: ReportProps) {
         };
         const arr = itemsBySale.get(it.sale_id) ?? []; arr.push(line); itemsBySale.set(it.sale_id, arr);
       }
-      const custById = new Map(allCustomers.map((c) => [c.id, c]));
+      // A sale's customer is a party (the suppliers table) now; the legacy
+      // customers table only holds people added before that change.
+      const custById = new Map([...allCustomers, ...allParties].map((c) => [c.id, c]));
       const data = allSales
         .filter((s) => s.created_at >= fromISO && s.created_at <= toISO)
         .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
