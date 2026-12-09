@@ -35,6 +35,9 @@ export default function OnlineOrders() {
     // Every successful write over rpc() already schedules a sync (lib/serverWrites),
     // which brings the new bill, stock and khata down to this till.
     onChanged: () => window.dispatchEvent(new Event(ONLINE_ORDERS_CHANGED)),
+    // Staff mode: give an order to a delivery rider (set on the web's Staff page).
+    riders: () => rpc("listRidersAction"),
+    assignRider: act("assignOnlineOrderRiderAction"),
   }), [navigate]);
   return <OnlineOrdersScreen api={api} currency={currentShop?.currency ?? ""} />;
 }

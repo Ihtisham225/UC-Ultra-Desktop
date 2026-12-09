@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   ShoppingBag, RefreshCw, Phone, MessageCircle, MapPin, Check, X, Truck, PackageCheck, Banknote,
-  AlertTriangle, Loader2, Receipt, CloudOff,
+  AlertTriangle, Loader2, Receipt, CloudOff, Bike,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { AccountPicker } from "@/components/AccountPicker";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fmtDateTime } from "@/lib/date-format";
 import { cn } from "@/lib/utils";
 import {
@@ -52,6 +53,9 @@ export interface OnlineOrdersApi {
   openBill: (saleId: string) => void;
   /** Told after any change, so a nav badge can follow at once. */
   onChanged?: () => void;
+  /** Staff mode: the shop's delivery riders, and giving an order to one (null = take it back). */
+  riders?: () => Promise<{ user_id: string; name: string }[]>;
+  assignRider?: (id: string, riderUserId: string | null) => Promise<Res>;
 }
 
 const fail = (r: Res<object>) => (r as { error?: string }).error ?? "Something went wrong.";
@@ -82,6 +86,14 @@ export function OnlineOrdersScreen({ api, currency }: { api: OnlineOrdersApi; cu
     const t = setInterval(() => { if (document.visibilityState === "visible") void load(); }, 30_000);
     return () => clearInterval(t);
   }, [load]);
+
+  const [riders, setRiders] = useState<{ user_id: string; name: string }[]>([]);
+  useEffect(() => {
+    if (!api.riders) return;
+    let live = true;
+    api.riders().then((r) => { if (live) setRiders(r); }, () => {});
+    return () => { live = false; };
+  }, [api]);
 
   const open = orders?.find((o) => o.id === openId) ?? null;
   const changed = async () => { await load(); api.onChanged?.(); };
@@ -133,6 +145,7 @@ export function OnlineOrdersScreen({ api, currency }: { api: OnlineOrdersApi; cu
                       {awaitingPayment(o) && <span className="text-[11px] rounded-full px-2 py-0.5 border">Waiting for online payment</span>}
                       {o.cancel_requested && <span className="text-[11px] rounded-full px-2 py-0.5 bg-destructive text-destructive-foreground">Customer cancelled</span>}
                       {o.status_unsent && <span className="text-[11px] rounded-full px-2 py-0.5 border border-amber-400 text-amber-700 dark:text-amber-300">Not sent to the store yet</span>}
+                      {o.rider_name && <span className="text-[11px] rounded-full px-2 py-0.5 border inline-flex items-center gap-1"><Bike className="size-3" /> {o.rider_name}</span>}
                     </div>
                     <div className="mt-1 text-sm">{o.customer_name}{o.customer_phone ? ` · ${o.customer_phone}` : ""}</div>
                     <div className="text-xs text-muted-foreground truncate">{addressLine(o.address)}</div>
@@ -150,14 +163,14 @@ export function OnlineOrdersScreen({ api, currency }: { api: OnlineOrdersApi; cu
         </div>
       )}
 
-      {open && <OrderDialog key={open.id + open.status} order={open} currency={currency} api={api} onClose={() => setOpenId(null)} onChanged={changed} />}
+      {open && <OrderDialog key={open.id + open.status} order={open} currency={currency} api={api} riders={riders} onClose={() => setOpenId(null)} onChanged={changed} />}
     </div>
   );
 }
 
 function OrderDialog({
-  order: o, currency, api, onClose, onChanged,
-}: { order: OnlineOrderDto; currency: string; api: OnlineOrdersApi; onClose: () => void; onChanged: () => Promise<void> }) {
+  order: o, currency, api, riders, onClose, onChanged,
+}: { order: OnlineOrderDto; currency: string; api: OnlineOrdersApi; riders: { user_id: string; name: string }[]; onClose: () => void; onChanged: () => Promise<void> }) {
   const can = orderActions(o);
   const [qty, setQty] = useState<Record<string, string>>(() =>
     Object.fromEntries(o.lines.map((l) => [l.id, trimQty(l.accepted_quantity ?? l.quantity)])),
@@ -237,6 +250,27 @@ function OrderDialog({
             {o.shipping_method && <div className="text-muted-foreground">{o.shipping_method}</div>}
             {o.notes && <div className="text-muted-foreground italic">“{o.notes}”</div>}
             {o.tracking_number && <div className="text-muted-foreground">Tracking: {o.tracking_number}</div>}
+            {(o.rider_name || (can.assign && api.assignRider && riders.length > 0)) && (
+              <div className="pt-1 space-y-1">
+                <div className="text-muted-foreground flex items-center gap-1.5"><Bike className="size-3.5" /> Rider</div>
+                {can.assign && api.assignRider && riders.length > 0 ? (
+                  <Select
+                    value={o.rider_id ?? "__none"}
+                    disabled={busy !== null}
+                    onValueChange={(v) => run("assign", () => api.assignRider!(o.id, v === "__none" ? null : v), v === "__none" ? "Taken back from the rider" : "Given to the rider")}
+                  >
+                    <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none">No rider</SelectItem>
+                      {riders.map((r) => <SelectItem key={r.user_id} value={r.user_id}>{r.name}</SelectItem>)}
+                      {o.rider_id && !riders.some((r) => r.user_id === o.rider_id) && <SelectItem value={o.rider_id}>{o.rider_name ?? "Former rider"}</SelectItem>}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <div>{o.rider_name}</div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
