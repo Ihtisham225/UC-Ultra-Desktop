@@ -19,6 +19,12 @@ export interface ChequeDto {
   bounced_at: string | null;
   notes: string | null;
   created_at: string;
+  /**
+   * What it is tied to: "ledger" — it settled their khata (a bounce puts it
+   * back); "party" — whose cheque it is, nothing on the khata; "none" — on
+   * nobody's books. Optional: an older server doesn't send it.
+   */
+  link?: "ledger" | "party" | "none";
 }
 
 /** "Cheque #123456 (HBL) dated 05 Oct 2026" — written onto the khata entries. */
@@ -48,3 +54,30 @@ export function dueLabel(days: number): string {
   if (days > 0) return `due in ${days} days`;
   return days === -1 ? "1 day overdue" : `${-days} days overdue`;
 }
+
+/** Who and which ledger a cheque can be linked to (chequeLinkOptionsAction). */
+export interface ChequeLinkOptions {
+  parties: { id: string; name: string; phone: string | null; is_customer: boolean; is_supplier: boolean }[];
+  /** Open ledger accounts facing the cheque's way: received → they owe the shop; issued → the shop owes them. */
+  ledgers: { key: string; name: string; phone: string | null; party_id: string | null; remaining: number; debt_ids: string[] }[];
+}
+
+/** What a cheque is linked to when it is added or linked on the Cheques page. */
+export type ChequeLink =
+  | { kind: "none"; name?: string | null }
+  | { kind: "party"; party_id: string }
+  | { kind: "ledger"; debt_ids: string[] };
+
+/** A cheque added on the Cheques page. */
+export interface ChequeCreate {
+  direction: "received" | "issued";
+  cheque_number: string;
+  bank_name: string | null;
+  cheque_date: string;
+  amount: number;
+  notes: string | null;
+  link: ChequeLink;
+}
+
+/** The name to show for a cheque — one added on its own may have none. */
+export const chequeWho = (c: { person_name: string; cheque_number: string }) => c.person_name || "No name";

@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { ChequesScreen, type ChequeEdit } from "@/components/ChequesScreen";
+import type { ChequeCreate, ChequeLink, ChequeLinkOptions } from "@/lib/cheques";
 import { useShop } from "@/contexts/ShopContext";
 import { rpc } from "@/lib/apiClient";
 import { syncNow } from "@/lib/syncEngine";
@@ -38,6 +39,20 @@ export default function Cheques() {
   // Correcting the number/bank/date rewrites the cheque's label on its khata
   // entries, so the returned rows are applied the same way.
   const update = async (id: string, input: ChequeEdit) => after(await rpc<Result>("updateChequeAction", id, input));
+  // Adding or linking against a ledger writes khata rows too. A ledger may
+  // have been opened on this till and not pushed yet, so push first.
+  const create = async (input: ChequeCreate) => {
+    if (input.link.kind === "ledger") await syncNow().catch(() => {});
+    return after(await rpc<Result>("createChequeAction", input));
+  };
+  const link = async (id: string, l: ChequeLink) => {
+    if (l.kind === "ledger") await syncNow().catch(() => {});
+    return after(await rpc<Result>("linkChequeAction", id, l));
+  };
+  const linkOptions = useCallback(
+    (direction: "received" | "issued") => rpc<ChequeLinkOptions>("chequeLinkOptionsAction", direction),
+    [],
+  );
 
   if (!currentShop?.cheques_enabled) {
     return (
@@ -55,6 +70,9 @@ export default function Cheques() {
       clear={clear}
       bounce={bounce}
       update={update}
+      create={create}
+      link={link}
+      linkOptions={linkOptions}
     />
   );
 }

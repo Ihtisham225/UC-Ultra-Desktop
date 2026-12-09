@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { BadgeCheck, Ban, FileCheck2, Pencil } from "lucide-react";
+import { BadgeCheck, Ban, FileCheck2, Link2, Pencil, Plus } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -15,8 +15,9 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { Pagination } from "@/components/Pagination";
 import { usePagination } from "@/hooks/usePagination";
 import { formatMoney } from "@/lib/format";
-import { daysUntil, dueLabel } from "@/lib/cheques";
-import type { ChequeDto } from "@/lib/cheques";
+import { chequeWho, daysUntil, dueLabel } from "@/lib/cheques";
+import type { ChequeCreate, ChequeDto, ChequeLink, ChequeLinkOptions } from "@/lib/cheques";
+import { PartySelect } from "@/components/PartySelect";
 import { fmtDate } from "@/lib/date-format";
 
 type Status = "pending" | "cleared" | "bounced" | "all";
@@ -33,16 +34,17 @@ export interface ChequeEdit {
 }
 
 /**
- * Post-dated cheques against the khata. A cheque was already taken off the
- * person's balance when it was recorded (Ledger → Record payment → Paid by
- * cheque); here it is either CLEARED — its money reaches the chosen account —
- * or BOUNCED, which puts the amount back on their khata.
+ * Post-dated cheques. One taken from the Ledger (Record payment → Paid by
+ * cheque) came off the person's balance when it was recorded. One added here
+ * can be on nobody's books, just name a customer or supplier, or go on their
+ * ledger the same way. Either way it is CLEARED — its money reaches the chosen
+ * account — or BOUNCED, which puts a ledger cheque's amount back on the khata.
  *
  * The data calls are passed in so the web (server actions) and the terminal
  * (RPC) share this screen.
  */
 export function ChequesScreen({
-  currency, reminderDays, canManage, list, clear, bounce, update,
+  currency, reminderDays, canManage, list, clear, bounce, update, create, link, linkOptions,
 }: {
   currency: string;
   reminderDays: number;
@@ -52,6 +54,12 @@ export function ChequesScreen({
   bounce: (id: string) => Promise<Result>;
   /** Correct a mistyped number / bank / date / note. Omitted = no Edit button. */
   update?: (id: string, input: ChequeEdit) => Promise<Result>;
+  /** Add a cheque from this page. Omitted = no "Add cheque" button. */
+  create?: (input: ChequeCreate) => Promise<Result>;
+  /** Link an unlinked cheque to a person or their ledger. */
+  link?: (id: string, link: ChequeLink) => Promise<Result>;
+  /** People and open ledgers a cheque facing this way can be linked to. */
+  linkOptions?: (direction: "received" | "issued") => Promise<ChequeLinkOptions>;
 }) {
   const [status, setStatus] = useState<Status>("pending");
   const [rows, setRows] = useState<ChequeDto[]>([]);
@@ -62,6 +70,8 @@ export function ChequesScreen({
   const [editing, setEditing] = useState<ChequeDto | null>(null);
   const [edit, setEdit] = useState<ChequeEdit>({ cheque_number: "", bank_name: null, cheque_date: "", notes: null });
   const { confirm, dialog: confirmDialog } = useConfirm();
+  const [adding, setAdding] = useState(false);
+  const [linking, setLinking] = useState<ChequeDto | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -114,26 +124,36 @@ export function ChequesScreen({
   const doBounce = async (c: ChequeDto) => {
     const ok = await confirm({
       title: `Cheque ${c.cheque_number} bounced?`,
-      description: `${formatMoney(c.amount, currency)} goes back on ${c.person_name}'s khata.`,
+      description: c.link === "ledger" || c.link === undefined
+        ? `${formatMoney(c.amount, currency)} goes back on ${c.person_name}'s khata.`
+        : "It isn't on any ledger, so nothing changes on a khata — it is only marked bounced.",
       confirmLabel: "Mark bounced",
       variant: "destructive",
     });
     if (!ok) return;
     const res = await bounce(c.id);
     if (!res.ok) return toast.error(res.error ?? "Couldn't mark it bounced");
-    toast.success(`Put ${formatMoney(c.amount, currency)} back on ${c.person_name}'s khata`);
+    toast.success(c.link === "ledger" || c.link === undefined
+      ? `Put ${formatMoney(c.amount, currency)} back on ${c.person_name}'s khata`
+      : `Cheque ${c.cheque_number} marked bounced`);
     await load();
   };
 
   return (
     <div className="max-w-6xl mx-auto space-y-5">
-      <header>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <FileCheck2 className="size-6 text-primary" /> Cheques
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Record a cheque from the Ledger (Record payment → Paid by cheque). Mark it cleared once the bank pays it, or bounced to put the amount back on the khata.
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold flex items-center gap-2">
+            <FileCheck2 className="size-6 text-primary" /> Cheques
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Add a cheque here — on its own, for a customer or supplier, or against their ledger — or from the Ledger (Record payment → Paid by cheque).
+            Mark it cleared once the bank pays it, or bounced.
+          </p>
+        </div>
+        {canManage && create && linkOptions && (
+          <Button onClick={() => setAdding(true)}><Plus className="size-4 mr-1" /> Add cheque</Button>
+        )}
       </header>
 
       {status === "pending" && (
@@ -185,8 +205,13 @@ export function ChequesScreen({
                   <tr key={c.id} className="border-t">
                     <td className="p-3 font-mono">{c.cheque_number}</td>
                     <td className="p-3">
-                      <div className="font-medium">{c.person_name}</div>
-                      <div className="text-xs text-muted-foreground">{c.direction === "received" ? "Received from" : "Given to"}</div>
+                      <div className={`font-medium ${c.person_name ? "" : "text-muted-foreground"}`}>{chequeWho(c)}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {c.direction === "received" ? "Received" : "Given"}
+                        {c.link === "ledger" && " · on their ledger"}
+                        {c.link === "party" && " · not on the ledger"}
+                        {c.link === "none" && " · not linked"}
+                      </div>
                     </td>
                     <td className="p-3 text-muted-foreground">{c.bank_name ?? "—"}</td>
                     <td className="p-3 whitespace-nowrap">
@@ -206,6 +231,11 @@ export function ChequesScreen({
                     <td className="p-3 text-end whitespace-nowrap">
                       {canManage && (
                         <div className="flex justify-end gap-1.5">
+                          {link && linkOptions && c.link && c.link !== "ledger" && (
+                            <Button size="sm" variant="ghost" onClick={() => setLinking(c)} aria-label={`Link cheque ${c.cheque_number}`} title="Link to a customer, supplier or ledger">
+                              <Link2 className="size-4" />
+                            </Button>
+                          )}
                           {update && (
                             <Button size="sm" variant="ghost" onClick={() => startEdit(c)} aria-label={`Edit cheque ${c.cheque_number}`} title="Edit cheque details">
                               <Pencil className="size-4" />
@@ -260,8 +290,9 @@ export function ChequesScreen({
             </div>
             {editing && (
               <p className="text-xs text-muted-foreground">
-                {formatMoney(editing.amount, currency)} {editing.direction === "received" ? "from" : "to"} {editing.person_name}. The amount cannot be changed here —
-                it is already on the khata. If it is wrong, mark the cheque bounced and record it again.
+                {editing.link === "ledger" || editing.link === undefined
+                  ? `${formatMoney(editing.amount, currency)} ${editing.direction === "received" ? "from" : "to"} ${editing.person_name}. The amount cannot be changed here — it is already on the khata. If it is wrong, mark the cheque bounced and record it again.`
+                  : `${formatMoney(editing.amount, currency)}. The amount cannot be changed — if it is wrong, mark the cheque bounced and add it again.`}
               </p>
             )}
             <DialogFooter>
@@ -278,7 +309,7 @@ export function ChequesScreen({
             <DialogTitle>Cheque {clearing?.cheque_number} cleared</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            {clearing && `${formatMoney(clearing.amount, currency)} ${clearing.direction === "received" ? "goes into" : "comes out of"} the account you choose. ${clearing.person_name}'s khata already shows it as paid.`}
+            {clearing && `${formatMoney(clearing.amount, currency)} ${clearing.direction === "received" ? "goes into" : "comes out of"} the account you choose.${clearing.link === "ledger" || clearing.link === undefined ? ` ${clearing.person_name}'s khata already shows it as paid.` : ""}`}
           </p>
           <AccountPicker value={accountId} onChange={setAccountId} label={clearing?.direction === "issued" ? "Paid from" : "Deposited into"} allowNone={false} />
           <DialogFooter>
@@ -287,7 +318,314 @@ export function ChequesScreen({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {create && linkOptions && (
+        <AddChequeDialog
+          open={adding}
+          onClose={() => setAdding(false)}
+          currency={currency}
+          create={create}
+          linkOptions={linkOptions}
+          onSaved={() => { setAdding(false); void load(); }}
+        />
+      )}
+      {link && linkOptions && (
+        <LinkChequeDialog
+          cheque={linking}
+          onClose={() => setLinking(null)}
+          currency={currency}
+          link={link}
+          linkOptions={linkOptions}
+          onSaved={() => { setLinking(null); void load(); }}
+        />
+      )}
       {confirmDialog}
     </div>
+  );
+}
+
+type LinkKind = ChequeLink["kind"];
+
+/** Loads who a cheque facing this way can be linked to, whenever the dialog opens. */
+function useLinkOptions(open: boolean, direction: "received" | "issued", load: (d: "received" | "issued") => Promise<ChequeLinkOptions>) {
+  const [state, setState] = useState<{ key: string; data: ChequeLinkOptions } | null>(null);
+  const key = `${open}|${direction}`;
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    load(direction)
+      .then((data) => { if (live) setState({ key, data }); })
+      .catch((e) => { if (live) { setState({ key, data: { parties: [], ledgers: [] } }); toast.error(e instanceof Error ? e.message : "Couldn't load customers and ledgers"); } });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return state?.key === key ? state.data : null;
+}
+
+/** Not linked / a customer or supplier / their ledger — shared by Add and Link. */
+function LinkFields({
+  direction, currency, options, kind, setKind, name, setName, partyId, setPartyId, ledgerKey, setLedgerKey, amount,
+}: {
+  direction: "received" | "issued";
+  currency: string;
+  options: ChequeLinkOptions | null;
+  kind: LinkKind; setKind: (k: LinkKind) => void;
+  name: string; setName: (v: string) => void;
+  partyId: string; setPartyId: (v: string) => void;
+  ledgerKey: string; setLedgerKey: (v: string) => void;
+  /** The cheque's amount, to say what happens on the ledger. */
+  amount: number;
+}) {
+  const ledger = options?.ledgers.find((l) => l.key === ledgerKey) ?? null;
+  const choices: { k: LinkKind; label: string }[] = [
+    { k: "none", label: "Not linked" },
+    { k: "party", label: "Customer or supplier" },
+    { k: "ledger", label: "Their ledger" },
+  ];
+  return (
+    <div className="space-y-2">
+      <Label>Link to</Label>
+      <div className="grid grid-cols-3 gap-1 rounded-lg border p-1">
+        {choices.map((c) => (
+          <button
+            key={c.k}
+            type="button"
+            onClick={() => setKind(c.k)}
+            className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${kind === c.k ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+      {kind === "none" && (
+        <>
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={direction === "received" ? "Whose cheque (optional)" : "Who it is for (optional)"} />
+          <p className="text-xs text-muted-foreground">On nobody&apos;s ledger. Its money moves only when you mark it cleared.</p>
+        </>
+      )}
+      {kind === "party" && (
+        <>
+          {options ? (
+            <PartySelect
+              value={partyId}
+              onChange={setPartyId}
+              options={options.parties.map((p) => ({ id: p.id, name: `${p.name}${p.is_customer && p.is_supplier ? " (customer & supplier)" : p.is_supplier ? " (supplier)" : " (customer)"}`, phone: p.phone }))}
+              placeholder="Choose a customer or supplier"
+              emptyLabel={null}
+              className="w-full"
+            />
+          ) : <p className="text-xs text-muted-foreground">Loading…</p>}
+          <p className="text-xs text-muted-foreground">Shows whose cheque it is. Their ledger is not touched — link it to their ledger instead if it pays what they owe.</p>
+        </>
+      )}
+      {kind === "ledger" && (
+        <>
+          {options ? (
+            options.ledgers.length ? (
+              <PartySelect
+                value={ledgerKey}
+                onChange={setLedgerKey}
+                options={options.ledgers.map((l) => ({ id: l.key, name: `${l.name} — ${direction === "received" ? "owes you" : "you owe"} ${formatMoney(l.remaining, currency)}`, phone: l.phone }))}
+                placeholder="Choose a ledger"
+                emptyLabel={null}
+                className="w-full"
+              />
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {direction === "received" ? "Nobody owes you anything on the ledger right now." : "You don't owe anyone on the ledger right now."}
+              </p>
+            )
+          ) : <p className="text-xs text-muted-foreground">Loading…</p>}
+          <p className="text-xs text-muted-foreground">
+            {ledger && amount > 0
+              ? amount > ledger.remaining
+                ? `Clears the ${formatMoney(ledger.remaining, currency)} on their ledger now; the other ${formatMoney(amount - ledger.remaining, currency)} is held as credit. If it bounces, it all goes back.`
+                : `Comes off their ledger now (${formatMoney(ledger.remaining - amount, currency)} left). If it bounces, it goes back on.`
+              : "Comes off their ledger now, like a cheque taken from the Ledger. If it bounces, it goes back on."}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function linkFrom(kind: LinkKind, name: string, partyId: string, ledgerKey: string, options: ChequeLinkOptions | null): ChequeLink | string {
+  if (kind === "none") return { kind, name: name.trim() || null };
+  if (kind === "party") return partyId ? { kind, party_id: partyId } : "Choose the customer or supplier";
+  const l = options?.ledgers.find((x) => x.key === ledgerKey);
+  return l ? { kind, debt_ids: l.debt_ids } : "Choose the ledger";
+}
+
+function AddChequeDialog({
+  open, onClose, currency, create, linkOptions, onSaved,
+}: {
+  open: boolean; onClose: () => void; currency: string;
+  create: (input: ChequeCreate) => Promise<Result>;
+  linkOptions: (d: "received" | "issued") => Promise<ChequeLinkOptions>;
+  onSaved: () => void;
+}) {
+  const [direction, setDirection] = useState<"received" | "issued">("received");
+  const [number, setNumber] = useState("");
+  const [bank, setBank] = useState("");
+  const [date, setDate] = useState("");
+  const [amount, setAmount] = useState("");
+  const [notes, setNotes] = useState("");
+  const [kind, setKind] = useState<LinkKind>("none");
+  const [name, setName] = useState("");
+  const [partyId, setPartyId] = useState("");
+  const [ledgerKey, setLedgerKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const options = useLinkOptions(open, direction, linkOptions);
+
+  const reset = () => {
+    setNumber(""); setBank(""); setDate(""); setAmount(""); setNotes("");
+    setKind("none"); setName(""); setPartyId(""); setLedgerKey("");
+  };
+  const save = async () => {
+    const amt = Number(amount);
+    if (!number.trim()) return toast.error("Enter the cheque number");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return toast.error("Enter the date on the cheque");
+    if (!(amt > 0)) return toast.error("Enter the amount");
+    const l = linkFrom(kind, name, partyId, ledgerKey, options);
+    if (typeof l === "string") return toast.error(l);
+    setBusy(true);
+    try {
+      const res = await create({
+        direction, cheque_number: number.trim(), bank_name: bank.trim() || null, cheque_date: date,
+        amount: amt, notes: notes.trim() || null, link: l,
+      });
+      if (!res.ok) return toast.error(res.error ?? "Couldn't add the cheque");
+      toast.success(`Cheque ${number.trim()} added`);
+      reset();
+      onSaved();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Add cheque</DialogTitle>
+        </DialogHeader>
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <div className="grid grid-cols-2 gap-1 rounded-lg border p-1">
+            {(["received", "issued"] as const).map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => { setDirection(d); setLedgerKey(""); }}
+                className={`rounded-md px-2 py-1.5 text-sm font-medium transition-colors ${direction === d ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}
+              >
+                {d === "received" ? "Cheque received" : "Cheque given"}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label>Cheque number</Label>
+              <Input value={number} onChange={(e) => setNumber(e.target.value)} autoFocus />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Bank</Label>
+              <Input value={bank} onChange={(e) => setBank(e.target.value)} placeholder="Optional" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Cheque date</Label>
+              <DateInput value={date} onChange={(e) => setDate(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Amount ({currency})</Label>
+              <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />
+            </div>
+          </div>
+          <LinkFields
+            direction={direction} currency={currency} options={options}
+            kind={kind} setKind={setKind} name={name} setName={setName}
+            partyId={partyId} setPartyId={setPartyId} ledgerKey={ledgerKey} setLedgerKey={setLedgerKey}
+            amount={Number(amount) || 0}
+          />
+          <div className="space-y-1.5">
+            <Label>Note</Label>
+            <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Add cheque"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function LinkChequeDialog({
+  cheque, onClose, currency, link, linkOptions, onSaved,
+}: {
+  cheque: ChequeDto | null; onClose: () => void; currency: string;
+  link: (id: string, link: ChequeLink) => Promise<Result>;
+  linkOptions: (d: "received" | "issued") => Promise<ChequeLinkOptions>;
+  onSaved: () => void;
+}) {
+  const [kind, setKind] = useState<LinkKind>("party");
+  const [name, setName] = useState("");
+  const [partyId, setPartyId] = useState("");
+  const [ledgerKey, setLedgerKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [shownFor, setShownFor] = useState<string | null>(null);
+  // A fresh cheque: start from what it is linked to now (adjusted while rendering).
+  if (cheque && shownFor !== cheque.id) {
+    setShownFor(cheque.id);
+    setKind(cheque.link === "party" ? "party" : "none");
+    setName(cheque.link === "none" ? cheque.person_name : "");
+    setPartyId(cheque.party_id ?? "");
+    setLedgerKey("");
+  }
+  const options = useLinkOptions(!!cheque, cheque?.direction ?? "received", linkOptions);
+  // Only a pending cheque can go on a ledger — a cleared one already moved its money.
+  const canLedger = cheque?.status === "pending";
+
+  const save = async () => {
+    if (!cheque) return;
+    if (kind === "ledger" && !canLedger) return toast.error("Only a pending cheque can go on a ledger.");
+    const l = linkFrom(kind, name, partyId, ledgerKey, options);
+    if (typeof l === "string") return toast.error(l);
+    setBusy(true);
+    try {
+      const res = await link(cheque.id, l);
+      if (!res.ok) return toast.error(res.error ?? "Couldn't link the cheque");
+      toast.success(l.kind === "ledger" ? "Cheque put on their ledger" : "Cheque linked");
+      onSaved();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={!!cheque} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Link cheque {cheque?.cheque_number}</DialogTitle>
+        </DialogHeader>
+        {cheque && (
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+            <p className="text-sm text-muted-foreground">
+              {formatMoney(cheque.amount, currency)} · {cheque.direction === "received" ? "received" : "given"} · dated {fmtDate(new Date(`${cheque.cheque_date}T00:00:00`))}
+            </p>
+            <LinkFields
+              direction={cheque.direction} currency={currency} options={options}
+              kind={kind} setKind={(k) => (k === "ledger" && !canLedger ? toast.error("Only a pending cheque can go on a ledger.") : setKind(k))}
+              name={name} setName={setName}
+              partyId={partyId} setPartyId={setPartyId} ledgerKey={ledgerKey} setLedgerKey={setLedgerKey}
+              amount={cheque.amount}
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+              <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
