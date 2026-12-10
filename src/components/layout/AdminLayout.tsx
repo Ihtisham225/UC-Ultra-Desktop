@@ -14,7 +14,7 @@ import { LanguageToggle } from "@/components/LanguageToggle";
 import { isMacDesktop } from "@/components/TitleBar";
 import {
   ShieldAlert, Store, LogOut, ChevronDown, LayoutDashboard, Users, Building2,
-  ScrollText, Megaphone, TrendingUp, CreditCard, Settings,
+  ScrollText, Megaphone, BellRing, TrendingUp, CreditCard, Settings,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +31,7 @@ const NAV: { to: string; label: string; icon: typeof LayoutDashboard; exact?: bo
   { to: "/admin/users", label: "Users", icon: Users },
   { to: "/admin/audit", label: "Audit log", icon: ScrollText },
   { to: "/admin/announcements", label: "Announcements", icon: Megaphone },
+  { to: "/admin/notifications", label: "Notifications", icon: BellRing },
   { to: "/admin/plans", label: "Plans", icon: CreditCard },
   { to: "/admin/settings", label: "Settings", icon: Settings },
 ];

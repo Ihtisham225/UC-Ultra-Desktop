@@ -70,6 +70,7 @@ const AdminRecords = lazy(() => import("./pages/admin/AdminRecords"));
 const AdminAudit = lazy(() => import("./pages/admin/AdminAudit"));
 const AdminRevenue = lazy(() => import("./pages/admin/AdminRevenue"));
 const AdminAnnouncements = lazy(() => import("./pages/admin/AdminAnnouncements"));
+const AdminNotifications = lazy(() => import("./pages/admin/AdminNotifications"));
 const AdminPlans = lazy(() => import("./pages/admin/AdminPlans"));
 const AdminSettings = lazy(() => import("./pages/admin/AdminSettings"));
 const Activity = lazy(() => import("./pages/Activity"));
@@ -260,6 +261,7 @@ const App = () => {
               <Route path="/admin/users" element={<AdminShell><AdminRecords section="users" /></AdminShell>} />
               <Route path="/admin/audit" element={<AdminShell><AdminAudit /></AdminShell>} />
               <Route path="/admin/announcements" element={<AdminShell><AdminAnnouncements /></AdminShell>} />
+              <Route path="/admin/notifications" element={<AdminShell><AdminNotifications /></AdminShell>} />
               <Route path="/admin/plans" element={<AdminShell><AdminPlans /></AdminShell>} />
               <Route path="/admin/settings" element={<AdminShell><AdminSettings /></AdminShell>} />
               
