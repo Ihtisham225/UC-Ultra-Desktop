@@ -123,8 +123,9 @@ export function ClearStoreDataCard({ shopName, api, onCleared }: {
         <p className="text-sm text-muted-foreground mt-1">
           Start <span className="font-medium text-foreground">{shopName}</span> again as a fresh store. Every product,
           customer, supplier, bill, purchase, return, ledger entry, expense, money account, payroll record and
-          investor is permanently deleted. The store itself stays — its settings, staff, roles and plan are kept,
-          and order numbers start again from 1.
+          investor is permanently deleted. The store itself stays — its settings, staff, roles, plan, payment
+          history and online store are kept (products listed online are taken off it), and order numbers start
+          again from 1.
         </p>
       </div>
       <Button variant="destructive" onClick={() => setOpen(true)}>
