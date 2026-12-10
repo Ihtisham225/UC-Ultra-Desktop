@@ -15,7 +15,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  ScrollText, Search, RotateCcw, Laptop, Globe,
+  ScrollText, Search, RotateCcw, Laptop, Smartphone, Globe,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DateInput } from "@/components/DateInput";
@@ -231,7 +231,9 @@ export default function Activity() {
                       <span className="inline-flex items-center gap-1">
                         {r.source === "desktop"
                           ? <><Laptop className="size-3" /> Terminal</>
-                          : <><Globe className="size-3" /> Web</>}
+                          : r.source === "phone"
+                            ? <><Smartphone className="size-3" /> Phone</>
+                            : <><Globe className="size-3" /> Web</>}
                       </span>
                     </div>
                   </div>
@@ -262,7 +264,7 @@ export default function Activity() {
                 <dt className="text-muted-foreground">Record</dt>
                 <dd className="col-span-2">{detail.entity_label ?? detail.entity_type ?? "—"}</dd>
                 <dt className="text-muted-foreground">From</dt>
-                <dd className="col-span-2">{detail.source === "desktop" ? "The terminal" : "The web app"}</dd>
+                <dd className="col-span-2">{detail.source === "desktop" ? "The terminal" : detail.source === "phone" ? "The phone app" : "The web app"}</dd>
               </dl>
               {detail.metadata != null && (
                 <div>

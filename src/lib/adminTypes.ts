@@ -10,7 +10,7 @@ import type { MediaType } from "@/lib/announcements";
 
 export type AuditScope = "platform" | "shop";
 export type AuditSeverity = "info" | "notice" | "warning" | "critical";
-export type AuditSource = "web" | "desktop" | "system" | "api";
+export type AuditSource = "web" | "desktop" | "phone" | "system" | "api";
 
 export interface AuditLogRow {
   id: string;

@@ -16,7 +16,7 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { Download, Search, RotateCcw, Laptop, Globe, Server, KeyRound } from "lucide-react";
+import { Download, Search, RotateCcw, Laptop, Globe, Server, KeyRound, Smartphone } from "lucide-react";
 import { DateInput } from "@/components/DateInput";
 import { fmtDateTime } from "@/lib/date-format";
 
@@ -26,7 +26,7 @@ const ANY = "__any__";
 
 /** One row's origin, as an icon — a till and a browser read very differently. */
 function SourceIcon({ source }: { source: string }) {
-  const Icon = source === "desktop" ? Laptop : source === "system" ? Server : source === "api" ? KeyRound : Globe;
+  const Icon = source === "desktop" ? Laptop : source === "phone" ? Smartphone : source === "system" ? Server : source === "api" ? KeyRound : Globe;
   return <Icon className="size-3.5 text-muted-foreground" aria-label={source} />;
 }
 
@@ -220,6 +220,7 @@ export default function AdminAudit() {
                 <SelectItem value={ANY}>Anywhere</SelectItem>
                 <SelectItem value="web">Web</SelectItem>
                 <SelectItem value="desktop">Terminal</SelectItem>
+                <SelectItem value="phone">Phone</SelectItem>
                 <SelectItem value="system">Server</SelectItem>
                 <SelectItem value="api">API</SelectItem>
               </SelectContent>
