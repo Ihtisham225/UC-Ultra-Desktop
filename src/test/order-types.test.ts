@@ -177,11 +177,14 @@ describe("sales filters", () => {
     expect(run("pay:paid")).toEqual(["a"]);
   });
 
-  it("a Take away bill with a car on it is a take-away, not an oil change", () => {
-    // NIAZ OIL bill 315: rung up as Take away, vehicle details filled in.
+  it("a Take away bill with a car on it also counts as an oil change", () => {
+    // NIAZ OIL, 2026-12-11: the car typed in on a Take away bill must land in
+    // Vehicles / Oil changes too, so the bill shows under the Oil change filter.
     const takeaway = { order_type: "takeaway", total: 750, amount_paid: 750, has_oil_change: true };
-    expect(isOilChangeBill(takeaway)).toBe(false);
-    expect(saleMatchesFilter(takeaway, parseFilter("oil_change"))).toBe(false);
+    expect(isOilChangeBill(takeaway)).toBe(true);
+    expect(saleMatchesFilter(takeaway, parseFilter("oil_change"))).toBe(true);
+    // A Take away bill with no car on it is not one.
+    expect(isOilChangeBill({ order_type: "takeaway", has_oil_change: false })).toBe(false);
     expect(isOilChangeBill({ order_type: "oil_change", has_oil_change: true })).toBe(true);
     // Older bills carry no type, only the record.
     expect(isOilChangeBill({ order_type: null, has_oil_change: true })).toBe(true);

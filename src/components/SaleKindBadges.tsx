@@ -49,7 +49,7 @@ export function SaleKindBadges({
           {sale.order_type === "dine_in" && sale.table_label ? ` · Table ${sale.table_label}` : ""}
         </Badge>
       )}
-      {/* Only for an oil-change bill — a Take away bill with a car on it stays Take away. */}
+      {/* Rung up as an oil change, or any bill with a car on it (Take away shows both). */}
       {isOilChangeBill(sale) && (
         <Badge variant="secondary" className={chip}>
           <Car className="size-3" /> {oilChangeLabel(shop)}

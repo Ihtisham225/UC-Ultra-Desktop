@@ -105,7 +105,7 @@ const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: { sale: 
           : []),
         ...(oil.visitor_name ? [{ label: "Name", value: String(oil.visitor_name) }] : []),
         ...(oil.phone ? [{ label: "Phone", value: String(oil.phone) }] : []),
-        ...(oil.oil_changer ? [{ label: "Oil", value: String(oil.oil_changer) }] : []),
+        ...(oil.oil_changer ? [{ label: "Oil changer", value: String(oil.oil_changer) }] : []),
         ...(oil.current_km != null
           ? [{ label: "Current KM", value: Number(oil.current_km).toLocaleString() }]
           : []),
@@ -543,7 +543,7 @@ export const ReceiptPaper = ({
               ["Make / model", [sale.oil_change.make, sale.oil_change.model_number].filter(Boolean).join(" ")],
               ["Name", sale.oil_change.visitor_name ?? ""],
               ["Phone", sale.oil_change.phone ?? ""],
-              ["Oil", sale.oil_change.oil_changer ?? ""],
+              ["Oil changer", sale.oil_change.oil_changer ?? ""],
               ["Current KM", sale.oil_change.current_km == null ? "" : Number(sale.oil_change.current_km).toLocaleString()],
               ["Next change at", sale.oil_change.next_km == null ? "" : `${Number(sale.oil_change.next_km).toLocaleString()} km`],
             ]
