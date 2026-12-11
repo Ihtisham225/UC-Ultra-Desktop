@@ -146,7 +146,7 @@ export default function VehiclesTab({
       { header: "Visits", value: (v) => stats.get(v.id)?.count ?? 0 },
       { header: "Last serviced", value: (v) => { const l = stats.get(v.id)?.last; return l ? format(new Date(l.serviced_at), "yyyy-MM-dd") : ""; } },
       { header: "Due at KM", value: (v) => num(stats.get(v.id)?.last?.next_km) ?? "" },
-      { header: "Last oil", value: (v) => stats.get(v.id)?.last?.oil_changer ?? "" },
+      { header: "Last oil changer", value: (v) => stats.get(v.id)?.last?.oil_changer ?? "" },
       { header: "Notes", value: (v) => v.notes ?? "" },
     ]);
   };
@@ -191,7 +191,7 @@ export default function VehiclesTab({
                   <th className="text-end p-3 font-semibold">Visits</th>
                   <th className="text-start p-3 font-semibold">Last serviced</th>
                   <th className="text-end p-3 font-semibold">Due at</th>
-                  <th className="text-start p-3 font-semibold">Last oil</th>
+                  <th className="text-start p-3 font-semibold">Last oil changer</th>
                   <th className="text-end p-3 font-semibold" />
                 </tr>
               </thead>

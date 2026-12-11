@@ -259,15 +259,13 @@ export function saleFilterOptions(shop: ShopLike | null | undefined): { value: s
 }
 
 /**
- * Whether a bill counts as an oil change: it was rung up as one, or — older
- * bills, from before the oil change was a till button — it has no order type
- * but carries a vehicle record. A bill rung up as Take away (or any other
- * type) is that type, even when the counter also filled in the car: the
- * shop's own words, "just take away is enough" (NIAZ OIL, 2026-11-24).
+ * Whether a bill counts as an oil change: it was rung up as one, or it
+ * carries a vehicle record whatever its type. A Take away bill with the car
+ * filled in registers the car and its oil change too — NIAZ OIL asked for
+ * this on 2026-12-11, after finding those cars missing from Vehicles.
  */
 export function isOilChangeBill(sale: { order_type?: string | null; has_oil_change?: boolean }): boolean {
-  if (sale.order_type === OIL_CHANGE_KEY) return true;
-  return !sale.order_type && !!sale.has_oil_change;
+  return sale.order_type === OIL_CHANGE_KEY || !!sale.has_oil_change;
 }
 
 /** Whether one bill matches a filter — the desktop filters its offline list with this. */

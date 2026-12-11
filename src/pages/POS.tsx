@@ -2,7 +2,6 @@ import { offLabel, offPercent, storedListPrice } from "@/lib/discount";
 import {
   defaultTillOrderType,
   effectiveTillOrderType,
-  OIL_CHANGE_KEY,
   oilChangeEnabled,
   regularSaleEnabled,
   regularSaleLabel,
@@ -401,14 +400,13 @@ export default function POS() {
   // With "Regular sale" switched off (Settings), a bill always carries a type.
   const chosenType = effectiveTillOrderType(currentShop, orderType);
   const regularOffered = regularSaleEnabled(currentShop);
-  // The vehicle form stays open whatever the order type — the counter often
-  // fills it before choosing the type. Only a bill rung up as Oil change (or a
-  // plain untyped sale, how oil shops worked before order types) RECORDS one:
-  // a Take away bill is just marked Take away, with no oil-change register
-  // entry and no vehicle block on the slip — same rule as
-  // lib/order-types::isOilChangeBill. Optional: an empty plate records none.
+  // The vehicle form stays open whatever the order type, and whatever is typed
+  // into it is RECORDED whatever the order type — a Take away bill with a car
+  // on it still registers the car and its oil change (the shop asked for this:
+  // the counter fills the car in and expects to find it in Vehicles later).
+  // Optional: an empty plate records none.
   const showVehicle = oilShop;
-  const recordsOilChange = oilShop && (!chosenType || chosenType === OIL_CHANGE_KEY);
+  const recordsOilChange = oilShop;
   // The terminal's shop can arrive after the first render (or be switched):
   // start that shop's till on its own default (Dine-in for a cafe).
   const [typesFor, setTypesFor] = useState(currentShop?.id ?? null);
@@ -1932,11 +1930,11 @@ export default function POS() {
                       }}
                     />
                     {knownVehicle && (
-                      // What went in last time — the counter usually puts the same oil back.
+                      // The car's last visit: who changed the oil, and when it's next due.
                       <div className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-2 text-xs">
                         <div className="flex items-center gap-2">
                           <Droplet className="size-3.5 text-primary shrink-0" />
-                          <span className="text-muted-foreground">Last oil</span>
+                          <span className="text-muted-foreground">Last oil changer</span>
                           <span className="min-w-0 truncate font-semibold">{knownVehicle.oil_changer || "not recorded"}</span>
                           <Button
                             type="button" variant="ghost" size="sm"
