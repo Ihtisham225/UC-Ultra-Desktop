@@ -14,6 +14,7 @@ import { getAll } from "@/lib/localDb";
 import { rpc } from "@/lib/apiClient";
 import { attachPayments } from "@/lib/salePayments";
 import { useShop } from "@/contexts/ShopContext";
+import { StoreLock, StoreLockIcon } from "@/components/security/StoreLock";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { usePageMeta } from "@/hooks/usePageMeta";
@@ -123,27 +124,27 @@ export default function Reports() {
 
       <Tabs value={tab} onValueChange={setTab} className="space-y-4">
         <TabsList className="flex-wrap h-auto print:hidden">
-          <TabsTrigger value="sales"><ShoppingCart className="size-3.5 mr-1.5" />Sales</TabsTrigger>
-          <TabsTrigger value="purchases"><PackageOpen className="size-3.5 mr-1.5" />Purchases</TabsTrigger>
-          <TabsTrigger value="suppliers"><Truck className="size-3.5 mr-1.5" />Suppliers</TabsTrigger>
-          <TabsTrigger value="returns"><Undo2 className="size-3.5 mr-1.5" />Returns</TabsTrigger>
-          <TabsTrigger value="inventory"><Boxes className="size-3.5 mr-1.5" />Inventory</TabsTrigger>
-          <TabsTrigger value="products"><Trophy className="size-3.5 mr-1.5" />Products</TabsTrigger>
-          <TabsTrigger value="sold-left"><PackageCheck className="size-3.5 mr-1.5" />Sold &amp; left</TabsTrigger>
-          <TabsTrigger value="flow"><Route className="size-3.5 mr-1.5" />Flow</TabsTrigger>
-          <TabsTrigger value="pnl"><TrendingUp className="size-3.5 mr-1.5" />Profit & Loss</TabsTrigger>
-          <TabsTrigger value="expenses"><Wallet className="size-3.5 mr-1.5" />Expenses</TabsTrigger>
-          <TabsTrigger value="payroll"><BadgeDollarSign className="size-3.5 mr-1.5" />Payroll</TabsTrigger>
-          <TabsTrigger value="assets"><Building2 className="size-3.5 mr-1.5" />Assets</TabsTrigger>
-          <TabsTrigger value="accounts"><Landmark className="size-3.5 mr-1.5" />Cash &amp; bank</TabsTrigger>
-          <TabsTrigger value="customers"><Users className="size-3.5 mr-1.5" />Customers</TabsTrigger>
-          <TabsTrigger value="areas"><MapPin className="size-3.5 mr-1.5" />Areas</TabsTrigger>
-          <TabsTrigger value="recovery"><ClipboardList className="size-3.5 mr-1.5" />Recovery</TabsTrigger>
-          <TabsTrigger value="ledger"><HandCoins className="size-3.5 mr-1.5" />Ledger</TabsTrigger>
-          <TabsTrigger value="collection"><Banknote className="size-3.5 mr-1.5" />Collection</TabsTrigger>
-          <TabsTrigger value="payments"><ArrowLeftRight className="size-3.5 mr-1.5" />Payments</TabsTrigger>
-          {currentShop.cheques_enabled && <TabsTrigger value="cheques"><ScrollText className="size-3.5 mr-1.5" />Cheques</TabsTrigger>}
-          <TabsTrigger value="tax"><Percent className="size-3.5 mr-1.5" />Tax</TabsTrigger>
+          <TabsTrigger value="sales"><ShoppingCart className="size-3.5 mr-1.5" />Sales<StoreLockIcon lock="report.sales" /></TabsTrigger>
+          <TabsTrigger value="purchases"><PackageOpen className="size-3.5 mr-1.5" />Purchases<StoreLockIcon lock="report.purchases" /></TabsTrigger>
+          <TabsTrigger value="suppliers"><Truck className="size-3.5 mr-1.5" />Suppliers<StoreLockIcon lock="report.suppliers" /></TabsTrigger>
+          <TabsTrigger value="returns"><Undo2 className="size-3.5 mr-1.5" />Returns<StoreLockIcon lock="report.returns" /></TabsTrigger>
+          <TabsTrigger value="inventory"><Boxes className="size-3.5 mr-1.5" />Inventory<StoreLockIcon lock="report.inventory" /></TabsTrigger>
+          <TabsTrigger value="products"><Trophy className="size-3.5 mr-1.5" />Products<StoreLockIcon lock="report.products" /></TabsTrigger>
+          <TabsTrigger value="sold-left"><PackageCheck className="size-3.5 mr-1.5" />Sold &amp; left<StoreLockIcon lock="report.sold-left" /></TabsTrigger>
+          <TabsTrigger value="flow"><Route className="size-3.5 mr-1.5" />Flow<StoreLockIcon lock="report.flow" /></TabsTrigger>
+          <TabsTrigger value="pnl"><TrendingUp className="size-3.5 mr-1.5" />Profit & Loss<StoreLockIcon lock="report.pnl" /></TabsTrigger>
+          <TabsTrigger value="expenses"><Wallet className="size-3.5 mr-1.5" />Expenses<StoreLockIcon lock="report.expenses" /></TabsTrigger>
+          <TabsTrigger value="payroll"><BadgeDollarSign className="size-3.5 mr-1.5" />Payroll<StoreLockIcon lock="report.payroll" /></TabsTrigger>
+          <TabsTrigger value="assets"><Building2 className="size-3.5 mr-1.5" />Assets<StoreLockIcon lock="report.assets" /></TabsTrigger>
+          <TabsTrigger value="accounts"><Landmark className="size-3.5 mr-1.5" />Cash &amp; bank<StoreLockIcon lock="report.accounts" /></TabsTrigger>
+          <TabsTrigger value="customers"><Users className="size-3.5 mr-1.5" />Customers<StoreLockIcon lock="report.customers" /></TabsTrigger>
+          <TabsTrigger value="areas"><MapPin className="size-3.5 mr-1.5" />Areas<StoreLockIcon lock="report.areas" /></TabsTrigger>
+          <TabsTrigger value="recovery"><ClipboardList className="size-3.5 mr-1.5" />Recovery<StoreLockIcon lock="report.recovery" /></TabsTrigger>
+          <TabsTrigger value="ledger"><HandCoins className="size-3.5 mr-1.5" />Ledger<StoreLockIcon lock="report.ledger" /></TabsTrigger>
+          <TabsTrigger value="collection"><Banknote className="size-3.5 mr-1.5" />Collection<StoreLockIcon lock="report.collection" /></TabsTrigger>
+          <TabsTrigger value="payments"><ArrowLeftRight className="size-3.5 mr-1.5" />Payments<StoreLockIcon lock="report.payments" /></TabsTrigger>
+          {currentShop.cheques_enabled && <TabsTrigger value="cheques"><ScrollText className="size-3.5 mr-1.5" />Cheques<StoreLockIcon lock="report.cheques" /></TabsTrigger>}
+          <TabsTrigger value="tax"><Percent className="size-3.5 mr-1.5" />Tax<StoreLockIcon lock="report.tax" /></TabsTrigger>
         </TabsList>
 
         <div id="report-print-area" className="space-y-4">
@@ -154,29 +155,29 @@ export default function Reports() {
             <p className="text-sm text-muted-foreground">Report · {fmtDate(range.from)} → {fmtDate(range.to)} · Generated {fmtDateTime(new Date())}</p>
           </div>
 
-          <TabsContent value="sales"><SalesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="purchases"><PurchasesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="suppliers"><EntryTab report={SuppliersReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="returns"><ServerReport report={ReturnsReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="inventory"><InventoryReport shopId={currentShop.id} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="flow"><ServerReport report={ProductFlowReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="products"><ProductsReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="sold-left"><SoldLeftReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="pnl"><PnlReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="expenses"><ExpensesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="payroll"><ServerReport report={PayrollReportTab} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="assets"><ServerReport report={AssetsReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="accounts"><ServerReport report={AccountsReportTab} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="customers"><CustomersReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="areas"><ServerReport report={AreasReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="recovery"><ServerReport report={RecoveryReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="ledger"><LedgerReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="collection"><ServerReport report={CollectionReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="payments"><EntryTab report={PaymentsReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+          <TabsContent value="sales"><StoreLock lock="report.sales"><SalesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="purchases"><StoreLock lock="report.purchases"><PurchasesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="suppliers"><StoreLock lock="report.suppliers"><EntryTab report={SuppliersReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="returns"><StoreLock lock="report.returns"><ServerReport report={ReturnsReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="inventory"><StoreLock lock="report.inventory"><InventoryReport shopId={currentShop.id} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="flow"><StoreLock lock="report.flow"><ServerReport report={ProductFlowReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="products"><StoreLock lock="report.products"><ProductsReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="sold-left"><StoreLock lock="report.sold-left"><SoldLeftReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="pnl"><StoreLock lock="report.pnl"><PnlReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="expenses"><StoreLock lock="report.expenses"><ExpensesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="payroll"><StoreLock lock="report.payroll"><ServerReport report={PayrollReportTab} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="assets"><StoreLock lock="report.assets"><ServerReport report={AssetsReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="accounts"><StoreLock lock="report.accounts"><ServerReport report={AccountsReportTab} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="customers"><StoreLock lock="report.customers"><CustomersReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="areas"><StoreLock lock="report.areas"><ServerReport report={AreasReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="recovery"><StoreLock lock="report.recovery"><ServerReport report={RecoveryReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="ledger"><StoreLock lock="report.ledger"><LedgerReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="collection"><StoreLock lock="report.collection"><ServerReport report={CollectionReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="payments"><StoreLock lock="report.payments"><EntryTab report={PaymentsReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
           {currentShop.cheques_enabled && (
-            <TabsContent value="cheques"><ServerReport report={ChequesReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+            <TabsContent value="cheques"><StoreLock lock="report.cheques"><ServerReport report={ChequesReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
           )}
-          <TabsContent value="tax"><TaxReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+          <TabsContent value="tax"><StoreLock lock="report.tax"><TaxReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
         </div>
       </Tabs>
     </div>

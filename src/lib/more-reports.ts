@@ -16,12 +16,14 @@ export interface AssetReportRow {
   cost: number;
   salvage_value: number;
   useful_life_months: number;
+  /** How its cost reaches profit (lib/assets); missing from an older server = "wear". */
+  method?: "wear" | "keep" | "deduct";
   status: string;
   disposed_at: string | null;
   disposal_amount: number | null;
-  /** Straight-line charge per month of its life. */
+  /** Straight-line charge per month of its life (0 when kept as it is). */
   monthly: number;
-  /** Depreciation charged inside the period. */
+  /** Taken off profit inside the period: depreciation, or the whole price. */
   depreciation: number;
   /** Charged from purchase up to the end of the period. */
   accumulated: number;
@@ -281,6 +283,8 @@ export interface SupplierPurchasesReport {
 /** One customer in the Areas report. */
 export interface AreaCustomerRow {
   id: string;
+  /** Their ID in this shop (lib/party-number). Optional: an older server doesn't send it. */
+  party_number?: number | null;
   name: string;
   phone: string | null;
   city: string | null;

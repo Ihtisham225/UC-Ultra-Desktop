@@ -94,6 +94,8 @@ export interface DeviceShop {
   purchase_tax_rate?: number;
   /** Which purchase cost the till shows (lib/pos-cost). */
   pos_cost_basis?: PosCostBasis;
+  /** Reports and figures that need an owner's authenticator code (lib/store-locks). */
+  code_locks?: string[];
   /** What heads every print (lib/print-header); null = each slip's own switch. */
   print_header?: PrintHeaderMode | null;
   receipt_footer: string | null;
@@ -303,6 +305,16 @@ export async function syncPush(ops: PushOp[]): Promise<PushResult> {
 // ─── RPC ─────────────────────────────────────────────────────────────────────
 
 /**
+ * The owner's-code token for locked reports (lib/store-locks). The browser keeps
+ * it in a cookie; here it rides on every call and dies with the window — the
+ * server stops accepting it after half an hour.
+ */
+let storeUnlock: string | null = null;
+export function setStoreUnlock(token: string | null) {
+  storeUnlock = token;
+}
+
+/**
  * Invoke a server action on the Next backend by name via /api/desktop/rpc.
  * The dispatcher runs the real web server action, shop-scoped by our device
  * token, so the desktop's online-only screens (staff, settings, reports,
@@ -316,7 +328,7 @@ export async function syncPush(ops: PushOp[]): Promise<PushResult> {
 export async function rpc<T = unknown>(action: string, ...args: unknown[]): Promise<T> {
   const { result } = await request<{ result: T }>("/api/desktop/rpc", {
     method: "POST",
-    body: JSON.stringify({ action, args }),
+    body: JSON.stringify({ action, args, unlock: storeUnlock ?? undefined }),
   });
   // The server changed something the offline store also holds (a purchase's
   // khata row, the stock, an account) — pull it now, not on the next tick.

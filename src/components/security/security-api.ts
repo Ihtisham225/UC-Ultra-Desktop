@@ -3,7 +3,7 @@
  * between the apps: on the web the server actions, here `rpc()`.
  * ⚠️ `rpc` is variadic — each argument is its own parameter.
  */
-import { rpc } from "@/lib/apiClient";
+import { rpc, setStoreUnlock } from "@/lib/apiClient";
 import type { PrivacySettings } from "@/lib/privacy";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -23,4 +23,11 @@ export const securityApi = {
   regenerateCodes: (token: string) => rpc<Result<{ recovery_codes: string[] }>>("regenerateRecoveryCodesAction", token),
   savePrivacy: (input: PrivacySettings, token: string) => rpc<Result<{ privacy: PrivacySettings }>>("savePrivacyAction", input, token),
   verify: (code: string) => rpc<Result<{ token: string; used_recovery: boolean }>>("verifyMfaAction", code),
+  saveStoreLocks: (items: string[], token: string) => rpc<Result<{ code_locks: string[] }>>("saveStoreLocksAction", items, token),
+  /** An OWNER's code, for what the owner locked (lib/store-locks). */
+  unlockStore: async (code: string, keep: boolean) => {
+    const res = await rpc<Result<{ token: string }>>("unlockStoreAction", code, keep);
+    if (res.ok && keep) setStoreUnlock(res.token);
+    return res;
+  },
 };

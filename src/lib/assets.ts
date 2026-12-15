@@ -10,8 +10,19 @@
  * Nothing is stored per month: every figure is computed from the asset row, so
  * editing an asset's life or cost re-states its whole history consistently.
  *
+ * That is the "wear" method. An asset can instead be KEPT AS IT IS (land, a
+ * counter), with no life or end value: "keep" leaves profit alone until it is
+ * sold or written off, "deduct" takes the whole price off profit on the day it
+ * was bought. Whichever is chosen, what profit loses over the asset's whole time
+ * in the shop is the same — cost less what it fetched — and only ever once.
+ *
  * Pure. A copy of the web app's `src/lib/assets.ts` — keep the two in step.
  */
+
+export type AssetMethod = "wear" | "keep" | "deduct";
+
+/** Anything unknown (an older server, an old row) depreciates, as it always did. */
+export const assetMethod = (raw: unknown): AssetMethod => (raw === "keep" || raw === "deduct" ? raw : "wear");
 
 export interface AssetLike {
   /** yyyy-mm-dd */
@@ -19,6 +30,8 @@ export interface AssetLike {
   cost: number;
   salvage_value: number;
   useful_life_months: number;
+  /** Missing = "wear". */
+  method?: AssetMethod | null;
   status?: string | null;
   /** yyyy-mm-dd — sold or written off on this day. */
   disposed_at?: string | null;
@@ -45,13 +58,17 @@ export const depreciable = (a: AssetLike) => Math.max(0, a.cost - Math.max(0, a.
 
 /** What it costs the shop each month of its life — the figure people think in. */
 export const monthlyDepreciation = (a: AssetLike) =>
-  a.useful_life_months > 0 ? round2(depreciable(a) / a.useful_life_months) : 0;
+  assetMethod(a.method) === "wear" && a.useful_life_months > 0 ? round2(depreciable(a) / a.useful_life_months) : 0;
 
 /**
- * Depreciation charged between two days, both inclusive. Nothing before it was
- * bought, nothing after its life ends, and nothing after it left the shop.
+ * What profit is charged between two days, both inclusive. Nothing before it was
+ * bought, nothing after its life ends, and nothing after it left the shop. Kept
+ * as it is: nothing, or the whole price on the day it was bought.
  */
 export function depreciationBetween(a: AssetLike, from: string, to: string): number {
+  const method = assetMethod(a.method);
+  if (method === "keep") return 0;
+  if (method === "deduct") return a.purchase_date >= from && a.purchase_date <= to ? round2(a.cost) : 0;
   const start = day(a.purchase_date);
   const lifeEnd = day(endOfLife(a));
   const total = lifeEnd - start;
@@ -77,6 +94,8 @@ export const bookValue = (a: AssetLike, asOf: string) => round2(a.cost - accumul
  */
 export function disposalGain(a: AssetLike): number | null {
   if (!a.disposed_at || (a.status ?? "active") === "active") return null;
+  // Already deducted in full, even when it went the day it came: what it fetched is all gain.
+  if (assetMethod(a.method) === "deduct") return round2(a.disposal_amount ?? 0);
   const bookAtDisposal = round2(a.cost - depreciationBetween(a, a.purchase_date, ymd(day(a.disposed_at) - DAY)));
   return round2((a.disposal_amount ?? 0) - bookAtDisposal);
 }

@@ -64,6 +64,8 @@ import { useAddNew } from "@/hooks/useAddNew";
 import { ProductThumb } from "@/components/ProductLook";
 import { normalizeColor } from "@/lib/product-look";
 import { fmtDate, fmtDateTime, fmtTime } from "@/lib/date-format";
+import { MarginButton } from "@/components/pos/MarginButton";
+import { localCartCost } from "@/lib/localCartCost";
 import { useCheckoutMode } from "@/components/appearance/useCheckoutMode";
 
 interface Variant {
@@ -2179,12 +2181,23 @@ export default function POS() {
             />
   );
 
+  // What leaves the shop, in stock units — the margin button prices these.
+  const marginLines = cart
+    .map((c) => ({ product_id: c.product_id, variant_id: c.variant_id, quantity: netQty(c) * (c.unit_factor || 1), is_service: c.is_service }))
+    .filter((l) => l.quantity > 0);
+
   const settleSummary = (
     <>
             <div className="text-sm flex justify-between px-3 py-2 rounded-lg bg-muted/50">
               <span className="text-muted-foreground">Paying now</span>
               <span className="tabular-nums font-medium">{formatMoney(effectivePaid, cur)}</span>
             </div>
+            {posPerms.canSeeProfit && currentShop && (
+              <MarginButton
+                lines={marginLines} total={total} tax={tax} money={(n) => formatMoney(n, cur)}
+                loadCost={(lines) => localCartCost(currentShop.id, lines, costBasis)}
+              />
+            )}
 
             {owed > 0 && (
               <div className="space-y-2 bg-warning/10 px-3 py-2 rounded-lg">
