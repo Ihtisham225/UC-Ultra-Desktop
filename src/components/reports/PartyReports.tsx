@@ -15,6 +15,7 @@ import type { CsvColumn } from "@/lib/csv";
 import { formatQty } from "@/lib/format";
 import { fmtDate } from "@/lib/date-format";
 import { areaKey, areaOf, areaOptions } from "@/lib/party-location";
+import { partyNumberLabel } from "@/lib/party-number";
 import { Failed, Loading, useReport, type MoreReportProps } from "@/components/reports/MoreReports";
 import type { AreaCustomerRow, SupplierPurchaseRow, SupplierPurchasesReport } from "@/lib/more-reports";
 
@@ -518,6 +519,7 @@ export function RecoveryReport({ api, ui, formatMoney, cur, fromISO, toISO }: Mo
   const today = fmtDate(new Date());
   const cols: CsvColumn<AreaCustomerRow>[] = [
     { header: "S.No", value: (r) => people.indexOf(r) + 1 },
+    { header: "Customer ID", value: (r) => r.party_number ?? "" },
     { header: "Customer", value: (r) => r.name },
     { header: "Address", value: (r) => [r.address, r.city].filter(Boolean).join(", ") },
     { header: "Mobile", value: (r) => r.phone ?? "" },
@@ -555,6 +557,7 @@ export function RecoveryReport({ api, ui, formatMoney, cur, fromISO, toISO }: Mo
             <Table>
               <TableHeader><TableRow>
                 <TableHead className="w-10">S.No</TableHead>
+                <TableHead className="w-20">Customer ID</TableHead>
                 <TableHead>Customer</TableHead>
                 <TableHead>Address</TableHead>
                 <TableHead>Mobile</TableHead>
@@ -566,6 +569,7 @@ export function RecoveryReport({ api, ui, formatMoney, cur, fromISO, toISO }: Mo
                 {people.map((r, i) => (
                   <TableRow key={r.id}>
                     <TableCell className="tabular-nums">{i + 1}</TableCell>
+                    <TableCell className="tabular-nums">{partyNumberLabel(r.party_number)}</TableCell>
                     <TableCell className="font-medium">{r.name}</TableCell>
                     <TableCell>{[r.address, r.city].filter(Boolean).join(", ") || "—"}</TableCell>
                     <TableCell className="tabular-nums">{r.phone ?? ""}</TableCell>
@@ -575,7 +579,7 @@ export function RecoveryReport({ api, ui, formatMoney, cur, fromISO, toISO }: Mo
                   </TableRow>
                 ))}
                 <TableRow className="font-bold">
-                  <TableCell colSpan={4} className="text-right">Total amount</TableCell>
+                  <TableCell colSpan={5} className="text-right">Total amount</TableCell>
                   <TableCell className={NUM}>{m(total)}</TableCell>
                   <TableCell className="border-l" />
                   <TableCell className="border-l" />

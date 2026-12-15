@@ -232,7 +232,7 @@ export function pnlStatement(p: Pnl): { label: string; value: number; strong?: b
     ...p.expensesByCategory.map((c) => ({ label: `Expense — ${c.name}`, value: -c.total })),
     { label: "Total expenses", value: -p.expenses },
     ...(p.payroll ? [{ label: "Salaries & wages", value: -p.payroll }] : []),
-    ...(p.depreciation ? [{ label: "Depreciation of assets", value: -p.depreciation }] : []),
+    ...(p.depreciation ? [{ label: "Assets (depreciation & deducted in full)", value: -p.depreciation }] : []),
     ...(p.shopUse ? [{ label: "Stock used in the shop", value: -p.shopUse }] : []),
     ...(p.wastage ? [{ label: "Wastage", value: -p.wastage }] : []),
     ...(p.rawMaterials ? [{ label: "Raw materials (not tracked)", value: -p.rawMaterials }] : []),

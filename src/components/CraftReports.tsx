@@ -10,6 +10,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Download, Printer, FileBarChart, PackageOpen, Factory, Clock, Truck, BadgeDollarSign, Building2, Landmark, ScrollText } from "lucide-react";
 import { useShop } from "@/contexts/ShopContext";
+import { StoreLock, StoreLockIcon, useStoreLocks } from "@/components/security/StoreLock";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { downloadCsv, type CsvColumn } from "@/lib/csv";
@@ -114,7 +115,9 @@ export default function CraftReports() {
     setLoading(false);
   }, [currentShop, range.from, range.to]);
 
-  useEffect(() => { load(); }, [load]);
+  // An unlock re-reads: until then the server refuses the locked reports' figures.
+  const { open: reportsOpen } = useStoreLocks();
+  useEffect(() => { load(); }, [load, reportsOpen]);
 
   if (!perms.can("reports", "view")) {
     return <div className="p-12 text-center text-muted-foreground">You don&apos;t have access to Reports.</div>;
@@ -174,14 +177,14 @@ export default function CraftReports() {
 
       <Tabs defaultValue="purchases" className="space-y-4">
         <TabsList className="flex-wrap h-auto print:hidden">
-          <TabsTrigger value="purchases"><PackageOpen className="size-3.5 mr-1.5" />Purchases</TabsTrigger>
-          <TabsTrigger value="jobwork"><Factory className="size-3.5 mr-1.5" />Job work</TabsTrigger>
-          <TabsTrigger value="pending"><Clock className="size-3.5 mr-1.5" />At the factories</TabsTrigger>
-          <TabsTrigger value="balances"><Truck className="size-3.5 mr-1.5" />Party balances</TabsTrigger>
-          <TabsTrigger value="payroll"><BadgeDollarSign className="size-3.5 mr-1.5" />Payroll</TabsTrigger>
-          <TabsTrigger value="assets"><Building2 className="size-3.5 mr-1.5" />Assets</TabsTrigger>
-          <TabsTrigger value="accounts"><Landmark className="size-3.5 mr-1.5" />Cash &amp; bank</TabsTrigger>
-          {currentShop.cheques_enabled && <TabsTrigger value="cheques"><ScrollText className="size-3.5 mr-1.5" />Cheques</TabsTrigger>}
+          <TabsTrigger value="purchases"><PackageOpen className="size-3.5 mr-1.5" />Purchases<StoreLockIcon lock="report.purchases" /></TabsTrigger>
+          <TabsTrigger value="jobwork"><Factory className="size-3.5 mr-1.5" />Job work<StoreLockIcon lock="report.jobwork" /></TabsTrigger>
+          <TabsTrigger value="pending"><Clock className="size-3.5 mr-1.5" />At the factories<StoreLockIcon lock="report.pending" /></TabsTrigger>
+          <TabsTrigger value="balances"><Truck className="size-3.5 mr-1.5" />Party balances<StoreLockIcon lock="report.balances" /></TabsTrigger>
+          <TabsTrigger value="payroll"><BadgeDollarSign className="size-3.5 mr-1.5" />Payroll<StoreLockIcon lock="report.payroll" /></TabsTrigger>
+          <TabsTrigger value="assets"><Building2 className="size-3.5 mr-1.5" />Assets<StoreLockIcon lock="report.assets" /></TabsTrigger>
+          <TabsTrigger value="accounts"><Landmark className="size-3.5 mr-1.5" />Cash &amp; bank<StoreLockIcon lock="report.accounts" /></TabsTrigger>
+          {currentShop.cheques_enabled && <TabsTrigger value="cheques"><ScrollText className="size-3.5 mr-1.5" />Cheques<StoreLockIcon lock="report.cheques" /></TabsTrigger>}
         </TabsList>
 
         {/* The print stylesheet hides everything outside this box. */}
@@ -193,7 +196,7 @@ export default function CraftReports() {
           <p className="text-sm text-muted-foreground">Report · {fmtDate(range.from)} → {fmtDate(range.to)}</p>
         </div>
 
-        <TabsContent value="purchases" className="space-y-3">
+        <TabsContent value="purchases" className="space-y-3"><StoreLock lock="report.purchases">
           <div className="grid gap-3 sm:grid-cols-3">
             <KPI label="Bought in range" value={formatMoney(purchaseTotal, cur)} sub={`${purchases.length} part${purchases.length === 1 ? "y" : "ies"}`} />
             <KPI label="Pounds" value={purchaseLb ? String(round(purchaseLb)) : "—"} sub="on pound bills" />
@@ -244,9 +247,9 @@ export default function CraftReports() {
               </Table>
             )}
           </Card>
-        </TabsContent>
+        </StoreLock></TabsContent>
 
-        <TabsContent value="jobwork" className="space-y-3">
+        <TabsContent value="jobwork" className="space-y-3"><StoreLock lock="report.jobwork">
           <div className="grid gap-3 sm:grid-cols-2">
             <KPI label="Charged in range" value={formatMoney(jobWorkTotal, cur)} sub="net of nothing — deductions sit on the bill" />
             <KPI label="Kinds of work billed" value={String(new Set(jobWork.map((r) => r.process)).size)} />
@@ -288,9 +291,9 @@ export default function CraftReports() {
               </Table>
             )}
           </Card>
-        </TabsContent>
+        </StoreLock></TabsContent>
 
-        <TabsContent value="pending" className="space-y-3">
+        <TabsContent value="pending" className="space-y-3"><StoreLock lock="report.pending">
           <div className="grid gap-3 sm:grid-cols-3">
             <KPI
               label="Pieces at the factories"
@@ -361,9 +364,9 @@ export default function CraftReports() {
               </Table>
             )}
           </Card>
-        </TabsContent>
+        </StoreLock></TabsContent>
 
-        <TabsContent value="balances" className="space-y-3">
+        <TabsContent value="balances" className="space-y-3"><StoreLock lock="report.balances">
           <div className="grid gap-3 sm:grid-cols-2">
             <KPI label="Total owed" value={formatMoney(owed, cur)} sub={`${balances.filter((b) => b.balance > 0).length} parties`} />
             <KPI label="Parties on the books" value={String(balances.length)} />
@@ -414,12 +417,12 @@ export default function CraftReports() {
               </Table>
             )}
           </Card>
-        </TabsContent>
-        <TabsContent value="payroll"><ServerReport report={PayrollReportTab} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-        <TabsContent value="assets"><ServerReport report={AssetsReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-        <TabsContent value="accounts"><ServerReport report={AccountsReportTab} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+        </StoreLock></TabsContent>
+        <TabsContent value="payroll"><StoreLock lock="report.payroll"><ServerReport report={PayrollReportTab} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+        <TabsContent value="assets"><StoreLock lock="report.assets"><ServerReport report={AssetsReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+        <TabsContent value="accounts"><StoreLock lock="report.accounts"><ServerReport report={AccountsReportTab} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
         {currentShop.cheques_enabled && (
-          <TabsContent value="cheques"><ServerReport report={ChequesReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+          <TabsContent value="cheques"><StoreLock lock="report.cheques"><ServerReport report={ChequesReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
         )}
         </div>
       </Tabs>

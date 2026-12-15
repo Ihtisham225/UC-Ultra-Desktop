@@ -85,6 +85,10 @@ const money2 = (n: number) => n.toFixed(2);
 
 /* ---------- Assets ---------- */
 
+/** An asset with no life: kept at cost, or taken off profit in one go. Null when it wears out. */
+const keptLabel = (r: AssetReportRow) =>
+  r.method === "keep" ? "Kept as it is" : r.method === "deduct" ? "Kept as it is, deducted" : null;
+
 export function AssetsReport({ api, ui, fromDate, toDate, formatMoney, cur }: MoreReportProps) {
   const { KPI, Toolbar, Empty } = ui;
   const { data, error, loading } = useReport(() => api.assets(fromDate, toDate), `${fromDate}|${toDate}`);
@@ -111,9 +115,10 @@ export function AssetsReport({ api, ui, fromDate, toDate, formatMoney, cur }: Mo
     { header: "Category", value: (r) => r.category ?? "" },
     { header: "Bought", value: (r) => r.purchase_date },
     { header: "Cost", value: (r) => money2(r.cost) },
-    { header: "Life (months)", value: (r) => r.useful_life_months },
+    { header: "Type", value: (r) => keptLabel(r) ?? "Loses value over time" },
+    { header: "Life (months)", value: (r) => r.useful_life_months || "" },
     { header: "Per month", value: (r) => money2(r.monthly) },
-    { header: "Depreciation in period", value: (r) => money2(r.depreciation) },
+    { header: "Off profit in period", value: (r) => money2(r.depreciation) },
     { header: "Accumulated", value: (r) => money2(r.accumulated) },
     { header: "Book value", value: (r) => money2(r.book_value) },
     { header: "Status", value: (r) => status(r).trim() },
@@ -128,7 +133,7 @@ export function AssetsReport({ api, ui, fromDate, toDate, formatMoney, cur }: Mo
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <KPI label="Assets in use" value={String(stats.inUse)} sub={`Cost ${formatMoney(stats.cost, cur)}`} />
         <KPI label="Book value" value={formatMoney(stats.book, cur)} sub={`on ${fmtDate(toDate)}`} />
-        <KPI label="Depreciation in period" value={formatMoney(stats.depreciation, cur)} sub="charged to profit & loss" />
+        <KPI label="Taken off profit in period" value={formatMoney(stats.depreciation, cur)} sub="depreciation, and assets deducted in full" />
         <KPI
           label="Bought in period"
           value={formatMoney(stats.bought.reduce((a, r) => a + r.cost, 0), cur)}
@@ -153,11 +158,13 @@ export function AssetsReport({ api, ui, fromDate, toDate, formatMoney, cur }: Mo
                   <TableRow key={r.id}>
                     <TableCell className="font-medium">
                       {r.name}
-                      {r.category && <div className="text-xs text-muted-foreground">{r.category}</div>}
+                      {(r.category || keptLabel(r)) && (
+                        <div className="text-xs text-muted-foreground">{[r.category, keptLabel(r)].filter(Boolean).join(" · ")}</div>
+                      )}
                     </TableCell>
                     <TableCell className="text-xs whitespace-nowrap">{fmtDate(r.purchase_date)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatMoney(r.cost, cur)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatMoney(r.monthly, cur)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.monthly ? formatMoney(r.monthly, cur) : "—"}</TableCell>
                     <TableCell className="text-right tabular-nums">{r.depreciation ? formatMoney(r.depreciation, cur) : "—"}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatMoney(r.accumulated, cur)}</TableCell>
                     <TableCell className="text-right tabular-nums font-semibold">{formatMoney(r.book_value, cur)}</TableCell>
@@ -177,7 +184,8 @@ export function AssetsReport({ api, ui, fromDate, toDate, formatMoney, cur }: Mo
         )}
         <p className="mt-3 text-xs text-muted-foreground">
           Straight-line, by the day: (cost − salvage value) spread over the asset&apos;s useful life. Book value is cost less
-          everything charged up to the end of the period; an asset sold or written off has none left.
+          everything charged up to the end of the period; an asset sold or written off has none left. An asset kept as it is
+          isn&apos;t spread: it stays at cost, or its whole price comes off profit on the day it was bought.
         </p>
       </Card>
     </div>

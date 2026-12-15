@@ -31,6 +31,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { toast } from "sonner";
 import { Upload, Download, Trash2, User as UserIcon, Store, Receipt, Bell, Shield, TrendingUp, Layers, Keyboard, Palette, ShieldCheck } from "lucide-react";
 import { SecuritySettings } from "@/components/security/SecuritySettings";
+import { StoreLocksSettings } from "@/components/security/StoreLocksSettings";
 import { AppearanceSettings } from "@/components/appearance/AppearanceSettings";
 import { JobProcessesSection } from "@/components/JobProcessesSection";
 import { isHandicraft } from "@/lib/handicraft";
@@ -1183,6 +1184,7 @@ export default function Settings() {
 
         <TabsContent value="security">
           <SecuritySettings />
+          <StoreLocksSettings onSaved={refresh} />
         </TabsContent>
 
         <TabsContent value="shortcuts" className="space-y-8">

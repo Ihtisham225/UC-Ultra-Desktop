@@ -45,8 +45,9 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 /**
  * Cost per product on the chosen basis. A product bought on several lines of
  * the same purchase takes the average of those lines for "latest" / "first".
+ * `rounded: false` keeps the exact figure, for multiplying by a quantity.
  */
-export function posCosts(lines: PosCostLine[], basis: PosCostBasis): Map<string, number> {
+export function posCosts(lines: PosCostLine[], basis: PosCostBasis, rounded = true): Map<string, number> {
   const acc = new Map<string, { at: number; qty: number; cost: number }>();
   for (const l of lines) {
     if (!l.product_id) continue;
@@ -59,5 +60,5 @@ export function posCosts(lines: PosCostLine[], basis: PosCostBasis): Map<string,
     if (basis === "average" || at === cur.at) { cur.qty += qty; cur.cost += cost; continue; }
     if (basis === "latest" ? at > cur.at : at < cur.at) acc.set(l.product_id, { at, qty, cost });
   }
-  return new Map([...acc].map(([id, v]) => [id, round2(v.cost / v.qty)]));
+  return new Map([...acc].map(([id, v]) => [id, rounded ? round2(v.cost / v.qty) : v.cost / v.qty]));
 }

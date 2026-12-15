@@ -30,11 +30,25 @@ interface PrivacyContextValue {
   unlock: (key: string, label?: string) => Promise<string | null>;
   /** The token from the last unlock on this page (for server-side figures). */
   token: string | null;
+  /** An owner's code has opened this store's locked reports, on this page. */
+  isStoreOpen: (shopId: string) => boolean;
+  /**
+   * Ask for an OWNER's code (lib/store-locks). `keep` leaves the store's locked
+   * reports open until this page is left; otherwise it buys one look.
+   */
+  unlockStore: (shopId: string, label: string, keep: boolean) => Promise<string | null>;
   /** Re-read after Settings → Security changes. */
   refresh: () => Promise<void>;
 }
 
+/** `store` = the shop whose locked reports an owner's code has opened. */
+type Unlocked = { keys: string[]; token: string | null; store: string | null };
+const NOTHING: Unlocked = { keys: [], token: null, store: null };
+
 const PrivacyContext = createContext<PrivacyContextValue | null>(null);
+
+/** A little under the server's 30 minutes, so the screen locks first. */
+const STORE_OPEN_MS = 29 * 60_000;
 
 const cacheKey = (userId: string) => `ucu.privacy.${userId}`;
 
@@ -61,7 +75,7 @@ export function PrivacyProvider({
   children: ReactNode;
 }) {
   const [state, setState] = useState<{ mfa: boolean | null; privacy: PrivacySettings }>({ mfa: null, privacy: { items: [] } });
-  const [unlocked, setUnlocked] = useState<{ keys: string[]; token: string | null }>({ keys: [], token: null });
+  const [unlocked, setUnlocked] = useState<Unlocked>(NOTHING);
   // Any change of page throws every unlock away — including coming BACK to the
   // page that was unlocked, which is why this tracks the change itself rather
   // than remembering which path the unlock was made on. (Adjusting state while
@@ -69,9 +83,9 @@ export function PrivacyProvider({
   const [seenPath, setSeenPath] = useState(pathname);
   if (seenPath !== pathname) {
     setSeenPath(pathname);
-    setUnlocked({ keys: [], token: null });
+    setUnlocked(NOTHING);
   }
-  const [ask, setAsk] = useState<{ key: string; label?: string } | null>(null);
+  const [ask, setAsk] = useState<{ key: string; label?: string; store?: { shopId: string; keep: boolean } } | null>(null);
   const resolver = useRef<((token: string | null) => void) | null>(null);
 
   const refresh = useCallback(async () => {
@@ -97,7 +111,7 @@ export function PrivacyProvider({
     void refresh();
   }, [refresh]);
 
-  const here = seenPath === pathname ? unlocked : { keys: [] as string[], token: null };
+  const here = seenPath === pathname ? unlocked : NOTHING;
   const isPrivate = useCallback((key: string) => state.privacy.items.includes(key), [state.privacy.items]);
   const isLocked = (key: string) => isPrivate(key) && !here.keys.includes(key);
 
@@ -107,9 +121,27 @@ export function PrivacyProvider({
       setAsk({ key, label });
     });
 
+  const unlockStore = (shopId: string, label: string, keep: boolean) =>
+    new Promise<string | null>((resolve) => {
+      resolver.current = resolve;
+      setAsk({ key: "store", label, store: { shopId, keep } });
+    });
+
+  // The server stops honouring the code after half an hour; lock the screen
+  // just before, or the next change of dates would quietly come back empty.
+  const storeOpen = here.store;
+  useEffect(() => {
+    if (!storeOpen) return;
+    const timer = setTimeout(() => setUnlocked((u) => ({ ...u, store: null })), STORE_OPEN_MS);
+    return () => clearTimeout(timer);
+  }, [storeOpen]);
+
   const finish = (token: string | null) => {
-    if (token && ask) {
-      setUnlocked({ keys: [...here.keys, ask.key], token });
+    if (token && ask?.store) {
+      // ⚠️ A store token is not a personal one: it never goes into `token`.
+      if (ask.store.keep) setUnlocked({ ...here, store: ask.store.shopId });
+    } else if (token && ask) {
+      setUnlocked({ ...here, keys: [...here.keys, ask.key], token });
     }
     setAsk(null);
     resolver.current?.(token);
@@ -118,10 +150,14 @@ export function PrivacyProvider({
 
   return (
     <PrivacyContext.Provider
-      value={{ mfaEnabled: state.mfa, privacy: state.privacy, isPrivate, isLocked, unlock, token: here.token, refresh }}
+      value={{
+        mfaEnabled: state.mfa, privacy: state.privacy, isPrivate, isLocked, unlock, token: here.token, refresh,
+        isStoreOpen: (shopId) => here.store === shopId,
+        unlockStore,
+      }}
     >
       {children}
-      <MfaDialog open={!!ask} label={ask?.label} onDone={finish} />
+      <MfaDialog open={!!ask} label={ask?.label} store={ask?.store} onDone={finish} />
     </PrivacyContext.Provider>
   );
 }
@@ -137,6 +173,8 @@ export function usePrivacy(): PrivacyContextValue {
     isLocked: () => false,
     unlock: async () => null,
     token: null,
+    isStoreOpen: () => false,
+    unlockStore: async () => null,
     refresh: async () => {},
   };
 }
