@@ -52,8 +52,8 @@ export interface MoreReportProps {
   cur: string;
 }
 
-const Loading = () => <div className="p-8 text-center text-muted-foreground">Loading…</div>;
-const Failed = ({ msg }: { msg: string }) => (
+export const Loading = () => <div className="p-8 text-center text-muted-foreground">Loading…</div>;
+export const Failed = ({ msg }: { msg: string }) => (
   <Card className="p-8 text-center text-sm text-muted-foreground">{msg}</Card>
 );
 
@@ -62,7 +62,7 @@ const Failed = ({ msg }: { msg: string }) => (
  * that arrive after the inputs moved on. Loading is derived — the answer on
  * hand belongs to an older key — so no state is set inside the effect itself.
  */
-function useReport<T>(load: () => Promise<T>, key: string) {
+export function useReport<T>(load: () => Promise<T>, key: string) {
   const [state, setState] = useState<{ key: string | null; data: T | null; error: string | null }>({ key: null, data: null, error: null });
   useEffect(() => {
     let live = true;
@@ -851,6 +851,10 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
   const bounced = rows.length - live.length;
   const owedToYou = sum(live.filter((r) => r.dir === "ledger" && r.owed !== "by_you"));
   const owedByYou = sum(live.filter((r) => r.dir === "ledger" && r.owed === "by_you"));
+  const returnedBy = (a: PaymentKind, b: PaymentKind) => live.filter((r) => r.kind === a || r.kind === b);
+  const fromCustomers = returnedBy("refund", "return_credit");
+  const toSuppliers = returnedBy("supplier_refund", "supplier_return_credit");
+  const paidBack = sum(fromCustomers.filter((r) => r.kind === "refund"));
   const moneyCount = live.filter((r) => r.dir !== "ledger").length;
 
   const groupOf = (list: PaymentRow[], keyOf: (r: PaymentRow) => string, label: (r: PaymentRow) => { name: string; sub: string | null }) => {
@@ -987,12 +991,12 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
     <div className="space-y-4">
       {person && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm print:hidden">
-          <span>Everything for <b>{person.name}</b> — money in and out, bills and purchases left unpaid, ledger entries and cheques.</span>
+          <span>Everything for <b>{person.name}</b> — money in and out, bills and purchases left unpaid, returns, ledger entries and cheques.</span>
           <Button size="sm" variant="outline" className="ms-auto h-7" onClick={() => { setPerson(null); setView("people"); }}>Back to everyone</Button>
         </div>
       )}
       {person && <div className="hidden print:block text-sm font-semibold">{person.name}</div>}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <KPI label="Money in" value={formatMoney(totalIn, cur)} sub={`${live.filter((r) => r.dir === "in").length} payments`} />
         <KPI label="Money out" value={formatMoney(totalOut, cur)} sub={`${live.filter((r) => r.dir === "out").length} payments`} />
         <KPI label="Net" value={formatMoney(totalIn - totalOut, cur)} sub={totalIn - totalOut >= 0 ? "More came in than went out" : "More went out than came in"} />
@@ -1000,6 +1004,15 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
           label="Left on the ledger"
           value={formatMoney(owedToYou - owedByYou, cur)}
           sub={`They owe ${formatMoney(owedToYou, cur)} · You owe ${formatMoney(owedByYou, cur)}`}
+        />
+        <KPI
+          label="Customer returns"
+          value={formatMoney(sum(fromCustomers), cur)}
+          sub={[
+            `${fromCustomers.length} return${fromCustomers.length === 1 ? "" : "s"}`,
+            fromCustomers.length ? `${formatMoney(paidBack, cur)} paid back` : null,
+            toSuppliers.length ? `${toSuppliers.length} to suppliers, ${formatMoney(sum(toSuppliers), cur)}` : null,
+          ].filter(Boolean).join(" · ")}
         />
         <KPI label="Payments" value={String(moneyCount)} sub={bounced ? `${bounced} bounced cheque${bounced === 1 ? "" : "s"}, not counted` : undefined} />
       </div>
@@ -1122,8 +1135,8 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
           )}
           <p className="mt-3 text-xs text-muted-foreground">
             Every payment that moved money — sales, ledger payments received and given, purchases paid, refunds, expenses, wages and cheques —
-            and, under On ledger, what was left unpaid: bills and purchases not paid in full, and ledger entries made without money. Those are not money, so they stay out of Money in / out.
-            A cheque counts on the day it was taken; a bounced one is struck through and left out of the totals. Ledger entries settled by goods or by a return moved no money, so they are not here.
+            and, under On ledger, what was left unpaid: bills and purchases not paid in full, returns put on the ledger, and ledger entries made without money. Those are not money, so they stay out of Money in / out.
+            A cheque counts on the day it was taken; a bounced one is struck through and left out of the totals. Ledger entries settled by goods moved no money, so they are not here.
             In By person, click a name to see everything for that person.
           </p>
         </Card>

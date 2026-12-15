@@ -10,6 +10,7 @@
  */
 
 import { formatAmount } from "@/lib/format";
+import { printHeadHtml } from "./print-header";
 
 export interface OrderSlipLine {
   name: string;
@@ -166,7 +167,7 @@ export function buildOrderSlipHtml(
   .sig div { flex: 1; }
   .sig span { display: block; border-top: 1px solid #000; margin-bottom: 2px; }
 </style></head><body><div class="slip">
-  <div class="c t">${esc(shop.name)}</div>
+  ${printHeadHtml(shop.name, (n) => `<div class="c t">${n}</div>`)}
   ${shop.address ? `<div class="c s">${esc(shop.address)}</div>` : ""}
   ${shop.phone ? `<div class="c s">${esc(shop.phone)}</div>` : ""}
   ${s.kind === "delivery" && shop.receipt_header ? `<div class="c s">${esc(shop.receipt_header)}</div>` : ""}

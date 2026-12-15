@@ -196,7 +196,7 @@ export default function Debts() {
   const { user } = useAuth();
   const perms = usePermissions();
   const formatMoney = useFormatMoney();
-  const canManage = perms.canManageExpenses; // owner/manager
+  const canManage = perms.can("debts", "create") || perms.can("debts", "edit");
 
   const { data: rawDebts, loading: debtsLoading } = useLocalStore<Debt>("debts", currentShop?.id);
   const { data: allPayments } = useLocalStore<DebtPayment>("debt_payments", currentShop?.id);

@@ -26,6 +26,7 @@ import {
   purchaseUnpaid,
   type PurchaseSlip,
 } from "@/lib/purchase-receipt";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
 
 export function PurchaseReceiptDialog({
   slip,
@@ -111,12 +112,10 @@ export function PurchaseSlipPaper({ slip }: { slip: PurchaseSlip }) {
   );
   return (
     <div dir="ltr" className="w-full max-w-[72mm] mx-auto bg-white text-black font-sans font-bold text-[13px] leading-[1.45] [font-variant-numeric:tabular-nums]">
-      {logo && (
-        // eslint-disable-next-line @next/next/no-img-element -- the shop's own upload, printed as-is
-        <img src={logo} alt="" className="mx-auto mb-1.5 block max-h-[22mm] max-w-[48mm] object-contain" />
-      )}
       <div className="text-center">
-        <div className="font-bold text-base uppercase tracking-[0.08em]">{slip.shop.name}</div>
+        <PrintShopHeading name={slip.shop.name} ownLogo={logo} logoClassName="mx-auto mb-1.5 block max-h-[22mm] max-w-[48mm] object-contain">
+          <div className="font-bold text-base uppercase tracking-[0.08em]">{slip.shop.name}</div>
+        </PrintShopHeading>
         {slip.shop.address && <div className="text-[11px] whitespace-pre-line break-words">{slip.shop.address}</div>}
         {slip.shop.phone && <div className="text-[11px]">{slip.shop.phone}</div>}
       </div>

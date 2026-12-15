@@ -17,6 +17,6 @@ const api: ProductionApi = {
 };
 
 export default function Production() {
-  const { role } = useShop();
-  return <ProductionScreen api={api} canEdit={role === "owner" || role === "manager"} />;
+  const { role, hasPerm } = useShop();
+  return <ProductionScreen api={api} canEdit={hasPerm("production", "create")} />;
 }

@@ -27,7 +27,7 @@ interface LedgerResult {
 export default function Accounts() {
   usePageMeta({ title: "Accounts — UCU", description: "Cash, bank and wallet balances.", path: "/accounts" });
   const { hasPerm, role, currentShop } = useShop();
-  const canEdit = role === "owner" || role === "manager" || hasPerm("accounts", "edit");
+  const canEdit = hasPerm("accounts", "edit");
 
   // What a history line came from opens over the history, so the page never
   // changes and the next line is one click away. The history itself is read

@@ -96,7 +96,7 @@ export default function Daybook() {
   const formatMoney = useFormatMoney();
   const { confirm, dialog: confirmDialog } = useConfirm();
 
-  const canManage = perms.canManagePurchases;
+  const canManage = perms.can("daybook", "create") || perms.can("daybook", "edit");
   const currency = currentShop?.currency ?? "PKR";
 
   const [parties, setParties] = useState<PartyOption[]>([]);

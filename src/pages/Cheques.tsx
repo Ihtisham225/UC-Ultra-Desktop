@@ -15,7 +15,7 @@ type Result = { ok: boolean; error?: string; rows?: { debts: Record<string, unkn
  * so the terminal syncs straight after to show the new balances.
  */
 export default function Cheques() {
-  const { currentShop, role } = useShop();
+  const { currentShop, role, hasPerm } = useShop();
 
   const list = useCallback(
     (status: "pending" | "cleared" | "bounced" | "all") => rpc<ChequeDto[]>("listChequesAction", { status }),
@@ -65,7 +65,7 @@ export default function Cheques() {
     <ChequesScreen
       currency={currentShop.currency}
       reminderDays={currentShop.cheque_reminder_days ?? 10}
-      canManage={role === "owner" || role === "manager"}
+      canManage={hasPerm("cheques", "edit")}
       list={list}
       clear={clear}
       bounce={bounce}

@@ -4,6 +4,7 @@ import { Printer } from "lucide-react";
 import { useShop } from "@/contexts/ShopContext";
 import type { LabOrderDto } from "@/lib/labTypes";
 import { fmtDateTime } from "@/lib/date-format";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
 
 /**
  * Printable A4 lab report. Print styling hides the app chrome so a normal
@@ -18,7 +19,9 @@ export function LabReportDialog({ order, onClose }: { order: LabOrderDto | null;
       <DialogContent className="sm:max-w-3xl max-h-[92vh] overflow-y-auto print:max-w-none print:shadow-none print:border-0">
         <div id="lab-report" className="bg-white text-black p-6 print:p-0">
           <div className="text-center border-b pb-3 mb-4">
-            <div className="text-xl font-bold">{currentShop?.name ?? "Laboratory"}</div>
+            <PrintShopHeading name={currentShop?.name ?? "Laboratory"}>
+              <div className="text-xl font-bold">{currentShop?.name ?? "Laboratory"}</div>
+            </PrintShopHeading>
             {currentShop?.address && <div className="text-xs">{currentShop.address}</div>}
             {currentShop?.phone && <div className="text-xs">Ph: {currentShop.phone}</div>}
             <div className="mt-2 text-sm font-semibold uppercase tracking-wide">Laboratory Report</div>

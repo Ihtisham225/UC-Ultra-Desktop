@@ -8,6 +8,7 @@ import { openWhatsApp } from "@/lib/whatsapp-open";
 import { buildReturnMessage, buildReturnPrintHtml, balanceAfterLabel, refundedVia, returnSlipBalance, returnSlipLedger, slipCustomerRows, slipLogo, slipOptions, type ReturnSlip } from "@/lib/return-receipt";
 import { matchPosShortcut } from "@/lib/pos-shortcuts";
 import { fmtDateTime } from "@/lib/date-format";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
 
 /** Print a standalone HTML page through a hidden frame, like the sale receipt. */
 export function printHtmlPage(html: string) {
@@ -96,11 +97,9 @@ export function ReturnSlipPaper({ slip }: { slip: ReturnSlip }) {
   const logo = slipLogo(slip);
   return (
     <div className="font-mono text-xs border border-gray-200 rounded-md p-3 space-y-2 max-h-[55vh] overflow-y-auto bg-white text-black">
-      {logo && (
-        // eslint-disable-next-line @next/next/no-img-element -- the shop's own upload, printed as-is
-        <img src={logo} alt="" className="mx-auto block max-h-[22mm] max-w-[48mm] object-contain" />
-      )}
-      <div className="text-center font-bold text-sm">{slip.shop.name}</div>
+      <PrintShopHeading name={slip.shop.name} ownLogo={logo} logoClassName="mx-auto mb-1.5 block max-h-[22mm] max-w-[48mm] object-contain">
+        <div className="text-center font-bold text-sm">{slip.shop.name}</div>
+      </PrintShopHeading>
       <div className="text-center">RETURN RECEIPT</div>
       {slip.return_number && <div className="flex justify-between"><span>Return</span><span>{slip.return_number}</span></div>}
       <div className="flex justify-between"><span>Date</span><span>{date}</span></div>

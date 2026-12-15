@@ -122,11 +122,11 @@ export default function Sales() {
   const [manualOpen, setManualOpen] = useState(false);
   usePageMeta({ title: "Sales History — UCU", description: "Browse past sales, view receipts, filter by date and export to CSV.", path: "/sales" });
   const { t } = useTranslation();
-  const { currentShop, role } = useShop();
+  const { currentShop, role, hasPerm } = useShop();
   const formatMoney = useFormatMoney();
-  const canReturn = role === "owner" || role === "manager";
+  const canReturn = hasPerm("returns", "create");
   // Correcting a mistyped bill is a manager's job, same as voiding a purchase.
-  const canEdit = role === "owner" || role === "manager";
+  const canEdit = hasPerm("sales", "edit");
   const [editSale, setEditSale] = useState<EditableSale | null>(null);
   const [editProducts, setEditProducts] = useState<EditableProduct[]>([]);
   const canDelete = role === "owner";
@@ -281,6 +281,8 @@ export default function Sales() {
     setEditSale({
       id: sale.id,
       receipt_number: sale.receipt_number,
+      subtotal: Number((sale as { subtotal?: number }).subtotal ?? 0),
+      total: Number((sale as { total?: number }).total ?? 0),
       discount: Number((sale as { discount?: number }).discount ?? 0),
       amount_paid: Number((sale as { amount_paid?: number }).amount_paid ?? 0),
       payment_method: String(sale.payment_method ?? "cash"),

@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Trophy, Download, Printer, FileBarChart, ShoppingCart, PackageOpen, Boxes, TrendingUp, Wallet, Users, Percent, HandCoins, PackageCheck, Undo2, BadgeDollarSign, Building2, Landmark, ScrollText, Banknote, Route, ArrowLeftRight } from "lucide-react";
+import { Trophy, Download, Printer, FileBarChart, ShoppingCart, PackageOpen, Boxes, TrendingUp, Wallet, Users, Percent, Truck, MapPin, ClipboardList, HandCoins, PackageCheck, Undo2, BadgeDollarSign, Building2, Landmark, ScrollText, Banknote, Route, ArrowLeftRight } from "lucide-react";
 import { downloadCsv, CsvColumn } from "@/lib/csv";
 import { format, subDays, startOfDay, endOfDay } from "date-fns";
 import { isHandicraft } from "@/lib/handicraft";
@@ -44,8 +44,10 @@ import {
   type MoreReportProps,
 } from "@/components/reports/MoreReports";
 import { moreReportsApi } from "@/lib/moreReportsApi";
-import type { MoreReportsApi } from "@/lib/more-reports";
+import type { PurchaseTaxRow, MoreReportsApi } from "@/lib/more-reports";
 import { PersonLedgerDialog } from "@/components/PersonLedgerDialog";
+import { AreasReport, RecoveryReport, SuppliersReport, TaxReportView } from "@/components/reports/PartyReports";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
 import { ReceiptDialog } from "@/components/ReceiptDialog";
 import { PurchaseReceiptDialog } from "@/components/PurchaseReceiptDialog";
 import type { PurchaseSlip } from "@/lib/purchase-receipt";
@@ -89,7 +91,7 @@ export default function Reports() {
     }
   };
 
-  if (!perms.canManageExpenses) {
+  if (!perms.can("reports", "view")) {
     return <div className="p-12 text-center text-muted-foreground">You don't have access to Reports.</div>;
   }
   if (!currentShop) return null;
@@ -123,6 +125,7 @@ export default function Reports() {
         <TabsList className="flex-wrap h-auto print:hidden">
           <TabsTrigger value="sales"><ShoppingCart className="size-3.5 mr-1.5" />Sales</TabsTrigger>
           <TabsTrigger value="purchases"><PackageOpen className="size-3.5 mr-1.5" />Purchases</TabsTrigger>
+          <TabsTrigger value="suppliers"><Truck className="size-3.5 mr-1.5" />Suppliers</TabsTrigger>
           <TabsTrigger value="returns"><Undo2 className="size-3.5 mr-1.5" />Returns</TabsTrigger>
           <TabsTrigger value="inventory"><Boxes className="size-3.5 mr-1.5" />Inventory</TabsTrigger>
           <TabsTrigger value="products"><Trophy className="size-3.5 mr-1.5" />Products</TabsTrigger>
@@ -134,6 +137,8 @@ export default function Reports() {
           <TabsTrigger value="assets"><Building2 className="size-3.5 mr-1.5" />Assets</TabsTrigger>
           <TabsTrigger value="accounts"><Landmark className="size-3.5 mr-1.5" />Cash &amp; bank</TabsTrigger>
           <TabsTrigger value="customers"><Users className="size-3.5 mr-1.5" />Customers</TabsTrigger>
+          <TabsTrigger value="areas"><MapPin className="size-3.5 mr-1.5" />Areas</TabsTrigger>
+          <TabsTrigger value="recovery"><ClipboardList className="size-3.5 mr-1.5" />Recovery</TabsTrigger>
           <TabsTrigger value="ledger"><HandCoins className="size-3.5 mr-1.5" />Ledger</TabsTrigger>
           <TabsTrigger value="collection"><Banknote className="size-3.5 mr-1.5" />Collection</TabsTrigger>
           <TabsTrigger value="payments"><ArrowLeftRight className="size-3.5 mr-1.5" />Payments</TabsTrigger>
@@ -143,12 +148,15 @@ export default function Reports() {
 
         <div id="report-print-area" className="space-y-4">
           <div className="hidden print:block mb-4">
-            <h2 className="text-2xl font-bold">{currentShop.name} — Report</h2>
-            <p className="text-sm text-muted-foreground">{fmtDate(range.from)} → {fmtDate(range.to)} · Generated {fmtDateTime(new Date())}</p>
+            <PrintShopHeading name={currentShop.name} logoClassName="block max-h-[20mm] max-w-[60mm] object-contain mb-1">
+              <h2 className="text-2xl font-bold">{currentShop.name}</h2>
+            </PrintShopHeading>
+            <p className="text-sm text-muted-foreground">Report · {fmtDate(range.from)} → {fmtDate(range.to)} · Generated {fmtDateTime(new Date())}</p>
           </div>
 
           <TabsContent value="sales"><SalesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
           <TabsContent value="purchases"><PurchasesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+          <TabsContent value="suppliers"><EntryTab report={SuppliersReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
           <TabsContent value="returns"><ServerReport report={ReturnsReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
           <TabsContent value="inventory"><InventoryReport shopId={currentShop.id} formatMoney={formatMoney} cur={cur} /></TabsContent>
           <TabsContent value="flow"><ServerReport report={ProductFlowReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
@@ -160,9 +168,11 @@ export default function Reports() {
           <TabsContent value="assets"><ServerReport report={AssetsReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
           <TabsContent value="accounts"><ServerReport report={AccountsReportTab} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
           <TabsContent value="customers"><CustomersReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+          <TabsContent value="areas"><ServerReport report={AreasReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+          <TabsContent value="recovery"><ServerReport report={RecoveryReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
           <TabsContent value="ledger"><LedgerReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
           <TabsContent value="collection"><ServerReport report={CollectionReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="payments"><PaymentsTab range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+          <TabsContent value="payments"><EntryTab report={PaymentsReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
           {currentShop.cheques_enabled && (
             <TabsContent value="cheques"><ServerReport report={ChequesReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
           )}
@@ -286,11 +296,11 @@ interface LedgerResult {
 }
 
 /**
- * Payments, with what each one came from opening over the report — the bill,
+ * Payments and Suppliers, with what each one came from opening over the report — the bill,
  * the purchase voucher or the person's ledger — so the page never changes.
  * Read from the server, like the report itself.
  */
-function PaymentsTab({ range, formatMoney, cur }: { range: Rng; formatMoney: ReportProps["formatMoney"]; cur: string }) {
+function EntryTab({ report: Report, range, formatMoney, cur }: { report: (p: MoreReportProps) => React.ReactNode; range: Rng; formatMoney: ReportProps["formatMoney"]; cur: string }) {
   const { fromISO, toISO, fromDate, toDate } = useRange(range);
   const { currentShop } = useShop();
   const [openSale, setOpenSale] = useState<Record<string, unknown> | null>(null);
@@ -325,7 +335,7 @@ function PaymentsTab({ range, formatMoney, cur }: { range: Rng; formatMoney: Rep
 
   return (
     <>
-      <PaymentsReport api={api} ui={moreUi} fromDate={fromDate} toDate={toDate} fromISO={fromISO} toISO={toISO} formatMoney={formatMoney} cur={cur} />
+      <Report api={api} ui={moreUi} fromDate={fromDate} toDate={toDate} fromISO={fromISO} toISO={toISO} formatMoney={formatMoney} cur={cur} />
       <PersonLedgerDialog
         open={!!ledger}
         onClose={() => setLedger(null)}
@@ -960,76 +970,40 @@ function CustomersReport({ shopId, range, formatMoney, cur }: ReportProps) {
 
 /* ---------- Tax ---------- */
 
+/** Sales tax comes off the offline store; what was paid on purchases too. */
 function TaxReport({ shopId, range, formatMoney, cur }: ReportProps) {
   const { fromISO, toISO } = useRange(range);
-  const [rows, setRows] = useState<any[]>([]);
+  const [rows, setRows] = useState<{ sales: any[]; purchases: PurchaseTaxRow[] }>({ sales: [], purchases: [] });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const allSales = await getAll<any>("sales", shopId);
-      setRows(allSales.filter((s) => s.created_at >= fromISO && s.created_at <= toISO));
+      const inRange = (r: any) => r.created_at >= fromISO && r.created_at <= toISO;
+      const [sales, purchases] = await Promise.all([
+        getAll<any>("sales", shopId),
+        getAll<any>("purchases", shopId),
+      ]);
+      setRows({
+        sales: sales.filter(inRange),
+        purchases: purchases.filter(inRange).map((p) => ({
+          date: p.created_at, subtotal: Number(p.subtotal ?? 0), tax: Number(p.tax ?? 0), total: Number(p.total ?? 0),
+        })),
+      });
       setLoading(false);
     })();
   }, [shopId, fromISO, toISO]);
 
-  const byMonth = useMemo(() => {
-    const map = new Map<string, { period: string; taxable: number; tax: number; gross: number; count: number }>();
-    rows.forEach((r) => {
-      const key = format(new Date(r.created_at), "yyyy-MM");
-      const cur = map.get(key) ?? { period: key, taxable: 0, tax: 0, gross: 0, count: 0 };
-      cur.taxable += Number(r.subtotal); cur.tax += Number(r.tax); cur.gross += Number(r.total); cur.count += 1;
-      map.set(key, cur);
-    });
-    return Array.from(map.values()).sort((a, b) => b.period.localeCompare(a.period)); // newest month first
-  }, [rows]);
-
-  const totals = useMemo(() => byMonth.reduce((a, m) => ({ taxable: a.taxable + m.taxable, tax: a.tax + m.tax, gross: a.gross + m.gross, count: a.count + m.count }), { taxable: 0, tax: 0, gross: 0, count: 0 }), [byMonth]);
-
-  const columns: CsvColumn<any>[] = [
-    { header: "Period", value: (r) => r.period },
-    { header: "Transactions", value: (r) => r.count },
-    { header: "Taxable", value: (r) => r.taxable.toFixed(2) },
-    { header: "Tax", value: (r) => r.tax.toFixed(2) },
-    { header: "Gross", value: (r) => r.gross.toFixed(2) },
-  ];
-
   if (loading) return <div className="p-8 text-center text-muted-foreground">Loading…</div>;
-
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <KPI label="Transactions" value={String(totals.count)} />
-        <KPI label="Taxable revenue" value={formatMoney(totals.taxable, cur)} />
-        <KPI label="Tax collected" value={formatMoney(totals.tax, cur)} />
-        <KPI label="Gross revenue" value={formatMoney(totals.gross, cur)} />
-      </div>
-      <Card className="shadow-card p-4">
-        <ReportToolbar title="Tax by month" rows={byMonth} columns={columns} filename={`tax_${range.from}_${range.to}`} />
-        {byMonth.length === 0 ? <Empty msg="No sales in this range." /> : (
-          <div className="mt-3 overflow-x-auto">
-            <Table>
-              <TableHeader><TableRow>
-                <TableHead>Period</TableHead><TableHead className="text-right">Transactions</TableHead>
-                <TableHead className="text-right">Taxable</TableHead><TableHead className="text-right">Tax</TableHead><TableHead className="text-right">Gross</TableHead>
-              </TableRow></TableHeader>
-              <TableBody>
-                {byMonth.map((m) => (
-                  <TableRow key={m.period}>
-                    <TableCell className="font-medium">{m.period}</TableCell>
-                    <TableCell className="text-right tabular-nums">{m.count}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatMoney(m.taxable, cur)}</TableCell>
-                    <TableCell className="text-right tabular-nums font-semibold">{formatMoney(m.tax, cur)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatMoney(m.gross, cur)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </Card>
-    </div>
+    <TaxReportView
+      sales={rows.sales.map((r) => ({ date: r.created_at, tax: Number(r.tax ?? 0), total: Number(r.total ?? 0) }))}
+      purchases={rows.purchases}
+      ui={moreUi}
+      formatMoney={formatMoney}
+      cur={cur}
+      filename={`tax_${range.from}_${range.to}`}
+    />
   );
 }
 

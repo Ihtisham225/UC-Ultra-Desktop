@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { PurchaseSlipPaper } from "@/components/PurchaseReceiptDialog";
 import { PaymentSlipPaper } from "@/components/PaymentReceiptDialog";
+import { printHeaderIsSet } from "@/lib/print-header";
 import type { PaymentSlipOptions, PurchaseSlipOptions, ReceiptSlipOptions } from "@/lib/receipt-slips";
 import type { PurchaseSlip } from "@/lib/purchase-receipt";
 import type { PaymentReceiptDto } from "@/lib/payment-receipt";
@@ -48,10 +49,11 @@ export function ReceiptSlipSettings({
     receipt_footer: shop.receipt_footer ?? null,
     logo_url: shop.logo_url ?? null,
   }), [shop]);
-  const logoHelp = shop.logo_url ? "Your logo above the shop name." : "Upload a logo under Settings → Shop first.";
+  const logoFixed = printHeaderIsSet();
+  const logoHelp = logoFixed ? "Set for every print, under All prints." : shop.logo_url ? "Your logo above the shop name." : "Upload a logo under Settings → Shop first.";
 
   const purchaseToggles: Toggle<keyof PurchaseSlipOptions>[] = [
-    { key: "show_logo", label: "Print shop logo", help: logoHelp, off: !shop.logo_url },
+    { key: "show_logo", label: "Print shop logo", help: logoHelp, off: logoFixed || !shop.logo_url },
     { key: "show_supplier", label: "Print supplier name & phone", help: "Who the goods came from." },
     { key: "show_unit_cost", label: "Print each item's cost", help: "The @ column. Off prints quantity and amount only." },
     { key: "show_expenses", label: "Print expenses", help: "Transport and loading charges, on their own line." },
@@ -60,7 +62,7 @@ export function ReceiptSlipSettings({
     { key: "show_signature", label: "Print a \"Received by\" line", help: "For whoever took delivery to sign." },
   ];
   const paymentToggles: Toggle<keyof PaymentSlipOptions>[] = [
-    { key: "show_logo", label: "Print shop logo", help: logoHelp, off: !shop.logo_url },
+    { key: "show_logo", label: "Print shop logo", help: logoHelp, off: logoFixed || !shop.logo_url },
     { key: "show_phone", label: "Print the person's phone", help: "Under their name." },
     { key: "show_balance", label: "Print balances", help: "The balance before the payment and what is left after it." },
     { key: "show_notes", label: "Print notes", help: "The note typed with the payment." },

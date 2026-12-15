@@ -1,3 +1,4 @@
+import { billTaxRate, salesTax, taxRateOf } from "@/lib/sales-tax";
 import { amountSetsQuantity, lineTotalOf, priceForAmount, qtyForAmount } from "@/lib/sell-by-amount";
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -66,6 +67,9 @@ export interface EditableSale {
   id: string;
   receipt_number: string | null;
   discount: number;
+  /** The bill as it stands — its sales tax % is worked back out of these (lib/sales-tax). */
+  subtotal: number;
+  total: number;
   amount_paid: number;
   payment_method: string;
   customer_id: string | null;
@@ -132,6 +136,8 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
   const cur = currentShop?.currency ?? "USD";
   const [lines, setLines] = useState<Line[]>([]);
   const [discount, setDiscount] = useState("0");
+  const [taxRate, setTaxRate] = useState("0");
+  const shopTaxRate = Number(currentShop?.tax_rate ?? 0);
   // The account picker already says how the money moved, so the sale edit no
   // longer asks for a method as well — the sale's stored value rides along
   // unchanged rather than being reset to a guess.
@@ -189,6 +195,7 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
       }),
     );
     setDiscount(String(sale.discount ?? 0));
+    setTaxRate(String(billTaxRate(sale, shopTaxRate)));
     setDay(dayOf(sale.created_at));
     setOrderType(sale.order_type ?? NO_TYPE);
     setMethod(sale.payment_method || "cash");
@@ -240,6 +247,7 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
       })
       .catch(() => { if (live) setOilLoaded(true); });
     return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the rate is read once, when the bill opens
   }, [sale, oilShop]);
 
   const num = (s: string) => {
@@ -252,7 +260,9 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
     [lines],
   );
   const discountValue = Math.min(round2(num(discount)), subtotal);
-  const total = round2(subtotal - discountValue);
+  const tax = salesTax(round2(subtotal - discountValue), taxRateOf(taxRate));
+  const total = round2(subtotal - discountValue + tax);
+  const showTax = shopTaxRate > 0 || (!!sale && billTaxRate(sale, shopTaxRate) > 0);
   // What was actually handed over, across however many accounts it took.
   const tendered = round2(tenders.reduce((a, t) => a + num(t.amount), 0));
   const owed = round2(Math.max(0, total - Math.min(tendered, total)));
@@ -353,6 +363,7 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
           ...(l.amount != null ? { line_total: l.amount } : {}),
         })),
         discount: discountValue,
+        tax_rate: taxRateOf(taxRate),
         amount_paid: Math.min(tendered, total),
         // The tenders win over account_id; the server writes one money row
         // per account so the books show where each part actually landed.
@@ -528,12 +539,23 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
           )}
         </div>
 
-        <div className="space-y-1 max-w-[12rem]">
-          <Label className="text-xs">Discount</Label>
-          <Input
-            type="number" step="0.01" min="0" inputMode="decimal" className="h-9"
-            value={discount} onChange={(e) => setDiscount(e.target.value)}
-          />
+        <div className="grid grid-cols-2 gap-3 max-w-sm">
+          <div className="space-y-1">
+            <Label className="text-xs">Discount</Label>
+            <Input
+              type="number" step="0.01" min="0" inputMode="decimal" className="h-9"
+              value={discount} onChange={(e) => setDiscount(e.target.value)}
+            />
+          </div>
+          {showTax && (
+            <div className="space-y-1">
+              <Label className="text-xs">Sales tax (%)</Label>
+              <Input
+                type="number" step="0.01" min="0" max="100" inputMode="decimal" className="h-9"
+                value={taxRate} onChange={(e) => setTaxRate(e.target.value)}
+              />
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -654,6 +676,9 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
           <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span className="tabular-nums">{formatMoney(subtotal, cur)}</span></div>
           {discountValue > 0 && (
             <div className="flex justify-between"><span className="text-muted-foreground">Discount</span><span className="tabular-nums">−{formatMoney(discountValue, cur)}</span></div>
+          )}
+          {tax > 0 && (
+            <div className="flex justify-between"><span className="text-muted-foreground">Tax ({taxRateOf(taxRate)}%)</span><span className="tabular-nums">{formatMoney(tax, cur)}</span></div>
           )}
           <div className="flex justify-between font-semibold"><span>Total</span><span className="tabular-nums">{formatMoney(total, cur)}</span></div>
           {owed > 0 && (

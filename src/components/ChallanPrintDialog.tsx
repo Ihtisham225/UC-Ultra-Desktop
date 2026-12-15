@@ -6,6 +6,7 @@ import { UR, URDU_FONT_STACK, printCss } from "@/lib/urdu-print";
 import { CHALLAN_KIND } from "@/lib/handicraft";
 import type { ChallanDto, JobProcessDto } from "@/lib/handicraftTypes";
 import { fmtDate } from "@/lib/date-format";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
 
 const ID = "challan-print";
 
@@ -40,7 +41,9 @@ export function ChallanPrintDialog({
       <DialogContent className="sm:max-w-3xl max-h-[92vh] overflow-y-auto print:max-w-none print:max-h-none print:overflow-visible print:shadow-none print:border-0">
         <div id={ID} dir="rtl" className="bg-white text-black p-6 print:p-0" style={{ fontFamily: URDU_FONT_STACK }}>
           <div className="text-center border-b-2 border-black pb-2 mb-3">
-            <div className="text-2xl font-bold">{currentShop?.name ?? ""}</div>
+            <PrintShopHeading name={currentShop?.name ?? ""}>
+              <div className="text-2xl font-bold">{currentShop?.name ?? ""}</div>
+            </PrintShopHeading>
             <div className="text-xs">
               {[currentShop?.address, currentShop?.phone].filter(Boolean).join(" · ")}
             </div>

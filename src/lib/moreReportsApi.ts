@@ -7,6 +7,7 @@
 import { rpc } from "@/lib/apiClient";
 import type {
   AccountsReport,
+  AreaCustomerRow,
   AssetReportRow,
   ChequeReportRow,
   CollectionRow,
@@ -16,6 +17,7 @@ import type {
   PayrollReport,
   ProductFlow,
   ReturnReportRow,
+  SupplierPurchasesReport,
 } from "@/lib/more-reports";
 
 // ⚠️ rpc() is variadic: each argument is passed on its own, never as an array.
@@ -27,6 +29,8 @@ export const moreReportsApi: MoreReportsApi = {
   cheques: (fromDate, toDate) => rpc<ChequeReportRow[]>("chequesReportAction", fromDate, toDate),
   collection: (fromDate, toDate) => rpc<CollectionRow[]>("collectionReportAction", fromDate, toDate),
   payments: (fromDate, toDate, fromISO, toISO) => rpc<PaymentsReport>("paymentsReportAction", fromDate, toDate, fromISO, toISO),
+  suppliers: (fromISO, toISO) => rpc<SupplierPurchasesReport>("suppliersReportAction", fromISO, toISO),
+  areas: (fromISO, toISO) => rpc<AreaCustomerRow[]>("areasReportAction", fromISO, toISO),
   flowProducts: () => rpc<FlowProductOption[]>("flowProductsAction"),
   productFlow: (productId, variantId, fromISO, toISO) => rpc<ProductFlow>("productFlowAction", productId, variantId, fromISO, toISO),
   // Category / Brand filters; offline they come back empty and the filters hide.

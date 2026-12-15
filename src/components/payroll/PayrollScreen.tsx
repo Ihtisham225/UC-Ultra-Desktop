@@ -42,6 +42,7 @@ const noopSubscribe = () => () => {};
 export function PayrollScreen({
   currency,
   role,
+  canManage: canManageProp,
   initialOn,
   onOnChange,
   onOpenPayslip,
@@ -49,6 +50,8 @@ export function PayrollScreen({
 }: {
   currency: string;
   role: string | null | undefined;
+  /** From the role's permissions (expenses:edit); falls back to owner/manager. */
+  canManage?: boolean;
   /** The day to show, when the URL asked for one. */
   initialOn?: string | null;
   /** Called when the shown day changes, so the page can keep it in the URL. */
@@ -59,7 +62,7 @@ export function PayrollScreen({
   const formatMoney = useFormatMoney();
   const money = (n: number) => formatMoney(n, currency);
   const isOwner = role === "owner";
-  const canManage = role === "owner" || role === "manager";
+  const canManage = canManageProp ?? (role === "owner" || role === "manager");
 
   // Today isn't knowable on the server, so it is "" there and resolves on the
   // client (useSyncExternalStore keeps the two renders consistent).

@@ -19,6 +19,7 @@ import {
 } from "@/lib/payment-receipt";
 import { matchPosShortcut } from "@/lib/pos-shortcuts";
 import { fmtDateTime } from "@/lib/date-format";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
 
 /**
  * The receipt for a khata payment — opened straight after the payment is
@@ -105,11 +106,9 @@ export function PaymentSlipPaper({ receipt, shop }: { receipt: PaymentReceiptDto
   );
   return (
     <div className="font-mono text-xs border border-gray-200 rounded-md p-3 space-y-1.5 bg-white text-black">
-      {logo && (
-        // eslint-disable-next-line @next/next/no-img-element -- the shop's own upload, printed as-is
-        <img src={logo} alt="" className="mx-auto block max-h-[22mm] max-w-[48mm] object-contain" />
-      )}
-      <div className="text-center font-bold text-sm">{shop?.name}</div>
+      <PrintShopHeading name={shop?.name ?? ""} ownLogo={logo} logoClassName="mx-auto mb-1.5 block max-h-[22mm] max-w-[48mm] object-contain">
+        <div className="text-center font-bold text-sm">{shop?.name}</div>
+      </PrintShopHeading>
       <div className="text-center">{words.title}</div>
       {line("Receipt no.", receiptNo(receipt))}
       {line("Date", fmtDateTime(receipt.created_at))}

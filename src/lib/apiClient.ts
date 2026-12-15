@@ -1,3 +1,5 @@
+import type { PosCostBasis } from "@/lib/pos-cost";
+import type { PrintHeaderMode } from "@/lib/print-header";
 import type { PartyField } from "@/lib/party-fields";
 import type { NavOrder } from "@/lib/nav-order";
 import type { ReturnReceiptOptions } from "@/lib/return-receipt";
@@ -86,7 +88,14 @@ export interface DeviceShop {
   id: string;
   name: string;
   currency: string;
+  /** SALES tax %. */
   tax_rate: number;
+  /** Purchase tax % put on every new purchase line. Optional: an older server sends none. */
+  purchase_tax_rate?: number;
+  /** Which purchase cost the till shows (lib/pos-cost). */
+  pos_cost_basis?: PosCostBasis;
+  /** What heads every print (lib/print-header); null = each slip's own switch. */
+  print_header?: PrintHeaderMode | null;
   receipt_footer: string | null;
   receipt_header: string | null;
   logo_url: string | null;

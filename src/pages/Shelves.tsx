@@ -78,8 +78,8 @@ interface Draft {
  * between them (lib/storage-locations).
  */
 export default function Shelves() {
-  const { currentShop, role } = useShop();
-  const canEdit = role === "owner" || role === "manager";
+  const { currentShop, role, hasPerm } = useShop();
+  const canEdit = hasPerm("shelves", "edit");
   const { confirm, dialog: confirmDialog } = useConfirm();
 
   const [locations, setLocations] = useState<StorageLocationDto[]>([]);

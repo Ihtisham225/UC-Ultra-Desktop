@@ -12,7 +12,7 @@ import { rawMaterialRows, type RawMaterialsApi } from "@/lib/raw-materials";
  * the new product arrives with the sync every successful rpc() triggers.
  */
 export default function RawMaterials() {
-  const { currentShop, role } = useShop();
+  const { currentShop, role, hasPerm } = useShop();
   const shopId = currentShop?.id;
   const api = useMemo<RawMaterialsApi>(() => ({
     list: async ({ from, to }) => {
@@ -26,5 +26,5 @@ export default function RawMaterials() {
     },
     create: (input) => rpc("createRawMaterialAction", input),
   }), [shopId]);
-  return <RawMaterialsScreen api={api} canEdit={role === "owner" || role === "manager"} />;
+  return <RawMaterialsScreen api={api} canEdit={hasPerm("production", "create")} />;
 }

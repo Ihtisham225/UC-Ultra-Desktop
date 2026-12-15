@@ -166,7 +166,9 @@ export type PaymentKind =
   | "sale" | "ledger_in" | "supplier_refund" | "cheque_in"
   | "ledger_out" | "purchase" | "refund" | "expense" | "salary" | "cheque_out"
   // No money moved — what was left on the ledger (dir "ledger").
-  | "sale_credit" | "purchase_credit" | "ledger_entry";
+  | "sale_credit" | "purchase_credit" | "ledger_entry"
+  // Goods came back and the value went on the ledger instead of being paid.
+  | "return_credit" | "supplier_return_credit";
 
 export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
   sale: "Sale",
@@ -182,6 +184,8 @@ export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
   sale_credit: "Bill not paid",
   purchase_credit: "Purchase not paid",
   ledger_entry: "Ledger entry",
+  return_credit: "Return, to their ledger",
+  supplier_return_credit: "Supplier return, to their ledger",
 };
 
 /**
@@ -189,8 +193,8 @@ export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
  * hands, on the same rules as the dashboard's Today's money (lib/today-money):
  * a sale by its tenders, ledger settlements (a payment spread over several
  * bills is one row), purchases by what was handed over, refunds, expenses and
- * wages. Settlements made by goods or return credits moved no money and are
- * not here.
+ * wages. A return that went on the ledger instead of being paid out is a "ledger"
+ * row; settlements made by goods moved no money and are not here.
  */
 export interface PaymentRow {
   /** Unique within the report. */
@@ -235,7 +239,77 @@ export interface PaymentsReport {
   accounts: MoneyAccountInfo[];
 }
 
+/** A purchase in the Suppliers report, with everything bought on it. */
+export interface SupplierPurchaseRow {
+  id: string;
+  date: string;
+  ref: string | null;
+  /** Party id, or the typed name for a walk-in seller. */
+  party_key: string;
+  party_name: string;
+  party_phone: string | null;
+  area: string | null;
+  walk_in: boolean;
+  subtotal: number;
+  tax: number;
+  expenses: number;
+  total: number;
+  paid: number;
+  /** Left unpaid when the purchase was made. */
+  due: number;
+  items: {
+    id: string;
+    /** Variant or product id; the name when the product is gone. */
+    product_key: string;
+    product_name: string;
+    unit: string | null;
+    quantity: number;
+    unit_cost: number;
+    /** Goods + tax + this line's expenses. */
+    total: number;
+  }[];
+}
+
+export interface SupplierPurchasesReport {
+  purchases: SupplierPurchaseRow[];
+  /** Goods sent back in the period. */
+  returns: { party_key: string; party_name: string; amount: number }[];
+  /** What the shop owes each supplier today (minus = they owe the shop). */
+  owed_now: Record<string, number>;
+}
+
+/** One customer in the Areas report. */
+export interface AreaCustomerRow {
+  id: string;
+  name: string;
+  phone: string | null;
+  city: string | null;
+  address: string | null;
+  /** Bills in the period and what they came to. */
+  bills: number;
+  sales: number;
+  paid: number;
+  returned: number;
+  /** What they owe today, whatever the period (minus = the shop owes them). */
+  owed_now: number;
+  /**
+   * The earliest due date ("yyyy-mm-dd") among the bills they still owe on —
+   * the recovery sheet's last date. Null when none was set. Optional because
+   * an older server doesn't send it.
+   */
+  due_date?: string | null;
+}
+
+export interface PurchaseTaxRow {
+  date: string;
+  subtotal: number;
+  tax: number;
+  total: number;
+}
+
 export interface MoreReportsApi {
+  suppliers?: (fromISO: string, toISO: string) => Promise<SupplierPurchasesReport>;
+  areas?: (fromISO: string, toISO: string) => Promise<AreaCustomerRow[]>;
   payments?: (fromDate: string, toDate: string, fromISO: string, toISO: string) => Promise<PaymentsReport>;
   /** Opens what a payment came from over the report (host-owned dialogs). */
   openEntry?: (link: { sale_id: string | null; purchase_id: string | null; debt_id: string | null }) => void;

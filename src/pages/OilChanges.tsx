@@ -84,7 +84,7 @@ export default function OilChanges() {
     title: "Oil Changes — UCU",
     description: "Every vehicle serviced — plate, make, odometer and when it's due back.",
   });
-  const { currentShop, role } = useShop();
+  const { currentShop, role, hasPerm } = useShop();
   const { data: items, loading, save: saveLocal, remove: removeLocal } =
     useLocalStore<OilChange>("oil_changes", currentShop?.id);
   const { data: sales } = useLocalStore<{ id: string; receipt_number: string | null; total: number | string }>(
@@ -106,7 +106,7 @@ export default function OilChanges() {
   };
   const [busy, setBusy] = useState(false);
   const { confirm, dialog: confirmDialog } = useConfirm();
-  const canDelete = role === "owner" || role === "manager";
+  const canDelete = hasPerm("vehicles", "delete");
 
   useEffect(() => { document.title = "Oil Changes — UCU"; }, []);
 

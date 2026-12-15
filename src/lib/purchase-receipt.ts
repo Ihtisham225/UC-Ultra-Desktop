@@ -7,6 +7,7 @@
  * (lib/receipt-slips PurchaseSlipOptions).
  */
 import { normalizePurchaseSlipOptions, type PurchaseSlipOptions } from "@/lib/receipt-slips";
+import { printHeadHtml } from "./print-header";
 
 export interface PurchaseSlip {
   reference_number: string | null;
@@ -142,10 +143,8 @@ export function buildPurchasePrintHtml(p: PurchaseSlip, money: Money, date: stri
   td.d { word-break: break-word; }
   .q, .a { text-align: right; white-space: nowrap; padding-left: 6px; }
   .big { font-size: 16px; }
-  .logo { display: block; margin: 0 auto 6px; max-width: 48mm; max-height: 22mm; object-fit: contain; }
 </style></head><body><div class="slip">
-  ${logo ? `<img class="logo" src="${esc(logo)}" alt="" />` : ""}
-  <div class="c t">${esc(p.shop.name)}</div>
+  ${printHeadHtml(p.shop.name, (n) => `<div class="c t">${n}</div>`, { ownLogo: logo })}
   ${p.shop.address ? `<div class="c s">${esc(p.shop.address)}</div>` : ""}
   ${p.shop.phone ? `<div class="c s">${esc(p.shop.phone)}</div>` : ""}
   <div class="rule"></div>

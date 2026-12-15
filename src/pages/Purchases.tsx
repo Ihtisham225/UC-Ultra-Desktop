@@ -56,6 +56,7 @@ import { DateInput } from "@/components/DateInput";
 import { NewRawMaterialDialog, type NewRawMaterial } from "@/components/NewRawMaterialDialog";
 import { usesRawMaterials } from "@/lib/cafe";
 import { lineGoodsTotal, quantityForLineTotal } from "@/lib/purchase-line";
+import { goodsFromLineTotal, purchaseLineTax, purchaseTotals, splitCharges } from "@/lib/purchase-tax";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
 
 interface Supplier { id: string; name: string; phone: string | null; }
@@ -100,6 +101,8 @@ interface Line {
   quantity: number | null;
   /** Landed-cost charges for the whole line (transport, loading, …). */
   expense_amount: number | null;
+  /** Purchase tax % on the goods. Starts on the shop's rate, editable per line. */
+  tax_rate: number | null;
   /** Services (lab tests, labour) are a flat charge — no quantity. */
   is_service?: boolean;
   /** The goods total typed into Line total (expenses excluded), kept exactly
@@ -122,7 +125,7 @@ function LineTotalInput({ line, className, onTotal }: {
   onTotal: (patch: { quantity: number | null; goods_total: number | null }) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
-  const total = goodsOfLine(line) + (line.expense_amount ?? 0);
+  const total = totalOfLine(line);
   const shown = line.quantity == null && !line.expense_amount ? "" : total.toFixed(2);
   return (
     <Input type="number" inputMode="decimal" step="0.01" placeholder="0.00"
@@ -136,8 +139,9 @@ function LineTotalInput({ line, className, onTotal }: {
         const v = e.target.value;
         setDraft(v);
         const typed = parseFloat(v);
-        const quantity = v === "" ? null : quantityForLineTotal(typed, line.unit_cost, line.expense_amount);
-        onTotal({ quantity, goods_total: quantity == null ? null : typed - (line.expense_amount ?? 0) });
+        const goods = goodsFromLineTotal(typed, line.tax_rate, line.expense_amount);
+        const quantity = v === "" ? null : quantityForLineTotal(goods, line.unit_cost, 0);
+        onTotal({ quantity, goods_total: quantity == null ? null : goods });
       }} />
   );
 }
@@ -146,6 +150,11 @@ function LineTotalInput({ line, className, onTotal }: {
 function goodsOfLine(l: Line): number {
   return lineGoodsTotal(l.unit_cost ?? 0, l.quantity ?? 0, l.goods_total);
 }
+
+const taxOfLine = (l: Line) => purchaseLineTax(goodsOfLine(l), l.tax_rate);
+
+/** What the line comes to: goods, its tax and its own expenses. */
+const totalOfLine = (l: Line) => goodsOfLine(l) + taxOfLine(l) + (l.expense_amount ?? 0);
 
 /** A Date's local calendar day as yyyy-MM-dd. */
 function localDay(d: Date): string {
@@ -265,6 +274,8 @@ export default function Purchases() {
    * supplier's khata.
    */
   const [amountPaid, setAmountPaid] = useState<string>("");
+  /** When the balance owed should be paid ("yyyy-mm-dd", optional) — the khata row's due date. */
+  const [dueDate, setDueDate] = useState("");
   const [notes, setNotes] = useState("");
   // The purchase date as a local yyyy-MM-dd; "" until the form opens. When
   // editing, `savedAt` keeps the original instant so an untouched date isn't moved.
@@ -404,6 +415,7 @@ export default function Purchases() {
     setPaymentMethod(((data as any).payment_method as any) ?? "cash");
     // Blank when it was settled in full, so reopening a paid purchase doesn't
     // look like a partial payment.
+    setDueDate((data as any).due_date ?? "");
     setAmountPaid(
       Number((data as any).paid_amount) < Number((data as any).total)
         ? String(Number((data as any).paid_amount))
@@ -427,7 +439,9 @@ export default function Purchases() {
       product_name: it.product_name,
       unit_cost: Number(it.unit_cost),
       quantity: Number(it.quantity),
-      expense_amount: Number(it.expense_amount ?? 0) || null,
+      // Stored with the tax inside it (lib/purchase-tax); the form shows them apart.
+      expense_amount: splitCharges(it).expenses || null,
+      tax_rate: Number(it.tax_rate ?? 0) || null,
       goods_total: Number(it.line_total),
     })));
     setDetails(null);
@@ -482,7 +496,11 @@ export default function Purchases() {
 
   const subtotal = useMemo(() => lines.reduce((a, l) => a + goodsOfLine(l), 0), [lines]);
   const expensesTotal = useMemo(() => lines.reduce((a, l) => a + (l.expense_amount ?? 0), 0), [lines]);
-  const purchaseTotal = subtotal + expensesTotal;
+  const taxTotal = useMemo(() => Math.round(lines.reduce((a, l) => a + taxOfLine(l), 0) * 100) / 100, [lines]);
+  const purchaseTotal = subtotal + taxTotal + expensesTotal;
+  const shopTaxRate = Number(currentShop?.purchase_tax_rate ?? 0) || null;
+  /** Shops that don't use purchase tax never see the column. */
+  const showTax = shopTaxRate !== null || lines.some((l) => (l.tax_rate ?? 0) > 0);
   // Blank means paid in full, so nothing is owed.
   /** Nothing handed over — the whole purchase goes on the supplier's khata. */
   const onCredit = amountPaid.trim() !== "" && (parseFloat(amountPaid) || 0) === 0;
@@ -536,6 +554,7 @@ export default function Purchases() {
       unit_cost: null,
       quantity: (p as { is_service?: boolean }).is_service ? 1 : null,
       expense_amount: null,
+      tax_rate: shopTaxRate,
       is_service: (p as { is_service?: boolean }).is_service,
     }]);
   };
@@ -750,6 +769,7 @@ export default function Purchases() {
     setEditingId(null);
     setSupplierId(""); setInvestorId(""); setReference(generateReference()); setPaymentMethod("cash"); setNotes(""); setLines([]);
     setAmountPaid("");
+    setDueDate("");
     setSharedExpense("");
     setSavedAt(null);
     setPurchaseDay(localDay(new Date()));
@@ -807,6 +827,7 @@ export default function Purchases() {
       reference_number: reference || null,
       payment_method: paymentMethod,
       amount_paid: amountPaid.trim() === "" ? null : (parseFloat(amountPaid) || 0),
+      due_date: purchaseOwed > 0 && dueDate ? dueDate : null,
       account_id: purchaseAccountId,
       purchased_at: purchaseInstant(purchaseDay, savedAt),
       notes: notes || null,
@@ -822,7 +843,10 @@ export default function Purchases() {
         product_name: l.product_name,
         unit_cost: l.unit_cost ?? 0,
         quantity: l.quantity as number,
-        expense_amount: l.expense_amount ?? 0,
+        // Tax rides inside the expenses, where every cost figure reads it.
+        expense_amount: Math.round(((l.expense_amount ?? 0) + taxOfLine(l)) * 100) / 100,
+        tax_rate: l.tax_rate ?? 0,
+        tax_amount: taxOfLine(l),
         line_total: l.goods_total ?? null,
       })),
     };
@@ -857,9 +881,9 @@ export default function Purchases() {
         const now = new Date().toISOString();
         // Same rule as the server: a typed line total is kept while it fits.
         const goodsOf = (l: (typeof input.items)[number]) => lineGoodsTotal(l.unit_cost, l.quantity ?? 0, l.line_total);
-        const goods = input.items.reduce((a, l) => a + goodsOf(l), 0);
-        const expenses = input.items.reduce((a, l) => a + (l.expense_amount ?? 0), 0);
-        const grand = goods + expenses;
+        const { subtotal: goods, tax, expenses, total: grand } = purchaseTotals(
+          input.items.map((l) => ({ goods: goodsOf(l), expense_amount: l.expense_amount, tax_amount: l.tax_amount })),
+        );
         const paidNow = input.amount_paid == null ? grand : Math.min(Math.max(input.amount_paid, 0), grand);
 
         await upsertLocal("purchases", {
@@ -870,10 +894,12 @@ export default function Purchases() {
           investor_id: input.investor_id ?? null,
           reference_number: input.reference_number,
           subtotal: goods,
-          tax: 0,
+          tax,
           expenses_total: expenses,
           total: grand,
           paid_amount: paidNow,
+          // The push route puts it on the supplier's khata row it raises.
+          due_date: input.due_date,
           payment_method: input.payment_method,
           account_id: input.account_id,
           notes: input.notes,
@@ -896,6 +922,8 @@ export default function Purchases() {
             unit_cost: l.unit_cost,
             quantity: l.quantity,
             expense_amount: l.expense_amount ?? 0,
+            tax_rate: l.tax_rate,
+            tax_amount: l.tax_amount,
             line_total: goodsOf(l),
             created_at: now,
           }, true);
@@ -1046,6 +1074,7 @@ export default function Purchases() {
         unit_cost: i.unit_cost || null,
         quantity: i.quantity,
         expense_amount: null,
+        tax_rate: Number(currentShop?.purchase_tax_rate ?? 0) || null,
       })));
       const typed = po.items.length - known.length;
       if (typed > 0) toast.warning(`${typed} item${typed === 1 ? " isn't" : "s aren't"} in your products yet — add ${typed === 1 ? "it" : "them"} to the purchase by hand`);
@@ -1386,6 +1415,7 @@ export default function Purchases() {
                           <TableHead>{t("purchases.productCol")}</TableHead>
                           <TableHead className="w-32">{t("purchases.unitCost")}</TableHead>
                           <TableHead className="w-24">{t("purchases.qty")}</TableHead>
+                          {showTax && <TableHead className="w-20">{t("common.tax")} %</TableHead>}
                           <TableHead className="w-32">{t("purchases.expenses", { defaultValue: "Expenses" })}</TableHead>
                           <TableHead className="w-32 text-end">{t("purchases.lineTotal")}</TableHead>
                           <TableHead className="w-10"></TableHead>
@@ -1393,7 +1423,7 @@ export default function Purchases() {
                       </TableHeader>
                       <TableBody>
                         {lines.length === 0 ? (
-                          <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-6 text-sm">{t("purchases.addProductFirst")}</TableCell></TableRow>
+                          <TableRow><TableCell colSpan={showTax ? 7 : 6} className="text-center text-muted-foreground py-6 text-sm">{t("purchases.addProductFirst")}</TableCell></TableRow>
                         ) : lines.map((l) => (
                           <TableRow key={l.key}>
                             <TableCell className="font-medium">{l.product_name}</TableCell>
@@ -1417,6 +1447,18 @@ export default function Purchases() {
                                   }} />
                               )}
                             </TableCell>
+                            {showTax && (
+                              <TableCell className="p-2">
+                                <Input type="number" inputMode="decimal" step="0.01" min="0" max="100" placeholder="0" value={l.tax_rate ?? ""}
+                                  className="h-9 px-2 text-sm tabular-nums"
+                                  aria-label={`Purchase tax % on ${l.product_name}`}
+                                  title={`Tax ${formatMoney(taxOfLine(l), cur)}`}
+                                  onChange={(e) => {
+                                    const v = e.target.value;
+                                    updateLine(l.key, { tax_rate: v === "" ? null : Math.min(100, Math.max(0, parseFloat(v) || 0)) });
+                                  }} />
+                              </TableCell>
+                            )}
                             <TableCell className="p-2">
                               <Input type="number" inputMode="decimal" step="0.01" placeholder="0.00" value={l.expense_amount ?? ""}
                                 className="h-9 px-2 text-sm tabular-nums"
@@ -1426,7 +1468,7 @@ export default function Purchases() {
                                 }} />
                             </TableCell>
                             <TableCell className="p-2 text-end tabular-nums">
-                              {l.is_service ? formatMoney((l.unit_cost ?? 0) * (l.quantity ?? 0) + (l.expense_amount ?? 0), cur) : (
+                              {l.is_service ? formatMoney(totalOfLine(l), cur) : (
                                 <LineTotalInput line={l} className="h-9 px-2 text-sm tabular-nums text-end"
                                   onTotal={(patch) => updateLine(l.key, patch)} />
                               )}
@@ -1477,6 +1519,18 @@ export default function Purchases() {
                                 }} />
                             </div>
                           )}
+                          {showTax && (
+                            <div className="space-y-1">
+                              <Label className="text-xs">{t("common.tax")} %</Label>
+                              <Input type="number" inputMode="decimal" step="0.01" min="0" max="100" placeholder="0"
+                                className="h-11 text-base"
+                                value={l.tax_rate ?? ""}
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  updateLine(l.key, { tax_rate: v === "" ? null : Math.min(100, Math.max(0, parseFloat(v) || 0)) });
+                                }} />
+                            </div>
+                          )}
                           <div className="space-y-1">
                             <Label className="text-xs">{t("purchases.expenses", { defaultValue: "Expenses" })}</Label>
                             <Input type="number" inputMode="decimal" step="0.01" placeholder="0.00"
@@ -1491,7 +1545,7 @@ export default function Purchases() {
                         <div className="flex items-center justify-between gap-3 text-sm pt-1 border-t">
                           <span className="text-muted-foreground">{t("purchases.lineTotal")}</span>
                           {l.is_service ? (
-                            <span className="font-semibold tabular-nums">{formatMoney((l.unit_cost ?? 0) * (l.quantity ?? 0) + (l.expense_amount ?? 0), cur)}</span>
+                            <span className="font-semibold tabular-nums">{formatMoney(totalOfLine(l), cur)}</span>
                           ) : (
                             <LineTotalInput line={l} className="h-11 text-base tabular-nums text-end max-w-[10rem]"
                               onTotal={(patch) => updateLine(l.key, patch)} />
@@ -1529,6 +1583,12 @@ export default function Purchases() {
                       <span className="text-muted-foreground">{t("purchases.goodsSubtotal", { defaultValue: "Goods subtotal" })}</span>
                       <span className="tabular-nums">{formatMoney(subtotal, cur)}</span>
                     </div>
+                    {showTax && (
+                      <div className="flex justify-between gap-4">
+                        <span className="text-muted-foreground">Purchase tax</span>
+                        <span className="tabular-nums">{formatMoney(taxTotal, cur)}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between gap-4">
                       <span className="text-muted-foreground">{t("purchases.expenses", { defaultValue: "Expenses" })}</span>
                       <span className="tabular-nums">{formatMoney(expensesTotal, cur)}</span>
@@ -1595,6 +1655,10 @@ export default function Purchases() {
                             ? "Recorded against the seller's name."
                             : "Added to this supplier's khata, where you can settle it later."}
                         </p>
+                        <div className="flex items-center justify-between gap-2 mt-2">
+                          <span className="text-muted-foreground">Due date (optional)</span>
+                          <DateInput className="h-8 w-36" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1883,8 +1947,9 @@ export default function Purchases() {
                             <div className="font-medium truncate">{it.product_name}</div>
                             <div className="text-muted-foreground">
                               {Number(it.quantity)} × {formatMoney(Number(it.unit_cost), cur)} {t("purchases.perItem")}
-                              {Number(it.expense_amount ?? 0) > 0 && (
-                                <> + {formatMoney(Number(it.expense_amount), cur)} {t("purchases.expensesShort", { defaultValue: "expenses" })}</>
+                              {splitCharges(it).tax > 0 && <> + {formatMoney(splitCharges(it).tax, cur)} tax{Number(it.tax_rate) > 0 ? ` (${Number(it.tax_rate)}%)` : ""}</>}
+                              {splitCharges(it).expenses > 0 && (
+                                <> + {formatMoney(splitCharges(it).expenses, cur)} {t("purchases.expensesShort", { defaultValue: "expenses" })}</>
                               )}
                             </div>
                           </div>

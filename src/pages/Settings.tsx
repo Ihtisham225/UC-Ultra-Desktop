@@ -46,6 +46,9 @@ import { PartyFieldsEditor, PartyFieldsReceiptSwitches } from "@/components/Part
 import { ReturnReceiptSettings } from "@/components/ReturnReceiptSettings";
 import { ReceiptSlipSettings } from "@/components/ReceiptSlipSettings";
 import { normalizeReceiptSlips, type ReceiptSlipOptions } from "@/lib/receipt-slips";
+import { PrintHeaderSettings } from "@/components/PrintHeaderSettings";
+import { printHeaderIsSet } from "@/lib/print-header";
+import { POS_COST_OPTIONS, posCostBasis, type PosCostBasis } from "@/lib/pos-cost";
 import { normalizeReturnReceiptOptions, type ReturnReceiptOptions } from "@/lib/return-receipt";
 import type { PartyField } from "@/lib/party-fields";
 
@@ -70,7 +73,7 @@ const branchApi: BranchToolsApi = {
 export default function Settings() {
   usePageMeta({ title: "Shop Settings — UCU", description: "Configure your shop name, logo, currency, tax and receipt details.", path: "/settings" });
   const { t } = useTranslation();
-  const { currentShop, role, refresh, shops } = useShop();
+  const { currentShop, role, refresh, shops, hasPerm } = useShop();
   const { groups: navGroups } = useAppNav();
   const { user } = useAuth();
 
@@ -79,6 +82,7 @@ export default function Settings() {
   const [name, setName] = useState("");
   const [currency, setCurrency] = useState("USD");
   const [tax, setTax] = useState("0");
+  const [purchaseTax, setPurchaseTax] = useState("0");
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -106,6 +110,7 @@ export default function Settings() {
   const [dateFormat, setDateFormat] = useState<string>(DEFAULT_DATE_FORMAT);
   const [timeFormat, setTimeFormat] = useState<string>(DEFAULT_TIME_FORMAT);
   const [showCostInPos, setShowCostInPos] = useState(false);
+  const [costBasis, setCostBasis] = useState<PosCostBasis>("average");
   // Custom order numbering. A blank next-number keeps the automatic code, so
   // shops that never configure this are untouched.
   const [receiptPrefix, setReceiptPrefix] = useState("");
@@ -148,6 +153,7 @@ export default function Settings() {
       setName(currentShop.name);
       setCurrency(currentShop.currency);
       setTax(String(currentShop.tax_rate));
+      setPurchaseTax(String(currentShop.purchase_tax_rate ?? 0));
       setHeader(currentShop.receipt_header ?? "");
       setFooter(currentShop.receipt_footer ?? "");
       setTerms(currentShop.receipt_terms ?? "");
@@ -173,6 +179,7 @@ export default function Settings() {
       setDateFormat(isDateFormat(currentShop.date_format) ? currentShop.date_format : DEFAULT_DATE_FORMAT);
       setTimeFormat(currentShop.time_format === "24h" ? "24h" : DEFAULT_TIME_FORMAT);
       setShowCostInPos(!!currentShop.show_cost_in_pos);
+      setCostBasis(posCostBasis(currentShop.pos_cost_basis));
       setReceiptPrefix(currentShop.receipt_prefix ?? "");
       setReceiptNext(currentShop.receipt_next_number == null ? "" : String(currentShop.receipt_next_number));
       // Null means "never set", which prints the default prefix — show it.
@@ -226,7 +233,7 @@ export default function Settings() {
   }, [sessionName]);
 
   const canEdit = role === "owner";
-  const canEditShop = role === "owner" || role === "manager";
+  const canEditShop = hasPerm("settings", "edit");
   // Re-read against the store type picked in the form, so choosing "Oil" here
   // brings its Oil change row up before saving.
   const typesForForm = orderTypes
@@ -256,7 +263,7 @@ export default function Settings() {
     setBusy(true);
     try {
       const res = await rpc<{ ok: boolean; error?: string }>("updateShopAction", {
-        name, currency, tax_rate: parseFloat(tax) || 0,
+        name, currency, tax_rate: parseFloat(tax) || 0, purchase_tax_rate: parseFloat(purchaseTax) || 0,
         address: address || null, phone: phone || null, email: email || null,
         store_type: storeType,
         lab_tests_enabled: labTests,
@@ -265,6 +272,7 @@ export default function Settings() {
         ...(storeType === "cafe" || dineInOn ? { cafe_tables: normalizeTables(cafeTables) } : {}),
         ...(typesForForm ? { order_types: serializeOrderTypes(typesForForm) } : {}),
         show_cost_in_pos: showCostInPos,
+        pos_cost_basis: costBasis,
         receipt_prefix: receiptPrefix.trim() || null,
         receipt_next_number: receiptNext.trim() === "" ? null : (parseInt(receiptNext, 10) || null),
         // Kept as typed: "" is a deliberate bare number, unlike order numbers.
@@ -580,7 +588,18 @@ export default function Settings() {
                       <SelectContent>{CURRENCIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
-                  <div className="space-y-1.5"><Label>{t("settings.shop.taxRate")}</Label><Input type="number" step="0.01" value={tax} onChange={(e) => setTax(e.target.value)} disabled={!canEditShop} /></div>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="sales-tax">{t("settings.shop.taxRate")}</Label>
+                    <Input id="sales-tax" type="number" min="0" max="100" step="0.01" value={tax} onChange={(e) => setTax(e.target.value)} disabled={!canEditShop} />
+                    <p className="text-xs text-muted-foreground">Added on top of every bill at the till. The cashier can change it for one bill. 0 = no tax.</p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="purchase-tax">{t("settings.shop.purchaseTaxRate")}</Label>
+                    <Input id="purchase-tax" type="number" min="0" max="100" step="0.01" value={purchaseTax} onChange={(e) => setPurchaseTax(e.target.value)} disabled={!canEditShop} />
+                    <p className="text-xs text-muted-foreground">Filled in on every product line of a new purchase, where it can be changed. It counts in the product&apos;s cost. 0 = no tax.</p>
+                  </div>
                 </div>
                 <div className="space-y-1.5"><Label>{t("common.address")}</Label><Textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} disabled={!canEditShop} placeholder={t("settings.shop.addressPlaceholder")} /></div>
                 <div className="grid grid-cols-2 gap-4">
@@ -861,16 +880,30 @@ export default function Settings() {
                     <Switch checked={productLook} onCheckedChange={setProductLook} disabled={!canEditShop} />
                   </div>
                 )}
-                <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
-                  <div>
-                    <Label>Show purchase price in POS</Label>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Puts each product&apos;s average purchase cost on its card at the till, so
-                      whoever is selling can see the margin. Off by default — leave it off if
-                      counter staff should not see what the shop paid.
-                    </p>
+                <div className="rounded-lg border p-3 space-y-3">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <Label>Show cost price at the till</Label>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Puts what each product cost you on its POS card, so whoever is
+                        serving can see the margin while agreeing a price. Leave it off if
+                        staff shouldn&apos;t see what you paid.
+                      </p>
+                    </div>
+                    <Switch checked={showCostInPos} onCheckedChange={setShowCostInPos} disabled={!canEditShop} />
                   </div>
-                  <Switch checked={showCostInPos} onCheckedChange={setShowCostInPos} disabled={!canEditShop} />
+                  {showCostInPos && (
+                    <div className="space-y-1.5 border-t pt-3">
+                      <Label>Which cost</Label>
+                      <Select value={costBasis} onValueChange={(v) => setCostBasis(posCostBasis(v))} disabled={!canEditShop}>
+                        <SelectTrigger className="max-w-xs"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {POS_COST_OPTIONS.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-xs text-muted-foreground">{POS_COST_OPTIONS.find((o) => o.value === costBasis)?.help}</p>
+                    </div>
+                  )}
                 </div>
               </Card>
             </TabsContent>
@@ -1007,6 +1040,7 @@ export default function Settings() {
               <TabsTrigger value="sale">Sale receipt</TabsTrigger>
               <TabsTrigger value="return">Return receipt</TabsTrigger>
               <TabsTrigger value="other">Purchase &amp; payment</TabsTrigger>
+              <TabsTrigger value="all">All prints</TabsTrigger>
             </TabsList>
             <TabsContent value="sale" className="mt-0">
               <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] items-start">
@@ -1016,12 +1050,14 @@ export default function Settings() {
                   <div>
                     <Label>Print shop logo</Label>
                     <p className="text-xs text-muted-foreground">
-                      {currentShop?.logo_url
+                      {printHeaderIsSet()
+                        ? "Set for every print, under All prints."
+                        : currentShop?.logo_url
                         ? "Print your logo above the shop name."
                         : "Upload a logo under Settings → Shop → Details first."}
                     </p>
                   </div>
-                  <Switch checked={showLogo} onCheckedChange={setShowLogo} disabled={!canEditShop || !currentShop?.logo_url} />
+                  <Switch checked={showLogo} onCheckedChange={setShowLogo} disabled={!canEditShop || !currentShop?.logo_url || printHeaderIsSet()} />
                 </div>
                 <div className="space-y-1.5"><Label>{t("settings.receipt.header")}</Label><Input value={header} onChange={(e) => setHeader(e.target.value)} disabled={!canEditShop} placeholder={t("settings.receipt.headerPlaceholder")} /></div>
                 <div className="space-y-1.5"><Label>{t("settings.receipt.footer")}</Label><Textarea rows={2} value={footer} onChange={(e) => setFooter(e.target.value)} disabled={!canEditShop} placeholder={t("settings.receipt.footerPlaceholder")} /></div>
@@ -1120,6 +1156,20 @@ export default function Settings() {
                   onChange={setReceiptSlips}
                   onSave={saveReceiptSlips}
                   busy={busy}
+                  disabled={!canEditShop}
+                />
+              </TabsContent>
+            )}
+            {currentShop && (
+              <TabsContent value="all" className="mt-0">
+                <PrintHeaderSettings
+                  key={currentShop.id}
+                  shop={currentShop}
+                  onSave={async (mode) => {
+                    const res = await rpc<{ ok: boolean; error?: string }>("updatePrintHeaderAction", mode);
+                    if (res.ok) refresh();
+                    return res;
+                  }}
                   disabled={!canEditShop}
                 />
               </TabsContent>

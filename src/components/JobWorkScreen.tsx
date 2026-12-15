@@ -81,7 +81,7 @@ export default function JobWorkScreen({ kind }: { kind: ChallanKindValue }) {
   const formatMoney = useFormatMoney();
   const { confirm, dialog: confirmDialog } = useConfirm();
 
-  const canManage = perms.canManagePurchases;
+  const canManage = perms.can("job_work", "create") || perms.can("job_work", "edit");
   const currency = currentShop?.currency ?? "PKR";
 
   const [parties, setParties] = useState<PartyOption[]>([]);

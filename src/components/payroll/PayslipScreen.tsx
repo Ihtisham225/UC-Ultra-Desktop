@@ -32,6 +32,7 @@ import {
 import { failure } from "@/lib/payroll";
 import { payrollApi } from "@/components/payroll/payroll-api";
 import { PayDialog, PayslipStatusBadge } from "@/components/payroll/PayrollDialogs";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
 
 type Line = { kind: PayslipLineKind; label: string; amount: string };
 type Confirm = "discard" | "cancel" | "undo" | null;
@@ -41,6 +42,7 @@ export function PayslipScreen({
   shopName,
   currency,
   role,
+  canManage: canManageProp,
   onBack,
   onPrint,
 }: {
@@ -48,12 +50,14 @@ export function PayslipScreen({
   shopName: string;
   currency: string;
   role: string | null | undefined;
+  /** From the role's permissions (expenses:edit); falls back to owner/manager. */
+  canManage?: boolean;
   onBack: () => void;
   /** Print the slip — the browser's print on the web, an A4 PDF on the desktop. */
   onPrint: () => void;
 }) {
   const isOwner = role === "owner";
-  const canManage = role === "owner" || role === "manager";
+  const canManage = canManageProp ?? (role === "owner" || role === "manager");
   const [slip, setSlip] = useState<PayslipDetailDto | null | undefined>(undefined);
   const [payOpen, setPayOpen] = useState(false);
   const [confirm, setConfirm] = useState<Confirm>(null);
@@ -474,7 +478,9 @@ function PayslipView({ slip, shopName, currency }: { slip: PayslipDetailDto; sho
     <div id="report-print-area" className="mx-auto w-full max-w-md">
       <Card className="p-6 space-y-4 print:border-0 print:shadow-none">
         <div className="text-center">
-          <p className="text-lg font-bold">{shopName}</p>
+          <PrintShopHeading name={shopName}>
+            <p className="text-lg font-bold">{shopName}</p>
+          </PrintShopHeading>
           <p className="text-sm text-muted-foreground">Payslip · {slip.period_label}</p>
           <p className="text-xs text-muted-foreground">{fmtDate(slip.period_start)} – {fmtDate(slip.period_end)}</p>
           <div className="mt-2 flex justify-center"><PayslipStatusBadge status={slip.status} /></div>

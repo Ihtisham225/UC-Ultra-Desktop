@@ -1,3 +1,4 @@
+import { printHeadHtml } from "./print-header";
 /**
  * The return slip — printed on the till's 80mm roll and sent on WhatsApp, the
  * same two ways a sale receipt goes out. Pure (no React, no server) so the
@@ -193,10 +194,8 @@ export function buildReturnPrintHtml(r: ReturnSlip, money: Money, date: string):
   th { font-size: 11px; text-align: left; border-bottom: 1px solid #000; }
   .q, .a { text-align: right; white-space: nowrap; padding-left: 6px; }
   .total { display: flex; justify-content: space-between; font-size: 16px; margin-top: 4px; }
-  .logo { display: block; margin: 0 auto 6px; max-width: 48mm; max-height: 22mm; object-fit: contain; }
 </style></head><body><div class="slip">
-  ${slipLogo(r) ? `<img class="logo" src="${esc(slipLogo(r)!)}" alt="" />` : ""}
-  <div class="c t">${esc(r.shop.name)}</div>
+  ${printHeadHtml(r.shop.name, (n) => `<div class="c t">${n}</div>`, { ownLogo: slipLogo(r) })}
   ${r.shop.address ? `<div class="c s">${esc(r.shop.address)}</div>` : ""}
   ${r.shop.phone ? `<div class="c s">${esc(r.shop.phone)}</div>` : ""}
   ${r.shop.receipt_header ? `<div class="c s">${esc(r.shop.receipt_header)}</div>` : ""}
