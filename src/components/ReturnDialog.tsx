@@ -13,7 +13,8 @@ import { Undo2 } from "lucide-react";
 import { formatMoney } from "@/lib/format";
 import { AccountPicker } from "@/components/AccountPicker";
 import { ReturnReceiptDialog } from "@/components/ReturnReceiptDialog";
-import { RefundToToggle } from "@/components/NewReturnDialog";
+import { RefundToToggle, ReturnLedgerNote } from "@/components/NewReturnDialog";
+import { returnGoesToLedger, type ReturnLedgerInfo } from "@/lib/return-ledger";
 import { bulkUpsertLocal, notifyChange } from "@/lib/localDb";
 import type { ReturnSlip } from "@/lib/return-receipt";
 import { orderTypeLabel, tillOrderTypes } from "@/lib/order-types";
@@ -59,6 +60,8 @@ export const ReturnDialog = ({ open, onClose, saleId, onDone }: Props) => {
   /** The bill's customer, when it has one — the ledger a refund can go onto. */
   const [customerName, setCustomerName] = useState<string | null>(null);
   const [toLedger, setToLedger] = useState(false);
+  /** What they owe — a return of credit goods starts on their ledger. */
+  const [owing, setOwing] = useState<ReturnLedgerInfo | null>(null);
 
   /** How the goods came back (lib/order-types) — starts on the bill's own type. */
   const typeChoices = tillOrderTypes(currentShop);
@@ -72,7 +75,7 @@ export const ReturnDialog = ({ open, onClose, saleId, onDone }: Props) => {
       setLoading(true);
       setQtyMap({}); setReason(""); setNotes(""); setDeduction(""); setRefundMethod("cash");
       try {
-        const ctx = await rpc<{ receipt_number: string | null; customer_name?: string | null; order_type?: string | null; items: SaleItem[]; alreadyReturned: Record<string, number> } | null>(
+        const ctx = await rpc<{ receipt_number: string | null; customer_name?: string | null; order_type?: string | null; ledger?: ReturnLedgerInfo | null; items: SaleItem[]; alreadyReturned: Record<string, number> } | null>(
           "getReturnContextAction",
           saleId,
         );
@@ -80,7 +83,8 @@ export const ReturnDialog = ({ open, onClose, saleId, onDone }: Props) => {
         setReceipt(ctx?.receipt_number ?? null);
         setCustomerName(ctx?.customer_name ?? null);
         setRetType(ctx?.order_type ?? NO_TYPE);
-        setToLedger(false);
+        setOwing(ctx?.ledger ?? null);
+        setToLedger(returnGoesToLedger(ctx?.ledger));
         setAlreadyReturned(ctx?.alreadyReturned ?? {});
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "Failed to load");
@@ -145,7 +149,11 @@ export const ReturnDialog = ({ open, onClose, saleId, onDone }: Props) => {
     } finally {
       setBusy(false);
     }
-    toast.success(`Refund of ${formatMoney(totalRefund, cur)} processed — stock restored`);
+    toast.success(
+      toLedger
+        ? `${formatMoney(totalRefund, cur)} credited to ${customerName ?? "the customer"}'s ledger — stock restored`
+        : `Refund of ${formatMoney(totalRefund, cur)} processed — stock restored`,
+    );
     onDone?.();
     onClose();
     // Open the return's receipt, the way checkout opens the sale's. A server
@@ -264,19 +272,16 @@ export const ReturnDialog = ({ open, onClose, saleId, onDone }: Props) => {
                 </div>
               )}
               <div className="flex justify-between gap-4 text-lg font-bold text-primary pt-1 border-t">
-                <span>Refund to customer</span>
+                <span>{toLedger ? "Off their ledger" : "Refund to customer"}</span>
                 <span className="tabular-nums">{formatMoney(totalRefund, cur)}</span>
               </div>
             </div>
 
             {customerName && <RefundToToggle toLedger={toLedger} onChange={setToLedger} />}
-            {toLedger ? (
-              <p className="text-xs text-muted-foreground">
-                Nothing leaves the till: the amount comes off what {customerName} owes, and anything beyond that is a balance the shop owes them.
-              </p>
-            ) : (
-              <AccountPicker value={accountId} onChange={setAccountId} label="Refund from" />
+            {customerName && (
+              <ReturnLedgerNote toLedger={toLedger} refund={totalRefund} owes={owing?.owes ?? null} name={customerName} currency={cur} />
             )}
+            {!toLedger && <AccountPicker value={accountId} onChange={setAccountId} label="Refund from" />}
 
             {typeChoices.length > 0 && (
               <div className="space-y-1.5">
@@ -311,7 +316,7 @@ export const ReturnDialog = ({ open, onClose, saleId, onDone }: Props) => {
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button onClick={submit} disabled={busy || itemsTotal <= 0}>
-            {busy ? "Processing…" : `Refund ${formatMoney(totalRefund, cur)}`}
+            {busy ? "Processing…" : `${toLedger ? "Credit" : "Refund"} ${formatMoney(totalRefund, cur)}`}
           </Button>
         </DialogFooter>
       </DialogContent>
