@@ -29,7 +29,7 @@ interface EditingCategory {
 }
 
 export default function Categories() {
-  const { role } = useShop();
+  const { role, hasPerm } = useShop();
   const navigate = useNavigate();
   const [items, setItems] = useState<CategoryOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -39,7 +39,7 @@ export default function Categories() {
   const [saving, setSaving] = useState(false);
   const { confirm, dialog: confirmDialog } = useConfirm();
 
-  const canEdit = role === "owner" || role === "manager";
+  const canEdit = hasPerm("categories", "edit");
 
   const load = useCallback(async () => {
     setLoading(true);

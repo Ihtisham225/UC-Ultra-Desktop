@@ -1,3 +1,4 @@
+import { salesTax, taxRateOf } from "@/lib/sales-tax";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -61,6 +62,8 @@ export function ManualSaleDialog({
   const [customer, setCustomer] = useState<CustomerLite | null>(null);
   const [tenders, setTenders] = useState<Array<{ key: string; account_id: string; amount: string }>>([]);
   const [query, setQuery] = useState("");
+  /** Sales tax % typed for this sale; null = the shop's rate. */
+  const [taxInput, setTaxInput] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -68,6 +71,7 @@ export function ManualSaleDialog({
     setDate(todayLocal());
     setLines([]);
     setCustomer(null);
+    setTaxInput(null);
     setQuery("");
     api.products().then(setProducts).catch(() => {});
     api.accounts().then((list) => {
@@ -85,10 +89,14 @@ export function ManualSaleDialog({
       .slice(0, 8);
   }, [products, query]);
 
-  const total = useMemo(
+  const subtotal = useMemo(
     () => round2(lines.reduce((a, l) => a + (parseFloat(l.unit_price) || 0) * (parseFloat(l.quantity) || 0), 0)),
     [lines],
   );
+  const shopTaxRate = Number(currentShop?.tax_rate ?? 0);
+  const taxRate = taxInput === null ? shopTaxRate : taxRateOf(taxInput);
+  const tax = salesTax(subtotal, taxRate);
+  const total = round2(subtotal + tax);
   const tendered = round2(tenders.reduce((a, t) => a + (parseFloat(t.amount) || 0), 0));
   const owed = round2(Math.max(0, total - tendered));
 
@@ -127,6 +135,7 @@ export function ManualSaleDialog({
       patient_id: null,
       payment_method: "cash",
       discount: 0,
+      tax_rate: taxRate,
       amount_paid: Math.min(tendered, total),
       change_due: round2(Math.max(0, tendered - total)),
       is_credit: owed > 0,
@@ -217,6 +226,18 @@ export function ManualSaleDialog({
             </div>
           )}
 
+          {shopTaxRate > 0 && (
+            <div className="flex items-center justify-between gap-2 text-sm border-t pt-2">
+              <Label htmlFor="manual-sale-tax" className="text-muted-foreground">Sales tax (%)</Label>
+              <div className="flex items-center gap-3">
+                <Input
+                  id="manual-sale-tax" type="number" step="0.01" min="0" max="100" className="w-20 h-8 tabular-nums"
+                  value={taxInput ?? String(shopTaxRate)} onChange={(e) => setTaxInput(e.target.value)}
+                />
+                <span className="tabular-nums">{formatMoney(tax, cur)}</span>
+              </div>
+            </div>
+          )}
           <div className="flex justify-between text-lg font-bold border-t pt-2">
             <span>Total</span>
             <span className="tabular-nums text-primary">{formatMoney(total, cur)}</span>

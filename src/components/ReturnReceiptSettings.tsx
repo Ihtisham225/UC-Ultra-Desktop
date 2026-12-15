@@ -12,6 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ReturnSlipPaper } from "@/components/ReturnReceiptDialog";
+import { printHeaderIsSet } from "@/lib/print-header";
 import type { PartyField } from "@/lib/party-fields";
 import type { ReturnReceiptOptions, ReturnSlip } from "@/lib/return-receipt";
 
@@ -41,7 +42,7 @@ export function ReturnReceiptSettings({
   const customerFields = partyFields.filter((f) => f.applies !== "supplier" && f.label.trim());
 
   const toggles: { key: keyof Omit<ReturnReceiptOptions, "field_ids">; label: string; help: string; off?: boolean }[] = [
-    { key: "show_logo", label: "Print shop logo", help: shop.logo_url ? "Your logo above the shop name." : "Upload a logo under Settings → Shop first.", off: !shop.logo_url },
+    { key: "show_logo", label: "Print shop logo", help: printHeaderIsSet() ? "Set for every print, under All prints." : shop.logo_url ? "Your logo above the shop name." : "Upload a logo under Settings → Shop first.", off: printHeaderIsSet() || !shop.logo_url },
     { key: "show_customer", label: "Print customer name & phone", help: "Who the goods came back from." },
     { key: "show_previous_balance", label: "Print customer's old balance", help: "Their khata balance, and where it stands after a refund put on the ledger." },
     { key: "show_reason", label: "Print the reason", help: "Defective, wrong item…" },

@@ -1,4 +1,5 @@
 import { fmtDate } from "@/lib/date-format";
+import { A4_LOGO_STYLE, printHeadHtml } from "./print-header";
 /**
  * A printable stock-count sheet for one shelf (or everything not on a shelf):
  * what the system says is there, and blank columns to write what's counted.
@@ -61,7 +62,7 @@ export function buildCountSheetHtml(args: { shopName: string; place: string; ite
 </style></head>
 <body>
   <header>
-    <div><div class="shop">${esc(shopName)}</div><div class="muted">Stock count · ${esc(fmtDate(new Date()))}</div></div>
+    <div>${printHeadHtml(shopName, (n) => `<div class="shop">${n}</div>`, { logoStyle: A4_LOGO_STYLE })}<div class="muted">Stock count · ${esc(fmtDate(new Date()))}</div></div>
     <div class="place">${esc(place)}<div class="muted">${items.length} item${items.length === 1 ? "" : "s"}</div></div>
   </header>
   <table>

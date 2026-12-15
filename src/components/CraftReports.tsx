@@ -18,6 +18,8 @@ import { toast } from "sonner";
 import type {
   PurchasesByPartyRow, JobWorkByProcessRow, PendingAtCompanyRow, PartyBalanceReportRow,
 } from "@/lib/handicraftTypes";
+import { printCurrentPageA4 } from "@/lib/printA4";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
 import { DateInput } from "@/components/DateInput";
 import { fmtDate } from "@/lib/date-format";
 import {
@@ -52,7 +54,7 @@ function Toolbar<T>({ title, rows, columns, filename }: {
         <Button size="sm" variant="outline" disabled={rows.length === 0} onClick={() => downloadCsv(filename, rows, columns)}>
           <Download className="size-3.5 mr-1.5" />CSV
         </Button>
-        <Button size="sm" variant="outline" onClick={() => window.print()}>
+        <Button size="sm" variant="outline" onClick={() => void printCurrentPageA4(filename).catch((e) => toast.error(e instanceof Error ? e.message : "Could not open the PDF."))}>
           <Printer className="size-3.5 mr-1.5" />PDF / Print
         </Button>
       </div>
@@ -114,7 +116,7 @@ export default function CraftReports() {
 
   useEffect(() => { load(); }, [load]);
 
-  if (!perms.canManageExpenses) {
+  if (!perms.can("reports", "view")) {
     return <div className="p-12 text-center text-muted-foreground">You don&apos;t have access to Reports.</div>;
   }
   if (!currentShop) return null;
@@ -181,6 +183,15 @@ export default function CraftReports() {
           <TabsTrigger value="accounts"><Landmark className="size-3.5 mr-1.5" />Cash &amp; bank</TabsTrigger>
           {currentShop.cheques_enabled && <TabsTrigger value="cheques"><ScrollText className="size-3.5 mr-1.5" />Cheques</TabsTrigger>}
         </TabsList>
+
+        {/* The print stylesheet hides everything outside this box. */}
+        <div id="report-print-area" className="space-y-4">
+        <div className="hidden print:block mb-4">
+          <PrintShopHeading name={currentShop.name} logoClassName="block max-h-[20mm] max-w-[60mm] object-contain mb-1">
+            <h2 className="text-2xl font-bold">{currentShop.name}</h2>
+          </PrintShopHeading>
+          <p className="text-sm text-muted-foreground">Report · {fmtDate(range.from)} → {fmtDate(range.to)}</p>
+        </div>
 
         <TabsContent value="purchases" className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-3">
@@ -410,6 +421,7 @@ export default function CraftReports() {
         {currentShop.cheques_enabled && (
           <TabsContent value="cheques"><ServerReport report={ChequesReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
         )}
+        </div>
       </Tabs>
     </div>
   );

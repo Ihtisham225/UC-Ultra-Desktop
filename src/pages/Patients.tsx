@@ -42,7 +42,7 @@ export default function Patients() {
     description: "The lab's patient register — name, age, sex and phone.",
     path: "/patients",
   });
-  const { currentShop, role } = useShop();
+  const { currentShop, role, hasPerm } = useShop();
   const [params, setParams] = useSearchParams();
   const { data: items, loading, save: saveLocal, remove: removeLocal } = useLocalStore<Patient>(
     "patients",
@@ -53,7 +53,7 @@ export default function Patients() {
   const { confirm, dialog: confirmDialog } = useConfirm();
   const sel = useRowSelection();
 
-  const canDelete = role === "owner" || role === "manager";
+  const canDelete = hasPerm("lab", "delete");
 
   useEffect(() => {
     const q = params.get("q") ?? "";

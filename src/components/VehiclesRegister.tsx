@@ -44,7 +44,7 @@ export default function VehiclesTab({
   /** Open the register form as the page mounts. */
   openNew?: boolean;
 }) {
-  const { currentShop, role } = useShop();
+  const { currentShop, role, hasPerm } = useShop();
   const { data: vehicles, save, remove } = useLocalStore<LocalVehicle>("vehicles", currentShop?.id);
   const { data: visits } = useLocalStore<LocalVisit>("oil_changes", currentShop?.id);
   const [search, setSearch] = useState("");
@@ -52,7 +52,7 @@ export default function VehiclesTab({
   const [busy, setBusy] = useState(false);
   const { confirm, dialog: confirmDialog } = useConfirm();
 
-  const canDelete = role === "owner" || role === "manager";
+  const canDelete = hasPerm("vehicles", "delete");
 
   useAddNew({ vehicle: () => setEditing({ ...blank }) });
 

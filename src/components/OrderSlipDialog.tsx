@@ -11,6 +11,7 @@ import { printHtmlPage } from "@/components/ReturnReceiptDialog";
 import { buildOrderSlipHtml, buildOrderSlipMessage, orderSlipTitle, slipQty, type OrderSlipDto, type OrderSlipShop } from "@/lib/order-slip";
 import { matchPosShortcut } from "@/lib/pos-shortcuts";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
 
 /**
  * A purchase order or a delivery order, ready to print or send — with or
@@ -100,7 +101,9 @@ export function OrderSlipDialog({
               <Switch id="slip-prices" checked={withPrices} onCheckedChange={choosePrices} />
             </div>
             <div className="font-mono text-xs border border-gray-200 rounded-md p-3 space-y-1.5 max-h-[50vh] overflow-y-auto">
-              <div className="text-center font-bold text-sm">{shop?.name}</div>
+              <PrintShopHeading name={shop?.name ?? ""} logoClassName="mx-auto mb-1.5 block max-h-[22mm] max-w-[48mm] object-contain">
+                <div className="text-center font-bold text-sm">{shop?.name}</div>
+              </PrintShopHeading>
               <div className="text-center font-bold">{words.title}</div>
               {line("No.", slip.number)}
               {line("Date", date)}

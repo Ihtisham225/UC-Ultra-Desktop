@@ -20,9 +20,9 @@ export default function Inventory() {
   // Expiry tracking only matters for pharmacies.
   const isPharmacy = currentShop?.store_type === "pharmacy";
 
-  useAddNew({ "stock-adjustment": perms.canManageProducts && (() => setAdjOpen(true)) });
+  useAddNew({ "stock-adjustment": perms.can("inventory", "edit") && (() => setAdjOpen(true)) });
 
-  if (!perms.canManageProducts) {
+  if (!perms.can("inventory", "view")) {
     return <div className="p-12 text-center text-muted-foreground">You don't have access to Inventory.</div>;
   }
   if (!currentShop) return null;

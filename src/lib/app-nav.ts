@@ -32,7 +32,6 @@ export const NAV_SECTION_LABEL: Record<NavSection, string> = {
   Store: "Store",
 };
 
-
 export interface NavPage {
   to: string;
   label: string;
@@ -79,67 +78,68 @@ export interface NavContext {
   };
 }
 
-const ownerOrManager = (ctx: NavContext) => ctx.role === "owner" || ctx.role === "manager";
-
 export function navPages(ctx: NavContext): NavPage[] {
   const { t, craft, oil, lab, perms } = ctx;
   const labView = lab && ctx.hasPerm("lab", "view");
+  // A page shows when the role may VIEW its module (Staff → Roles). The owner sees all.
+  const v = (m: string) => ctx.hasPerm(m, "view");
   const pages: (NavPage & { show: boolean })[] = [
     { to: "/dashboard", label: t("nav.dashboard"), icon: LayoutDashboard, section: "Overview", show: true, keywords: ["home"] },
     // The shawl trade's daily book: every movement is written here as it
     // happens, then raised as a real record at the end of the day. It sits
     // first because it is the screen they are on all day.
-    { to: "/daybook", label: "Roznamcha", icon: BookOpenCheck, section: craft ? "Workshop" : "Money", show: craft ? perms.canManagePurchases : !!ctx.daybookEnabled && ownerOrManager(ctx), keywords: ["daybook", "rough book"] },
-    { to: "/pos", label: t("nav.pos"), icon: ScanBarcode, section: "Selling", show: !craft, keywords: ["till", "point of sale", "bill", "checkout"] },
+    { to: "/daybook", label: "Roznamcha", icon: BookOpenCheck, section: craft ? "Workshop" : "Money", show: craft ? v("daybook") : !!ctx.daybookEnabled && v("daybook"), keywords: ["daybook", "rough book"] },
+    { to: "/pos", label: t("nav.pos"), icon: ScanBarcode, section: "Selling", show: !craft && v("pos"), keywords: ["till", "point of sale", "bill", "checkout"] },
     // Point of return: the new-return screen, laid out like the till.
-    { to: "/returns/new", label: "Point of Return", icon: RotateCcw, section: "Selling", show: !craft && ownerOrManager(ctx), keywords: ["point of return", "return", "refund", "new return"] },
-    { to: "/online-orders", label: "Online orders", icon: ShoppingBag, section: "Selling", show: !!ctx.onlineStore && !craft, keywords: ["zapzetta", "website", "delivery", "web orders", "ecommerce"] },
-    { to: "/products", label: t("nav.products"), icon: Package, section: "Stock", show: !craft, keywords: ["items"] },
-    { to: "/categories", label: "Categories", icon: FolderTree, section: "Stock", show: !craft && perms.canManageProducts },
-    { to: "/brands", label: "Brands", icon: Tag, section: "Stock", show: !craft && perms.canManageProducts },
-    { to: "/inventory", label: "Inventory", icon: Boxes, section: "Stock", show: !craft && perms.canManageProducts, keywords: ["stock", "adjustment"] },
+    { to: "/returns/new", label: "Point of Return", icon: RotateCcw, section: "Selling", show: !craft && ctx.hasPerm("returns", "create"), keywords: ["point of return", "return", "refund", "new return"] },
+    // Orders from the shop's Zapzetta store. Anyone who rings up sales can accept one.
+    { to: "/online-orders", label: "Online orders", icon: ShoppingBag, section: "Selling", show: !!ctx.onlineStore && !craft && v("online_orders"), keywords: ["zapzetta", "website", "delivery", "web orders", "ecommerce"] },
+    { to: "/products", label: t("nav.products"), icon: Package, section: "Stock", show: !craft && v("products"), keywords: ["items"] },
+    { to: "/categories", label: "Categories", icon: FolderTree, section: "Stock", show: !craft && v("categories") },
+    { to: "/brands", label: "Brands", icon: Tag, section: "Stock", show: !craft && v("brands") },
+    { to: "/inventory", label: "Inventory", icon: Boxes, section: "Stock", show: !craft && v("inventory"), keywords: ["stock", "adjustment"] },
     // Where goods are kept. Not for handicraft shops: they hold no catalogue.
     // Cafes make mix milk, kheer, cake ahead of selling them.
-    { to: "/production", label: "Production", icon: ChefHat, section: "Stock", show: !!ctx.cafe && ownerOrManager(ctx), keywords: ["batch", "make", "kitchen", "recipe"] },
-    { to: "/raw-materials", label: "Raw materials", icon: Wheat, section: "Stock", show: !!ctx.rawMaterials && ownerOrManager(ctx), keywords: ["ingredients", "raw", "materials", "sugar", "spices", "not tracked"] },
-    { to: "/write-offs", label: "Used & wasted", icon: PackageMinus, section: "Stock", show: !!ctx.cafe && ownerOrManager(ctx), keywords: ["wastage", "waste", "spilt", "expired", "used in shop", "write off"] },
-    { to: "/shelves", label: "Shelves & racks", icon: MapPin, section: "Stock", show: !craft && perms.canManageProducts, keywords: ["shelf", "rack", "location", "godown", "count"] },
+    { to: "/production", label: "Production", icon: ChefHat, section: "Stock", show: !!ctx.cafe && v("production"), keywords: ["batch", "make", "kitchen", "recipe"] },
+    { to: "/raw-materials", label: "Raw materials", icon: Wheat, section: "Stock", show: !!ctx.rawMaterials && v("production"), keywords: ["ingredients", "raw", "materials", "sugar", "spices", "not tracked"] },
+    { to: "/write-offs", label: "Used & wasted", icon: PackageMinus, section: "Stock", show: !!ctx.cafe && v("write_offs"), keywords: ["wastage", "waste", "spilt", "expired", "used in shop", "write off"] },
+    { to: "/shelves", label: "Shelves & racks", icon: MapPin, section: "Stock", show: !craft && v("shelves"), keywords: ["shelf", "rack", "location", "godown", "count"] },
     { to: "/lab", label: "Lab", icon: FlaskConical, section: "Lab", show: labView, keywords: ["tests"] },
     { to: "/lab-results", label: "Results", icon: ClipboardCheck, section: "Lab", show: labView, keywords: ["lab results", "reports"] },
     { to: "/patients", label: "Patients", icon: HeartPulse, section: "Lab", show: labView },
-    { to: "/oil-changes", label: "Oil Changes", icon: Car, section: "Selling", show: oil, keywords: ["visits", "service"] },
-    { to: "/vehicles", label: "Vehicles", icon: CarFront, section: "Selling", show: oil, keywords: ["cars", "register", "plates"] },
-    { to: "/sales", label: t("nav.sales"), icon: Receipt, section: "Selling", show: !craft, keywords: ["bills", "receipts", "orders"] },
-    { to: "/returns", label: t("nav.returns"), icon: Undo2, section: "Selling", show: !craft, keywords: ["refunds"] },
-    { to: "/customers", label: t("nav.customers"), icon: Users, section: "Selling", show: !craft },
+    { to: "/oil-changes", label: "Oil Changes", icon: Car, section: "Selling", show: oil && v("vehicles"), keywords: ["visits", "service"] },
+    { to: "/vehicles", label: "Vehicles", icon: CarFront, section: "Selling", show: oil && v("vehicles"), keywords: ["cars", "register", "plates"] },
+    { to: "/sales", label: t("nav.sales"), icon: Receipt, section: "Selling", show: !craft && v("sales"), keywords: ["bills", "receipts", "orders"] },
+    { to: "/returns", label: t("nav.returns"), icon: Undo2, section: "Selling", show: !craft && v("returns"), keywords: ["refunds"] },
+    { to: "/customers", label: t("nav.customers"), icon: Users, section: "Selling", show: !craft && v("customers") },
     // Craft shops sell to customers on a challan, not through the till, so
     // they get their own Customers screen rather than the sales-shaped one.
-    { to: "/customers", label: t("nav.customers"), icon: Users, section: "Selling", show: craft && perms.canManageSuppliers, keywords: ["challans"] },
-    { to: "/analytics", label: t("nav.analytics"), icon: BarChart3, section: "Overview", show: !craft && perms.canManageExpenses, keywords: ["charts", "profit"] },
-    { to: "/reports", label: "Reports", icon: FileBarChart, section: "Overview", show: perms.canManageExpenses },
-    { to: "/purchases", label: t("nav.purchases"), icon: PackageOpen, section: "Stock", show: !craft && perms.canManagePurchases, keywords: ["buying"] },
-    { to: "/purchase-orders", label: "Purchase orders", icon: ClipboardList, section: "Stock", show: !craft && perms.canManagePurchases, keywords: ["po", "order", "supplier order", "indent"] },
-    { to: "/material-purchases", label: t("nav.purchases"), icon: PackageOpen, section: "Workshop", show: craft && perms.canManagePurchases, keywords: ["material", "yarn"] },
-    { to: "/making", label: "Making", icon: Scissors, section: "Workshop", show: craft && perms.canManagePurchases, keywords: ["karigar"] },
-    { to: "/job-work", label: "Job Work", icon: Factory, section: "Workshop", show: craft && perms.canManagePurchases, keywords: ["factory", "processing"] },
-    { to: "/suppliers", label: craft ? "Parties" : t("nav.suppliers"), icon: Truck, section: craft ? "Workshop" : "Stock", show: perms.canManageSuppliers, keywords: craft ? ["suppliers"] : ["vendors", "parties"] },
-    { to: "/expenses", label: t("nav.expenses"), icon: Wallet, section: "Money", show: perms.canManageExpenses },
-    { to: "/accounts", label: "Accounts", icon: Landmark, section: "Money", show: perms.canManageExpenses || ctx.hasPerm("accounts", "view"), keywords: ["cash", "bank"] },
+    { to: "/customers", label: t("nav.customers"), icon: Users, section: "Selling", show: craft && v("customers"), keywords: ["challans"] },
+    { to: "/analytics", label: t("nav.analytics"), icon: BarChart3, section: "Overview", show: !craft && v("analytics"), keywords: ["charts", "profit"] },
+    { to: "/reports", label: "Reports", icon: FileBarChart, section: "Overview", show: v("reports") },
+    { to: "/purchases", label: t("nav.purchases"), icon: PackageOpen, section: "Stock", show: !craft && v("purchases"), keywords: ["buying"] },
+    { to: "/purchase-orders", label: "Purchase orders", icon: ClipboardList, section: "Stock", show: !craft && v("purchase_orders"), keywords: ["po", "order", "supplier order", "indent"] },
+    { to: "/material-purchases", label: t("nav.purchases"), icon: PackageOpen, section: "Workshop", show: craft && v("purchases"), keywords: ["material", "yarn"] },
+    { to: "/making", label: "Making", icon: Scissors, section: "Workshop", show: craft && v("job_work"), keywords: ["karigar"] },
+    { to: "/job-work", label: "Job Work", icon: Factory, section: "Workshop", show: craft && v("job_work"), keywords: ["factory", "processing"] },
+    { to: "/suppliers", label: craft ? "Parties" : t("nav.suppliers"), icon: Truck, section: craft ? "Workshop" : "Stock", show: v("suppliers"), keywords: craft ? ["suppliers"] : ["vendors", "parties"] },
+    { to: "/expenses", label: t("nav.expenses"), icon: Wallet, section: "Money", show: v("expenses") },
+    { to: "/accounts", label: "Accounts", icon: Landmark, section: "Money", show: v("accounts"), keywords: ["cash", "bank"] },
     // A craft shop keeps two books already — what it owes each party, on the
     // Parties page, and what customers owe it, on Customers — so the general
     // khata would be a third place for the same money.
-    { to: "/debts", label: `${t("nav.debts")} (Khata)`, icon: HandCoins, section: "Money", show: !craft && perms.canManageExpenses, keywords: ["ledger", "khata", "debts", "udhaar"] },
-    { to: "/cheques", label: "Cheques", icon: FileCheck2, section: "Money", show: !craft && !!ctx.chequesEnabled && perms.canManageExpenses, keywords: ["cheque", "check", "post-dated", "bank"] },
-    { to: "/investors", label: t("nav.investors"), icon: TrendingUp, section: "Money", show: perms.canManageExpenses && ctx.investorsEnabled },
-    { to: "/payroll", label: t("nav.payroll"), icon: BadgeDollarSign, section: "Money", show: perms.canManageExpenses, keywords: ["salary", "wages"] },
+    { to: "/debts", label: `${t("nav.debts")} (Khata)`, icon: HandCoins, section: "Money", show: !craft && v("debts"), keywords: ["ledger", "khata", "debts", "udhaar"] },
+    { to: "/cheques", label: "Cheques", icon: FileCheck2, section: "Money", show: !craft && !!ctx.chequesEnabled && v("cheques"), keywords: ["cheque", "check", "post-dated", "bank"] },
+    { to: "/investors", label: t("nav.investors"), icon: TrendingUp, section: "Money", show: v("investors") && ctx.investorsEnabled },
+    { to: "/payroll", label: t("nav.payroll"), icon: BadgeDollarSign, section: "Money", show: v("payroll"), keywords: ["salary", "wages"] },
     // Things the shop uses (fridge, generator, shelving) — cost spread as depreciation.
-    { to: "/assets", label: "Assets", icon: Building2, section: "Money", show: perms.canManageExpenses, keywords: ["equipment", "depreciation", "furniture", "generator", "fixed assets"] },
+    { to: "/assets", label: "Assets", icon: Building2, section: "Money", show: v("assets"), keywords: ["equipment", "depreciation", "furniture", "generator", "fixed assets"] },
     // Every store type: zakat is on the owner's wealth, whatever the shop sells.
-    { to: "/zakat", label: "Zakat", icon: HandHeart, section: "Money", show: ownerOrManager(ctx), keywords: ["nisab", "charity"] },
-    { to: "/staff", label: t("nav.staff"), icon: ShieldCheck, section: "Store", show: perms.canManageStaff, keywords: ["users", "roles", "employees"] },
+    { to: "/zakat", label: "Zakat", icon: HandHeart, section: "Money", show: v("zakat"), keywords: ["nisab", "charity"] },
+    { to: "/staff", label: t("nav.staff"), icon: ShieldCheck, section: "Store", show: v("staff"), keywords: ["users", "roles", "employees"] },
     // Who did what in this store. Owner/manager only, matching the action's
     // own guard — a cashier must not be able to read their own trail.
-    { to: "/activity", label: "Activity", icon: ScrollText, section: "Store", show: ownerOrManager(ctx), keywords: ["audit", "log", "history"] },
+    { to: "/activity", label: "Activity", icon: ScrollText, section: "Store", show: v("activity"), keywords: ["audit", "log", "history"] },
     // The online store (Zapzetta). Owner only; a handicraft shop has no catalogue to list.
     { to: "/sell-online", label: "Sell online", icon: Globe, section: "Store", show: ctx.role === "owner" && !ctx.craft, keywords: ["zapzetta", "website", "online store", "ecommerce", "shop online"] },
     { to: "/settings", label: t("nav.settings"), icon: Settings, section: "Store", show: true, keywords: ["preferences", "receipt", "shop"] },
@@ -155,47 +155,48 @@ export function navPages(ctx: NavContext): NavPage[] {
 export function newActions(ctx: NavContext): NewAction[] {
   const { craft, oil, lab, perms } = ctx;
   const labView = lab && ctx.hasPerm("lab", "view");
-  const edit = ownerOrManager(ctx);
+  // Offered when the role may CREATE in that module (Staff → Roles).
+  const c = (m: string) => ctx.hasPerm(m, "create");
   const actions: (NewAction & { show: boolean })[] = [
     // Workshop (handicraft) shops
-    { id: "daybook-entry", label: "Roznamcha entry", icon: BookOpenCheck, to: "/daybook", show: craft ? perms.canManagePurchases : !!ctx.daybookEnabled && edit, keywords: ["daybook"] },
-    { id: "material-purchase", label: "Purchase", icon: PackageOpen, to: "/material-purchases", show: craft && perms.canManagePurchases, keywords: ["material", "yarn", "bill"] },
-    { id: "making-challan", label: "Making challan", icon: Scissors, to: "/making", show: craft && perms.canManagePurchases, keywords: ["karigar"] },
-    { id: "job-work-challan", label: "Job work challan", icon: Factory, to: "/job-work", show: craft && perms.canManagePurchases, keywords: ["factory"] },
-    { id: "customer-challan", label: "Customer challan", icon: FileText, to: "/customers", show: craft && perms.canManageSuppliers, keywords: ["bill", "sale"] },
-    { id: "customer-payment", label: "Customer payment", icon: Banknote, to: "/customers", show: craft && perms.canManageSuppliers, keywords: ["received"] },
+    { id: "daybook-entry", label: "Roznamcha entry", icon: BookOpenCheck, to: "/daybook", show: craft ? c("daybook") : !!ctx.daybookEnabled && c("daybook"), keywords: ["daybook"] },
+    { id: "material-purchase", label: "Purchase", icon: PackageOpen, to: "/material-purchases", show: craft && c("purchases"), keywords: ["material", "yarn", "bill"] },
+    { id: "making-challan", label: "Making challan", icon: Scissors, to: "/making", show: craft && c("job_work"), keywords: ["karigar"] },
+    { id: "job-work-challan", label: "Job work challan", icon: Factory, to: "/job-work", show: craft && c("job_work"), keywords: ["factory"] },
+    { id: "customer-challan", label: "Customer challan", icon: FileText, to: "/customers", show: craft && c("customers"), keywords: ["bill", "sale"] },
+    { id: "customer-payment", label: "Customer payment", icon: Banknote, to: "/customers", show: craft && c("customers"), keywords: ["received"] },
 
     // Selling
-    { id: "sale", label: "Sale", icon: ScanBarcode, to: "/pos", show: !craft, keywords: ["pos", "till", "bill"] },
-    { id: "manual-sale", label: "Past sale (record)", icon: Receipt, to: "/sales", show: !craft, keywords: ["manual", "record"] },
-    { id: "return", label: "Return", icon: Undo2, to: "/returns", show: !craft && edit, keywords: ["refund", "sale return", "exchange"] },
-    { id: "customer", label: "Customer", icon: Users, to: "/customers", show: craft ? perms.canManageSuppliers : true },
-    { id: "vehicle", label: "Vehicle", icon: CarFront, to: "/vehicles", show: oil, keywords: ["car", "register"] },
-    { id: "wastage", label: "Wastage / used in shop", icon: PackageMinus, to: "/write-offs", show: !!ctx.cafe && edit, keywords: ["waste", "spilt", "write off"] },
-    { id: "batch", label: "Batch (production)", icon: ChefHat, to: "/production", show: !!ctx.cafe && edit, keywords: ["make", "kitchen"] },
+    { id: "sale", label: "Sale", icon: ScanBarcode, to: "/pos", show: !craft && c("pos"), keywords: ["pos", "till", "bill"] },
+    { id: "manual-sale", label: "Past sale (record)", icon: Receipt, to: "/sales", show: !craft && c("sales"), keywords: ["manual", "record"] },
+    { id: "return", label: "Return", icon: Undo2, to: "/returns", show: !craft && c("returns"), keywords: ["refund", "sale return", "exchange"] },
+    { id: "customer", label: "Customer", icon: Users, to: "/customers", show: c("customers") },
+    { id: "vehicle", label: "Vehicle", icon: CarFront, to: "/vehicles", show: oil && c("vehicles"), keywords: ["car", "register"] },
+    { id: "wastage", label: "Wastage / used in shop", icon: PackageMinus, to: "/write-offs", show: !!ctx.cafe && c("write_offs"), keywords: ["waste", "spilt", "write off"] },
+    { id: "batch", label: "Batch (production)", icon: ChefHat, to: "/production", show: !!ctx.cafe && c("production"), keywords: ["make", "kitchen"] },
     { id: "patient", label: "Patient", icon: HeartPulse, to: "/patients", show: labView },
 
     // Stock
-    { id: "product", label: "Product", icon: Package, to: "/products", show: !craft && edit, keywords: ["item"] },
-    { id: "purchase", label: "Purchase", icon: PackageOpen, to: "/purchases", show: !craft && perms.canManagePurchases, keywords: ["buying", "stock in"] },
-    { id: "purchase-order", label: "Purchase order", icon: ClipboardList, to: "/purchase-orders", show: !craft && perms.canManagePurchases, keywords: ["po", "order", "supplier"] },
-    { id: "supplier", label: craft ? "Party" : "Supplier", icon: Truck, to: "/suppliers", show: perms.canManageSuppliers, keywords: craft ? ["supplier", "maker", "factory"] : ["vendor"] },
-    { id: "stock-adjustment", label: "Stock adjustment", icon: SlidersHorizontal, to: "/inventory", show: !craft && perms.canManageProducts, keywords: ["inventory", "count"] },
-    { id: "category", label: "Category", icon: FolderTree, to: "/categories", show: !craft && perms.canManageProducts },
-    { id: "brand", label: "Brand", icon: Tag, to: "/brands", show: !craft && perms.canManageProducts },
-    { id: "storage-location", label: "Shelf / rack", icon: MapPin, to: "/shelves", show: !craft && perms.canManageProducts, keywords: ["location", "godown"] },
+    { id: "product", label: "Product", icon: Package, to: "/products", show: !craft && c("products"), keywords: ["item"] },
+    { id: "purchase", label: "Purchase", icon: PackageOpen, to: "/purchases", show: !craft && c("purchases"), keywords: ["buying", "stock in"] },
+    { id: "purchase-order", label: "Purchase order", icon: ClipboardList, to: "/purchase-orders", show: !craft && c("purchase_orders"), keywords: ["po", "order", "supplier"] },
+    { id: "supplier", label: craft ? "Party" : "Supplier", icon: Truck, to: "/suppliers", show: c("suppliers"), keywords: craft ? ["supplier", "maker", "factory"] : ["vendor"] },
+    { id: "stock-adjustment", label: "Stock adjustment", icon: SlidersHorizontal, to: "/inventory", show: !craft && ctx.hasPerm("inventory", "edit"), keywords: ["inventory", "count"] },
+    { id: "category", label: "Category", icon: FolderTree, to: "/categories", show: !craft && c("categories") },
+    { id: "brand", label: "Brand", icon: Tag, to: "/brands", show: !craft && c("brands") },
+    { id: "storage-location", label: "Shelf / rack", icon: MapPin, to: "/shelves", show: !craft && c("shelves"), keywords: ["location", "godown"] },
 
     // Money
-    { id: "expense", label: "Expense", icon: Wallet, to: "/expenses", show: perms.canManageExpenses },
-    { id: "ledger-entry", label: "Ledger entry", icon: HandCoins, to: "/debts", show: !craft && perms.canManageExpenses, keywords: ["khata", "debt", "udhaar"] },
-    { id: "account", label: "Money account", icon: Landmark, to: "/accounts", show: edit || ctx.hasPerm("accounts", "edit"), keywords: ["cash", "bank", "wallet"] },
-    { id: "asset", label: "Asset", icon: Building2, to: "/assets", show: perms.canManageExpenses, keywords: ["equipment", "fridge", "generator", "furniture"] },
-    { id: "payroll-payment", label: "Salary payment", icon: BadgeDollarSign, to: "/payroll", show: perms.canManageExpenses, keywords: ["payroll", "advance", "bonus", "wages"] },
-    { id: "investor", label: "Investor", icon: TrendingUp, to: "/investors", show: perms.canManageExpenses && ctx.investorsEnabled },
+    { id: "expense", label: "Expense", icon: Wallet, to: "/expenses", show: c("expenses") },
+    { id: "ledger-entry", label: "Ledger entry", icon: HandCoins, to: "/debts", show: !craft && c("debts"), keywords: ["khata", "debt", "udhaar"] },
+    { id: "account", label: "Money account", icon: Landmark, to: "/accounts", show: ctx.hasPerm("accounts", "edit"), keywords: ["cash", "bank", "wallet"] },
+    { id: "asset", label: "Asset", icon: Building2, to: "/assets", show: c("assets"), keywords: ["equipment", "fridge", "generator", "furniture"] },
+    { id: "payroll-payment", label: "Wage advance", icon: BadgeDollarSign, to: "/payroll", show: c("payroll"), keywords: ["payroll", "advance", "salary", "wages", "employee"] },
+    { id: "investor", label: "Investor", icon: TrendingUp, to: "/investors", show: c("investors") && ctx.investorsEnabled },
 
     // Store
-    { id: "staff", label: "Staff member", icon: UserPlus, to: "/staff", show: perms.canManageStaff, keywords: ["user", "employee", "cashier"] },
-    { id: "role", label: "Staff role", icon: KeyRound, to: "/staff", show: perms.canManageStaff, keywords: ["permissions"] },
+    { id: "staff", label: "Staff member", icon: UserPlus, to: "/staff", show: c("staff"), keywords: ["user", "employee", "cashier"] },
+    { id: "role", label: "Staff role", icon: KeyRound, to: "/staff", show: c("staff"), keywords: ["permissions"] },
   ];
   return actions.filter((a) => a.show);
 }

@@ -1,3 +1,6 @@
+import { salesTax, taxRateOf } from "@/lib/sales-tax";
+import { DateInput } from "@/components/DateInput";
+import { posCostBasis, posCostLabel, posCosts } from "@/lib/pos-cost";
 import { offLabel, offPercent, storedListPrice } from "@/lib/discount";
 import {
   defaultTillOrderType,
@@ -208,6 +211,8 @@ interface HeldCart {
   notes: string;
   discount_type: "amount" | "percent";
   discount_value: string;
+  /** The tax % typed for this bill; absent/null = the shop's own rate. */
+  tax_rate?: string | null;
   vehicle: VehicleDraft;
   picked_vehicle: VehicleLite | null;
 }
@@ -236,26 +241,32 @@ export default function POS() {
   const lookOn = !!currentShop?.product_look_enabled;
   // For the photo / colour on cart lines.
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
-  // Average landed cost per product, on the same basis the P&L report and the
-  // dashboard tile use. Computed from the offline store so the figure is there
-  // on a till with no connection, and only when the shop has switched it on.
+  // Latest, average or first purchase cost, as the shop chose (lib/pos-cost).
+  // Computed from the offline store so the figure is there on a till with no
+  // connection, and only when the shop has switched it on.
   // The shop asks for it AND this person may see cost (Staff → Roles).
   const showCost = !!currentShop?.show_cost_in_pos && posPerms.canSeeProfit;
+  const costBasis = posCostBasis(currentShop?.pos_cost_basis);
   const { data: purchaseItemRows } = useLocalStore<any>("purchase_items", showCost ? currentShop?.id : undefined);
+  const { data: purchaseRows } = useLocalStore<any>("purchases", showCost ? currentShop?.id : undefined);
   const costByProduct = useMemo(() => {
-    const acc = new Map<string, { cost: number; qty: number }>();
     if (!showCost) return new Map<string, number>();
-    for (const pi of purchaseItemRows) {
-      if (!pi.product_id) continue;
-      const cur = acc.get(pi.product_id) ?? { cost: 0, qty: 0 };
-      cur.cost += Number(pi.quantity ?? 0) * Number(pi.unit_cost ?? 0) + Number(pi.expense_amount ?? 0);
-      cur.qty += Number(pi.quantity ?? 0);
-      acc.set(pi.product_id, cur);
-    }
-    const out = new Map<string, number>();
-    for (const [id, v] of acc) if (v.qty > 0) out.set(id, v.cost / v.qty);
-    return out;
-  }, [purchaseItemRows, showCost]);
+    // A line carries no date of its own: the purchase's is the one that counts.
+    const dateOf = new Map<string, string>(purchaseRows.map((r) => [r.id, r.created_at]));
+    return posCosts(
+      purchaseItemRows
+        .filter((pi) => dateOf.has(pi.purchase_id))
+        .map((pi) => ({
+          product_id: pi.product_id ?? null,
+          quantity: pi.quantity,
+          unit_cost: pi.unit_cost,
+          expense_amount: pi.expense_amount,
+          line_total: pi.line_total,
+          at: dateOf.get(pi.purchase_id) as string,
+        })),
+      costBasis,
+    );
+  }, [purchaseItemRows, purchaseRows, showCost, costBasis]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -297,8 +308,12 @@ export default function POS() {
   const [variantPicker, setVariantPicker] = useState<Product | null>(null);
   const [discountType, setDiscountType] = useState<"amount" | "percent">("amount");
   const [discountValue, setDiscountValue] = useState<string>("");
+  /** Sales tax % typed for this bill only; null = the rate in Settings. */
+  const [taxInput, setTaxInput] = useState<string | null>(null);
   /** A note written at checkout, kept with the bill. */
   const [notes, setNotes] = useState("");
+  /** When a credit balance should be paid ("yyyy-mm-dd", optional) — the khata row's due date. */
+  const [dueDate, setDueDate] = useState("");
   /** How the order is served — one of the shop's own till order types
    *  (Settings → Shop, lib/order-types), and the table for dine-in. The type
    *  sticks between sales (a counter usually does one kind all day); the table
@@ -732,14 +747,18 @@ export default function POS() {
   // Returns inside this open bill: what was taken, and what came back.
   const returnedValue = round2Top(cart.reduce((a, c) => a + (c.returned ? lineTotalOf(c.unit_price, c.returned) : 0), 0));
   const takenValue = round2Top(subtotal + returnedValue);
-  const taxRate = Number(currentShop?.tax_rate ?? 0);
+  // The shop's sales tax, unless the counter typed another rate for this bill.
+  const shopTaxRate = Number(currentShop?.tax_rate ?? 0);
+  const taxRate = taxInput === null ? shopTaxRate : taxRateOf(taxInput);
+  const showTaxRow = shopTaxRate > 0 || taxInput !== null;
+  const costLabel = posCostLabel(currentShop?.pos_cost_basis);
   const discountInput = parseFloat(discountValue) || 0;
   const rawDiscount = discountType === "percent"
     ? (subtotal * discountInput) / 100
     : discountInput;
   const discount = Math.max(0, Math.min(rawDiscount, subtotal));
   const discountedSubtotal = subtotal - discount;
-  const tax = (discountedSubtotal * taxRate) / 100;
+  const tax = salesTax(discountedSubtotal, taxRate);
   const total = discountedSubtotal + tax;
   const tendered = round2(tenders.reduce((a, t) => a + (parseFloat(t.amount) || 0), 0));
   const paid = tendered;
@@ -952,6 +971,7 @@ export default function POS() {
         paid_amount: 0,
         currency: cur,
         status: "open",
+        due_date: dueDate || null,
         // The order number is issued by the server after this row is written,
         // so it can't go in the note — this used to print "Sale null".
         notes: `Credit sale${effectivePaid > 0 ? ` (partial paid ${effectivePaid})` : ""}`,
@@ -1137,8 +1157,9 @@ export default function POS() {
     setVehicle({ ...blankVehicle });
     setPickedVehicle(null);
     setKnownVehicle(null);
-    setCart([]); setQtyDraft({}); setAmountDraft({}); setAmountPaid(""); setCustomer(null); setPatient(null); setDiscountValue(""); setIsCredit(false);
+    setCart([]); setQtyDraft({}); setAmountDraft({}); setAmountPaid(""); setCustomer(null); setPatient(null); setDiscountValue(""); setTaxInput(null); setIsCredit(false);
     setNotes("");
+    setDueDate("");
     setTableLabel("");
     setReturnOpen({}); setReturnDraft({});
     if (heldId) {
@@ -1234,6 +1255,7 @@ export default function POS() {
       notes,
       discount_type: discountType,
       discount_value: discountValue,
+      tax_rate: taxInput,
       vehicle,
       picked_vehicle: pickedVehicle,
     };
@@ -1252,7 +1274,7 @@ export default function POS() {
       setHoldOpen(false);
       setChargeOpen(false);
       setCart([]); setQtyDraft({}); setAmountDraft({}); setReturnOpen({}); setReturnDraft({});
-      setCustomer(null); setPatient(null); setDiscountValue(""); setNotes(""); setTableLabel("");
+      setCustomer(null); setPatient(null); setDiscountValue(""); setTaxInput(null); setNotes(""); setDueDate(""); setTableLabel("");
       setVehicle({ ...blankVehicle }); setPickedVehicle(null); setKnownVehicle(null);
       setTendersTouched(false);
       setTenders((prev) => (prev.length > 0 ? [{ ...prev[0], amount: "" }] : prev));
@@ -1294,6 +1316,7 @@ export default function POS() {
     setNotes(c.notes ?? "");
     setDiscountType(c.discount_type ?? "amount");
     setDiscountValue(c.discount_value ?? "");
+    setTaxInput(c.tax_rate ?? null);
     setVehicle(c.vehicle ?? { ...blankVehicle });
     setPickedVehicle(c.picked_vehicle ?? null);
     setKnownVehicle(null);
@@ -1555,7 +1578,7 @@ export default function POS() {
                     {/* Only present when the shop has switched it on. */}
                     {costByProduct.get(p.id) != null && (
                       <div className="text-[10px] text-muted-foreground mt-0.5">
-                        Cost {formatMoney(costByProduct.get(p.id) as number, cur)}
+                        {costLabel} {formatMoney(costByProduct.get(p.id) as number, cur)}
                       </div>
                     )}
                     {imeiOnProduct && !hasVariants && (p.imei1 || p.imei2) && (
@@ -1628,7 +1651,7 @@ export default function POS() {
                         </span>
                       )}
                       {imeiOnProduct && !hasVariants && (p.imei1 || p.imei2) && <span className="font-mono">IMEI {imeiTail(p.imei1 || p.imei2)}</span>}
-                      {costByProduct.get(p.id) != null && <span>Cost {formatMoney(costByProduct.get(p.id) as number, cur)}</span>}
+                      {costByProduct.get(p.id) != null && <span>{costLabel} {formatMoney(costByProduct.get(p.id) as number, cur)}</span>}
                     </div>
                   </button>
                 );
@@ -2001,6 +2024,35 @@ export default function POS() {
             </div>
   );
 
+  const taxRow = showTaxRow && (
+    <div className="flex items-center justify-between gap-2">
+      <span className="flex items-center gap-1.5 text-muted-foreground">
+        {t("common.tax")}
+        <Input
+          inputMode="decimal"
+          value={taxInput ?? String(shopTaxRate)}
+          onChange={(e) => {
+            const v = e.target.value.replace(/[^0-9.]/g, "");
+            setTaxInput(v);
+          }}
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.ctrlKey || e.metaKey) return;
+            e.preventDefault();
+            e.currentTarget.blur();
+            focusSoon(`[data-checkout-step="${STEP.amount}"]`);
+          }}
+          onBlur={() => { if (taxInput !== null && (taxInput.trim() === "" || parseFloat(taxInput) === shopTaxRate)) setTaxInput(taxInput.trim() === "" ? "0" : null); }}
+          className="h-7 w-16 px-2 text-right tabular-nums"
+          aria-label="Sales tax % for this bill"
+          title="Sales tax for this bill"
+        />
+        %
+      </span>
+      <span className="tabular-nums">{formatMoney(tax, cur)}</span>
+    </div>
+  );
+
   const totalsBlock = (
             <div className="space-y-1 text-sm">
               {returnedValue > 0 && (
@@ -2016,7 +2068,7 @@ export default function POS() {
                   <span className="tabular-nums">−{formatMoney(discount, cur)}</span>
                 </div>
               )}
-              {taxRate > 0 && <div className="flex justify-between"><span className="text-muted-foreground">{t("common.tax")} ({taxRate}%)</span><span className="tabular-nums">{formatMoney(tax, cur)}</span></div>}
+              {taxRow}
               <div className="flex justify-between text-lg font-bold pt-1 border-t"><span>{t("common.total")}</span><span className="tabular-nums text-primary">{formatMoney(total, cur)}</span></div>
             </div>
   );
@@ -2135,9 +2187,15 @@ export default function POS() {
             </div>
 
             {owed > 0 && (
-              <div className="text-sm flex justify-between bg-warning/10 text-warning px-3 py-2 rounded-lg font-medium">
-                <span>To be paid later</span>
-                <span className="tabular-nums">{formatMoney(owed, cur)}</span>
+              <div className="space-y-2 bg-warning/10 px-3 py-2 rounded-lg">
+                <div className="text-sm flex justify-between text-warning font-medium">
+                  <span>To be paid later</span>
+                  <span className="tabular-nums">{formatMoney(owed, cur)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-muted-foreground">Due date (optional)</span>
+                  <DateInput className="h-8 w-36" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+                </div>
               </div>
             )}
 
@@ -2410,12 +2468,7 @@ export default function POS() {
                 <span className="tabular-nums">−{formatMoney(discount, cur)}</span>
               </div>
             )}
-            {taxRate > 0 && (
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{t("common.tax")} ({taxRate}%)</span>
-                <span className="tabular-nums">{formatMoney(tax, cur)}</span>
-              </div>
-            )}
+            {taxRow}
             <div className="flex justify-between text-lg font-bold pt-1 border-t">
               <span>{t("common.total")}</span>
               <span className="tabular-nums text-primary">{formatMoney(total, cur)}</span>

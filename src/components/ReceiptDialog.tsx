@@ -1,3 +1,5 @@
+import { PrintShopHeading } from "@/components/PrintShopHeading";
+import { printHeadHtml } from "@/lib/print-header";
 import { buildKitchenSlipHtml, orderBanner } from "@/lib/cafe-order";
 import { receiptFieldRows } from "@/lib/party-fields";
 import { Fragment, useEffect, useState } from "react";
@@ -400,7 +402,6 @@ const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: { sale: 
         .terms ul, .terms ol { margin: 2px 0; padding-inline-start: 4mm; }
         .terms li { margin: 0; }
         .terms p { margin: 0 0 2px; }
-        .logo { display: block; margin: 0 auto 6px; max-width: 48mm; max-height: 22mm; object-fit: contain; }
         .banner { margin: 6px 0 8px; padding: 3px 0; border-top: 3px double #000; border-bottom: 3px double #000; text-align: center; }
         .banner-title { font-size: 17px; font-weight: 800; letter-spacing: 0.2em; text-transform: uppercase; }
         .banner-sub { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; }
@@ -409,8 +410,7 @@ const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: { sale: 
     <body>
       <div class="receipt" dir="ltr">
         <div class="center">
-          ${logoFor(sale) ? `<img class="logo" src="${escapeHtml(logoFor(sale)!)}" alt="" />` : ""}
-          <div class="title">${escapeHtml(sale.shop?.name ?? "")}</div>
+          ${printHeadHtml(sale.shop?.name ?? "", (n) => `<div class="title">${n}</div>`, { ownLogo: logoFor(sale) })}
           ${sale.shop?.address ? `<div class="small note">${withLineBreaks(sale.shop.address)}</div>` : ""}
           ${sale.shop?.phone ? `<div class="small">${escapeHtml(sale.shop.phone)}</div>` : ""}
           ${sale.shop?.receipt_header ? `<div class="small note" style="margin-top:4px;">${withLineBreaks(sale.shop.receipt_header)}</div>` : ""}
@@ -487,11 +487,9 @@ export const ReceiptPaper = ({
       style={{ direction: "ltr", unicodeBidi: "isolate" }}
     >
       <div className="text-center">
-        {logoFor(sale) && (
-          // eslint-disable-next-line @next/next/no-img-element -- the shop's own upload, printed as-is
-          <img src={logoFor(sale)!} alt="" className="mx-auto mb-1.5 block max-h-[22mm] max-w-[48mm] object-contain" />
-        )}
-        <div className="font-bold text-base uppercase tracking-[0.08em]">{sale.shop?.name}</div>
+        <PrintShopHeading name={sale.shop?.name ?? ""} ownLogo={logoFor(sale)} logoClassName="mx-auto mb-1.5 block max-h-[22mm] max-w-[48mm] object-contain">
+          <div className="font-bold text-base uppercase tracking-[0.08em]">{sale.shop?.name}</div>
+        </PrintShopHeading>
         {sale.shop?.address && <div className="text-[11px] whitespace-pre-line break-words">{sale.shop.address}</div>}
         {sale.shop?.phone && <div className="text-[11px]">{sale.shop.phone}</div>}
         {sale.shop?.receipt_header && <div className="text-[11px] mt-1 whitespace-pre-line break-words">{sale.shop.receipt_header}</div>}

@@ -81,7 +81,7 @@ export default function CraftCustomers() {
   const formatMoney = useFormatMoney();
   const perms = usePermissions();
   const cur = currentShop?.currency ?? "PKR";
-  const canManage = perms.canManageSuppliers;
+  const canManage = perms.can("customers", "create") || perms.can("customers", "edit");
   const { confirm, dialog: confirmDialog } = useConfirm();
   const { confirmDuplicates, duplicateDialog } = useDuplicatePartyConfirm();
 

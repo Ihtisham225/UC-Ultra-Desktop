@@ -9,6 +9,7 @@
 
 import { personLedgerLog } from "@/lib/ledger-log";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
+import { A4_LOGO_STYLE, printHeadHtml } from "./print-header";
 
 export interface StatementPayment {
   id: string;
@@ -162,7 +163,7 @@ export function buildLedgerStatementHtml(args: {
       <div class="page${i < ledgers.length - 1 ? " break" : ""}">
         <header class="sheet-head">
           <div>
-            <div class="shop">${esc(shop.name)}</div>
+            ${printHeadHtml(shop.name, (n) => `<div class="shop">${n}</div>`, { logoStyle: A4_LOGO_STYLE })}
             ${shop.address ? `<div class="muted">${esc(shop.address)}</div>` : ""}
             ${shop.phone ? `<div class="muted">${esc(shop.phone)}</div>` : ""}
           </div>

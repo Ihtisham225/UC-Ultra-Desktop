@@ -43,10 +43,10 @@ const api: PurchaseOrdersApi = {
 export default function PurchaseOrders() {
   usePageMeta({ title: "Purchase orders — UCU", description: "Order goods from a supplier and turn the order into a purchase when they arrive.", path: "/purchase-orders" });
   const navigate = useNavigate();
-  const { currentShop, role } = useShop();
+  const { currentShop, role, hasPerm } = useShop();
   const perms = usePermissions();
   if (!currentShop) return null;
-  if (!perms.canManagePurchases) {
+  if (!perms.can("purchase_orders", "view")) {
     return <div className="p-12 text-center text-muted-foreground">You don't have access to purchase orders.</div>;
   }
   return (
@@ -60,7 +60,7 @@ export default function PurchaseOrders() {
         receipt_header: currentShop.receipt_header ?? null,
         receipt_footer: currentShop.receipt_footer ?? null,
       }}
-      canDelete={role === "owner" || role === "manager"}
+      canDelete={hasPerm("purchase_orders", "delete")}
       onConvert={(o) => navigate(`/purchases?from_po=${o.id}`)}
     />
   );

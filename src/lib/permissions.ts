@@ -1,6 +1,17 @@
 // Per-shop module permissions definition (mirrors UHMS structure).
 export const MODULES = [
-  "pos","products","sales","customers","suppliers","purchases","returns","expenses","debts","analytics","lab","accounts","profit","staff","settings",
+  // Selling
+  "pos","sales","returns","customers","online_orders","vehicles","lab",
+  // Stock
+  "products","categories","brands","inventory","shelves","production","write_offs",
+  // Buying
+  "purchases","purchase_orders","suppliers","job_work",
+  // Money
+  "expenses","debts","cheques","accounts","payroll","assets","investors","zakat","daybook",
+  // Overview
+  "analytics","reports","profit","activity",
+  // Store
+  "staff","settings",
 ] as const;
 export const ACTIONS = ["view","create","edit","delete"] as const;
 export type Module = typeof MODULES[number];
@@ -22,6 +33,24 @@ export const MODULE_LABEL: Record<Module, string> = {
   lab: "Lab & Results",
   staff: "Staff & Roles",
   settings: "Settings",
+  online_orders: "Online orders",
+  vehicles: "Oil changes & vehicles",
+  categories: "Categories",
+  brands: "Brands",
+  inventory: "Inventory (stock adjustments)",
+  shelves: "Shelves & racks",
+  production: "Production & raw materials",
+  write_offs: "Used & wasted",
+  purchase_orders: "Purchase orders",
+  job_work: "Making & job work",
+  cheques: "Cheques",
+  payroll: "Payroll",
+  assets: "Assets",
+  investors: "Investors",
+  zakat: "Zakat",
+  daybook: "Roznamcha (daybook)",
+  reports: "Reports",
+  activity: "Activity log",
 };
 
 export const ACTION_LABEL: Record<Action, string> = {
@@ -42,9 +71,69 @@ export const ACTION_HINT: Record<Action, string> = {
  * "Profit & cost" is a thing you either see or you don't — there is nothing to
  * create, edit or delete — so only its View cell is offered.
  */
-export const moduleSupportsAction = (m: Module, a: Action): boolean => m !== "profit" || a === "view";
+export const moduleSupportsAction = (m: Module, a: Action): boolean =>
+  !VIEW_ONLY.has(m) || a === "view";
+const VIEW_ONLY = new Set<Module>(["profit", "reports", "activity"]);
+
+/** Heading a module sits under in the role editor. */
+export const MODULE_GROUP: Record<Module, string> = {
+  pos: "Selling", sales: "Selling", returns: "Selling", customers: "Selling", online_orders: "Selling", vehicles: "Selling", lab: "Selling",
+  products: "Stock", categories: "Stock", brands: "Stock", inventory: "Stock", shelves: "Stock", production: "Stock", write_offs: "Stock",
+  purchases: "Buying", purchase_orders: "Buying", suppliers: "Buying", job_work: "Buying",
+  expenses: "Money", debts: "Money", cheques: "Money", accounts: "Money", payroll: "Money", assets: "Money", investors: "Money", zakat: "Money", daybook: "Money",
+  analytics: "Overview", reports: "Overview", profit: "Overview", activity: "Overview",
+  staff: "Store", settings: "Store",
+};
+
+/**
+ * The store features a module belongs to. A role editor hides the rows a shop
+ * can't use (Oil changes in a pharmacy) — the permission itself still works.
+ */
+export interface ModuleFeatures {
+  oil?: boolean; cafe?: boolean; craft?: boolean; lab?: boolean;
+  investors?: boolean; cheques?: boolean; daybook?: boolean; onlineStore?: boolean;
+}
+export function moduleApplies(m: Module, f: ModuleFeatures): boolean {
+  switch (m) {
+    case "vehicles": return !!f.oil;
+    case "production": case "write_offs": return !!f.cafe;
+    case "job_work": return !!f.craft;
+    case "lab": return !!f.lab;
+    case "investors": return !!f.investors;
+    case "cheques": return !f.craft && !!f.cheques;
+    case "daybook": return !!f.craft || !!f.daybook;
+    case "online_orders": return !!f.onlineStore && !f.craft;
+    case "pos": case "sales": case "returns": case "products": case "categories": case "brands":
+    case "inventory": case "shelves": case "purchase_orders": return !f.craft;
+    default: return true;
+  }
+}
 
 /** What a module's View cell really means, where it isn't a page. */
 export const MODULE_HINT: Partial<Record<Module, string>> = {
   profit: "See gross profit on the dashboard and each product's cost at the till",
 };
+
+/** Every "module:action" pair that exists — what the system Manager role is seeded with. */
+export const ALL_PERMISSIONS: string[] = MODULES.flatMap((m) =>
+  ACTIONS.filter((a) => moduleSupportsAction(m, a)).map((a) => `${m}:${a}`),
+);
+
+/** What the system Cashier role is seeded with. */
+export const CASHIER_PERMISSIONS: string[] = [
+  ...ACTIONS.map((a) => `pos:${a}`),
+  ...ACTIONS.map((a) => `online_orders:${a}`),
+  "sales:view", "sales:create", "products:view", "customers:view", "customers:create",
+  "vehicles:view", "vehicles:create",
+];
+
+/**
+ * Permissions for a staff member with NO role assigned — data from before roles
+ * existed. They keep what their membership always gave them, so nobody loses
+ * access when permissions started being enforced (2026-12-15).
+ */
+export function defaultPermissionsFor(memberRole: string | null): string[] {
+  if (memberRole === "manager") return ALL_PERMISSIONS;
+  if (memberRole === "cashier") return CASHIER_PERMISSIONS;
+  return [];
+}

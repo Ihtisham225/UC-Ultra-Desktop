@@ -59,7 +59,7 @@ export function privatePageFor(pathname: string): PrivateItem | null {
 
 /** Dashboard figures, grouped by the privacy item that hides them. */
 export const DASHBOARD_FIELDS: Record<string, string[]> = {
-  "dashboard.sales": ["todaySales", "todayCount", "todayCredit"],
+  "dashboard.sales": ["todaySales", "todayCount", "todayCredit", "todayReturns", "todayReturnCount"],
   "dashboard.profit": ["todayGrossProfit"],
   "dashboard.spending": ["todayPurchases", "todayExpenses"],
   "dashboard.money": ["money", "totalOwedToMe"],

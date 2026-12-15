@@ -85,11 +85,11 @@ const num = (s: string) => {
  * depreciation, rather than all at once as an expense would.
  */
 export default function Assets() {
-  const { currentShop, role } = useShop();
+  const { currentShop, role, hasPerm } = useShop();
   const formatMoney = useFormatMoney();
   const cur = currentShop?.currency ?? "PKR";
   const { confirm, dialog: confirmDialog } = useConfirm();
-  const canEdit = role === "owner" || role === "manager";
+  const canEdit = hasPerm("assets", "edit");
 
   const [rows, setRows] = useState<AssetDto[]>([]);
   const [loading, setLoading] = useState(true);

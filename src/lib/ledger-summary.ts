@@ -1,4 +1,5 @@
 import { fmtDateTime } from "@/lib/date-format";
+import { A4_LOGO_STYLE, printHeadHtml } from "./print-header";
 /**
  * The receivable / payable summary — one line per party, the way the shop's
  * previous software printed it.
@@ -114,7 +115,7 @@ export function buildLedgerSummaryHtml(args: {
 <body>
   <header>
     <div>
-      <div class="shop">${esc(shop.name)}</div>
+      ${printHeadHtml(shop.name, (n) => `<div class="shop">${n}</div>`, { logoStyle: A4_LOGO_STYLE })}
       ${shop.address ? `<div class="muted">${esc(shop.address)}</div>` : ""}
       ${shop.phone ? `<div class="muted">${esc(shop.phone)}</div>` : ""}
     </div>

@@ -7,7 +7,7 @@ import { useShop } from "@/contexts/ShopContext";
 import { usePermissions } from "@/hooks/usePermissions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { ScanBarcode, Package, Receipt, AlertTriangle, TrendingUp, DollarSign, Users, PackageOpen, Wallet, BarChart3, NotebookPen } from "lucide-react";
+import { ScanBarcode, Package, Receipt, AlertTriangle, TrendingUp, DollarSign, Users, PackageOpen, Wallet, BarChart3, NotebookPen, Undo2 } from "lucide-react";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { PageTip } from "@/components/PageTip";
@@ -203,6 +203,8 @@ export default function Dashboard() {
 
     return {
       money,
+      todayReturns: todayReturns.reduce((a: number, r: any) => a + Number(r.total_refund ?? 0), 0),
+      todayReturnCount: todayReturns.length,
       todaySales,
       todayCount,
       productCount: activeProducts.length,
@@ -297,6 +299,14 @@ export default function Dashboard() {
             {...masked("dashboard.spending")}
           />
         )}
+        <StatCard
+          icon={Undo2}
+          label={t("dashboard.todayReturns", { defaultValue: "Today's returns" })}
+          value={formatMoney(safeStats.todayReturns, cur)}
+          tone={safeStats.todayReturnCount > 0 && !hidden("dashboard.sales") ? "warning" : "default"}
+          hint={hidden("dashboard.sales") ? undefined : `${safeStats.todayReturnCount} return${safeStats.todayReturnCount === 1 ? "" : "s"}`}
+          {...masked("dashboard.sales")}
+        />
         {/* What went on the khata today rather than into the drawer. The
             running total underneath is the figure the shop actually chases. */}
         <StatCard

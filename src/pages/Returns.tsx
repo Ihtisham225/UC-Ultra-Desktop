@@ -62,7 +62,7 @@ interface SupplierReturnRow {
 
 export default function Returns() {
   const { t } = useTranslation();
-  const { currentShop, role } = useShop();
+  const { currentShop, role, hasPerm } = useShop();
   const canDelete = role === "owner";
   const formatMoney = useFormatMoney();
   const cur = currentShop?.currency ?? "USD";
@@ -177,7 +177,7 @@ export default function Returns() {
 
   // New return is its own page, laid out like the till (pages/NewReturn).
   const navigate = useNavigate();
-  const canCreate = role === "owner" || role === "manager";
+  const canCreate = hasPerm("returns", "create");
   const [reprint, setReprint] = useState<ReturnSlip | null>(null);
   const startReturn = () => navigate("/returns/new");
   useAddNew({ return: canCreate && startReturn });

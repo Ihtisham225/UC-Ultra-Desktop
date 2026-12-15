@@ -32,15 +32,18 @@ import { BulkActionBar } from "@/components/BulkActionBar";
 import { downloadCsv } from "@/lib/csv";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { useAddNew } from "@/hooks/useAddNew";
+import { PartyLocationInputs } from "@/components/PartyLocationInputs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { areaKey, areaOf, areaOptions, locationMatches, locationText } from "@/lib/party-location";
 
-interface Customer { id: string; name: string; phone: string | null; email: string | null; notes: string | null; is_supplier?: boolean; custom_fields?: PartyFieldValues; is_archived?: boolean; }
+interface Customer { id: string; name: string; phone: string | null; email: string | null; notes: string | null; address?: string | null; city?: string | null; is_supplier?: boolean; custom_fields?: PartyFieldValues; is_archived?: boolean; }
 
 export default function Customers() {
   usePageMeta({ title: "Customers — UCU", description: "Manage customer profiles, contact details and purchase history.", path: "/customers" });
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const canLedger = usePermissions().canManageExpenses;
-  const { currentShop, role } = useShop();
+  const canLedger = usePermissions().can("debts", "view");
+  const { currentShop, role, hasPerm } = useShop();
   /** A bill reopened from the customer's history, for a reprint. */
   const [openSale, setOpenSale] = useState<Record<string, unknown> | null>(null);
   const openReceipt = async (saleId: string) => {
@@ -63,7 +66,7 @@ export default function Customers() {
   const { confirmDuplicates, duplicateDialog } = useDuplicatePartyConfirm();
   const sel = useRowSelection();
 
-  const canDelete = role === "owner" || role === "manager";
+  const canDelete = hasPerm("customers", "delete");
   /** Show only the archived customers instead of the active ones. */
   const [showArchived, setShowArchived] = useState(false);
   const archivedCount = items.filter((c) => c.is_archived).length;
@@ -79,16 +82,23 @@ export default function Customers() {
   const currency = currentShop?.currency ?? "PKR";
   /** What each customer stands at on the Ledger, from the offline store. */
   const khata = useLocalPartyKhata(currentShop?.id);
+  /** Only people from one place ("all", "none" = no address written, or an area key). */
+  const [area, setArea] = useState("all");
+  const areas = useMemo(() => areaOptions(items.filter((c) => !!c.is_archived === showArchived)), [items, showArchived]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const shown = items.filter((c) => !!c.is_archived === showArchived);
+    const shown = items.filter((c) =>
+      !!c.is_archived === showArchived &&
+      (area === "all" || (area === "none" ? !areaOf(c) : areaKey(areaOf(c)) === area)));
     if (!q) return shown;
     return shown.filter((c) =>
       c.name.toLowerCase().includes(q) ||
       (c.phone ?? "").toLowerCase().includes(q) ||
-      (c.email ?? "").toLowerCase().includes(q)
+      (c.email ?? "").toLowerCase().includes(q) ||
+      locationMatches(c, q)
     );
-  }, [items, search, showArchived]);
+  }, [items, search, showArchived, area]);
 
   /** The list's total, netted the same way as each row. */
   const receivableTotal = useMemo(
@@ -98,7 +108,7 @@ export default function Customers() {
 
   const { page, pageSize, setPage, setPageSize, visible, totalItems } = usePagination(
     filtered,
-    { key: "customers", defaultSize: 20, resetDeps: [search, items.length] },
+    { key: "customers", defaultSize: 20, resetDeps: [search, area, items.length] },
   );
 
   const load = useCallback(async () => {
@@ -133,6 +143,8 @@ export default function Customers() {
       phone: editing.phone || null,
       email: editing.email || null,
       notes: editing.notes || null,
+      address: editing.address || null,
+      city: editing.city || null,
       is_supplier: !!editing.is_supplier,
       custom_fields: editing.custom_fields ?? {},
     };
@@ -223,6 +235,8 @@ export default function Customers() {
       { header: "Name", value: (r) => r.name },
       { header: "Phone", value: (r) => r.phone ?? "" },
       { header: "Email", value: (r) => r.email ?? "" },
+      { header: "Address", value: (r) => r.address ?? "" },
+      { header: "Area / city", value: (r) => r.city ?? "" },
       { header: "Notes", value: (r) => r.notes ?? "" },
     ]);
     toast.success(t("bulk.exported", { count: rows.length }));
@@ -242,15 +256,27 @@ export default function Customers() {
         </Button>
       </header>
 
-      <div className="relative">
-        <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-        <Input
-          placeholder={t("customers.searchPlaceholder")}
-          aria-label={t("customers.searchPlaceholder")}
-          value={search}
-          onChange={(e) => { setSearch(e.target.value); setParams(e.target.value ? { q: e.target.value } : {}, { replace: true }); }}
-          className="ps-9"
-        />
+      <div className="flex flex-col sm:flex-row gap-2">
+        <div className="relative flex-1">
+          <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+          <Input
+            placeholder={t("customers.searchPlaceholder")}
+            aria-label={t("customers.searchPlaceholder")}
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setParams(e.target.value ? { q: e.target.value } : {}, { replace: true }); }}
+            className="ps-9"
+          />
+        </div>
+        {areas.length > 0 && (
+          <Select value={area} onValueChange={setArea}>
+            <SelectTrigger className="sm:w-56" aria-label="Filter by area"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Every area</SelectItem>
+              {areas.map((a) => <SelectItem key={a.key} value={a.key}>{a.label} ({a.count})</SelectItem>)}
+              <SelectItem value="none">No address yet</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
       </div>
 
       {(archivedCount > 0 || showArchived) && (
@@ -296,7 +322,7 @@ export default function Customers() {
             <p className="text-muted-foreground">{t("customers.empty")}</p>
           </div>
         ) : filtered.length === 0 ? (
-          <div className="p-12 text-center text-muted-foreground text-sm">{t("customers.noMatch", { q: search })}</div>
+          <div className="p-12 text-center text-muted-foreground text-sm">{search.trim() ? t("customers.noMatch", { q: search }) : "No customers here."}</div>
         ) : (
           <>
             <div className="px-4 py-2 border-b flex items-center gap-3 bg-muted/20">
@@ -317,7 +343,7 @@ export default function Customers() {
                   />
                   <button className="flex-1 text-start min-w-0" onClick={() => setDetails(c)}>
                     <div className="font-medium flex items-center gap-2">{c.name}{c.is_archived && <span className="text-[10px] uppercase border rounded px-1.5 py-0.5 text-muted-foreground">Archived</span>}</div>
-                    <div className="text-xs text-muted-foreground">{c.phone || c.email || "—"}</div>
+                    <div className="text-xs text-muted-foreground">{[c.phone || c.email, locationText(c)].filter(Boolean).join(" · ") || "—"}</div>
                   </button>
                   {canLedger && (() => {
                     const bal = customerBalance(khata[c.id]);
@@ -373,6 +399,7 @@ export default function Customers() {
               <div className="space-y-1.5"><Label>{t("common.name")} *</Label><Input value={editing.name ?? ""} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
               <div className="space-y-1.5"><Label>{t("common.phone")}</Label><Input value={editing.phone ?? ""} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></div>
               <div className="space-y-1.5"><Label>{t("common.email")}</Label><Input type="email" value={editing.email ?? ""} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /></div>
+              <PartyLocationInputs value={editing} people={items} onChange={(patch) => setEditing({ ...editing, ...patch })} />
               <div className="space-y-1.5"><Label>{t("common.notes")}</Label><Input value={editing.notes ?? ""} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} /></div>
               {/* The shop's own fields (Settings → Shop → Customer & supplier fields). */}
               <PartyFieldInputs
@@ -414,6 +441,8 @@ export default function Customers() {
           rows={[
             { label: t("common.phone"), value: details.phone ?? "—" },
             { label: t("common.email"), value: details.email ?? "—" },
+            { label: "Address", value: details.address || "—" },
+            { label: "Area / city", value: details.city || "—" },
             ...partyFieldRows(
               fieldsFor(currentShop?.party_fields, { customer: true, supplier: !!details.is_supplier }),
               details.custom_fields,
