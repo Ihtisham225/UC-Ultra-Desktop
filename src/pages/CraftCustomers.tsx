@@ -31,6 +31,7 @@ import type {
 import { useAddNew } from "@/hooks/useAddNew";
 import { DateInput } from "@/components/DateInput";
 import { fmtDate } from "@/lib/date-format";
+import { partyNumberLabel, partyNumberMatches } from "@/lib/party-number";
 
 /** What every craft-customer action returns over RPC. */
 type Res = {
@@ -131,6 +132,7 @@ export default function CraftCustomers() {
     if (!q) return customers;
     return customers.filter(
       (c) =>
+        partyNumberMatches(c.party_number, q) ||
         c.name.toLowerCase().includes(q) ||
         (c.phone ?? "").toLowerCase().includes(q) ||
         (c.city ?? "").toLowerCase().includes(q),
@@ -145,7 +147,7 @@ export default function CraftCustomers() {
   }, [shown]);
 
   const partyOptions = useMemo(
-    () => customers.map((c) => ({ id: c.id, name: c.name, phone: c.phone })),
+    () => customers.map((c) => ({ id: c.id, party_number: c.party_number, name: c.name, phone: c.phone })),
     [customers],
   );
 
@@ -417,7 +419,7 @@ export default function CraftCustomers() {
               <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
               <Input
                 className="ps-9"
-                placeholder="Search name, phone or city"
+                placeholder="Search name, ID, phone or city"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -446,7 +448,7 @@ export default function CraftCustomers() {
                     <TableCell>
                       <div className="font-medium">{c.name}</div>
                       <div className="text-xs text-muted-foreground">
-                        {[c.city, c.phone].filter(Boolean).join(" · ") || "—"}
+                        {[partyNumberLabel(c.party_number), c.city, c.phone].filter(Boolean).join(" · ") || "—"}
                       </div>
                     </TableCell>
                     <TableCell className="text-end tabular-nums">{formatMoney(c.billed, cur)}</TableCell>

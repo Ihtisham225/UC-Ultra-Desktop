@@ -1,3 +1,4 @@
+import { partyNumberLabel, partyNumberMatches } from "@/lib/party-number";
 import { PartyFieldInputs, partyFieldRows } from "@/components/PartyFieldInputs";
 import { fieldsFor, type PartyFieldValues } from "@/lib/party-fields";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -42,6 +43,7 @@ import { locationMatches } from "@/lib/party-location";
 
 interface Supplier {
   id: string;
+  party_number?: number | null;
   name: string;
   phone: string | null;
   email: string | null;
@@ -112,6 +114,7 @@ export default function Suppliers() {
     const shown = byRole.filter((s) => !!s.is_archived === showArchived);
     if (!q) return shown;
     return shown.filter((s) =>
+      partyNumberMatches(s.party_number, q) ||
       s.name.toLowerCase().includes(q) ||
       (s.phone ?? "").toLowerCase().includes(q) ||
       (s.email ?? "").toLowerCase().includes(q) ||
@@ -265,6 +268,7 @@ export default function Suppliers() {
     const rows = items.filter((s) => sel.has(s.id));
     if (rows.length === 0) return toast.error(t("bulk.nothingExported"));
     downloadCsv(`suppliers-${new Date().toISOString().slice(0, 10)}`, rows, [
+      { header: "ID", value: (r) => r.party_number ?? "" },
       { header: "Name", value: (r) => r.name },
       { header: "Phone", value: (r) => r.phone ?? "" },
       { header: "Email", value: (r) => r.email ?? "" },
@@ -393,6 +397,7 @@ export default function Suppliers() {
                   <button className="flex-1 text-start min-w-0" onClick={() => setDetails(s)}>
                     <div className="font-medium flex items-center gap-2">
                       {s.name}
+                      {s.party_number ? <span className="text-xs font-normal tabular-nums text-muted-foreground">{partyNumberLabel(s.party_number)}</span> : null}
                       {s.is_archived && <span className="text-[10px] uppercase border rounded px-1.5 py-0.5 text-muted-foreground">Archived</span>}
                       {craft && (
                         <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-primary/10 text-primary font-bold">
@@ -554,6 +559,7 @@ export default function Suppliers() {
           title={details.name}
           wide
           rows={[
+            { label: "ID", value: partyNumberLabel(details.party_number) || "—" },
             ...(craft
               ? [
                   { label: "Roles", value: partyRoleLabel(details) },

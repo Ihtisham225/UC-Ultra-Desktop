@@ -59,7 +59,7 @@ import { lineGoodsTotal, quantityForLineTotal } from "@/lib/purchase-line";
 import { goodsFromLineTotal, purchaseLineTax, purchaseTotals, splitCharges } from "@/lib/purchase-tax";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
 
-interface Supplier { id: string; name: string; phone: string | null; }
+interface Supplier { id: string; party_number?: number | null; name: string; phone: string | null; }
 interface Investor { id: string; name: string; balance: number; }
 interface PoolLite { id: string; cash: number; }
 interface Variant {

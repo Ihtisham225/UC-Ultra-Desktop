@@ -18,6 +18,8 @@ export interface StatementDebt {
   id: string;
   direction: string; // "owed_to_me" | "i_owe"
   amount: number;
+  /** The person's ID in this shop, when the row is linked to one. */
+  party_number?: number | null;
   created_at: string;
   notes: string | null;
   sale_id?: string | null;

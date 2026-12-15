@@ -57,9 +57,9 @@ export function dueLabel(days: number): string {
 
 /** Who and which ledger a cheque can be linked to (chequeLinkOptionsAction). */
 export interface ChequeLinkOptions {
-  parties: { id: string; name: string; phone: string | null; is_customer: boolean; is_supplier: boolean }[];
+  parties: { id: string; party_number?: number | null; name: string; phone: string | null; is_customer: boolean; is_supplier: boolean }[];
   /** Open ledger accounts facing the cheque's way: received → they owe the shop; issued → the shop owes them. */
-  ledgers: { key: string; name: string; phone: string | null; party_id: string | null; remaining: number; debt_ids: string[] }[];
+  ledgers: { key: string; party_number?: number | null; name: string; phone: string | null; party_id: string | null; remaining: number; debt_ids: string[] }[];
 }
 
 /** What a cheque is linked to when it is added or linked on the Cheques page. */

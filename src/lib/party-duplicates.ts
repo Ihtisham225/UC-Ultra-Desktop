@@ -13,6 +13,8 @@
 
 export interface PartyLike {
   id: string;
+  /** Their ID in this shop (lib/party-number). */
+  party_number?: number | null;
   name: string;
   phone?: string | null;
   is_customer?: boolean | null;
@@ -23,6 +25,7 @@ export interface PartyLike {
 
 export interface DuplicateMatch {
   id: string;
+  party_number: number | null;
   name: string;
   phone: string | null;
   /** What matched: the name, the phone, or both. */
@@ -86,6 +89,7 @@ export function findDuplicateParties(
     if (!byName && !byPhone) continue;
     out.push({
       id: p.id,
+      party_number: p.party_number ?? null,
       name: p.name,
       phone: p.phone ?? null,
       on: byName && byPhone ? "both" : byName ? "name" : "phone",

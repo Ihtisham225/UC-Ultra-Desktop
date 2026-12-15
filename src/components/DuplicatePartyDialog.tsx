@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import type { DuplicateMatch } from "@/lib/party-duplicates";
+import { partyNumberLabel } from "@/lib/party-number";
 
 /** What the person chose: go ahead, back out, or pick the existing record. */
 export type DuplicateDecision = "create" | "cancel" | { use: DuplicateMatch };
@@ -92,7 +93,7 @@ export function useDuplicatePartyConfirm() {
               <div className="min-w-0">
                 <div className="font-medium truncate">{m.name}</div>
                 <div className="text-xs text-muted-foreground truncate">
-                  {[m.phone, m.roles, why(m)].filter(Boolean).join(" · ")}
+                  {[partyNumberLabel(m.party_number), m.phone, m.roles, why(m)].filter(Boolean).join(" · ")}
                 </div>
               </div>
               {pending.canUse(m) && (

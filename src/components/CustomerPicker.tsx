@@ -11,12 +11,15 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { User, UserPlus, X, Check, UserX, Plus } from "lucide-react";
 import { toast } from "sonner";
+import { partyFilter, partyNumberLabel } from "@/lib/party-number";
 
-export interface CustomerLite { id: string; name: string; phone: string | null; }
+export interface CustomerLite { id: string; name: string; phone: string | null; /** Their ID in this shop. */ party_number?: number | null; }
 
 const WALK_IN = "__walk_in__";
 const ADD_NEW = "__add_new__";
-const itemValue = (c: CustomerLite) => `${c.name} ${c.phone ?? ""}`.trim();
+// ⚠️ The record id is part of it: two customers with one name and one phone (or
+// none) would otherwise be the SAME row to cmdk, and Enter could pick either.
+const itemValue = (c: CustomerLite) => `${c.name} ${c.phone ?? ""} ${c.id}`;
 
 export const CustomerPicker = ({
   value,
@@ -83,7 +86,7 @@ export const CustomerPicker = ({
       const decision = await confirmDuplicates(matches, { canUse: (m) => m.is_customer, noun: "customer" });
       if (decision === "cancel") return;
       if (decision !== "create") {
-        onChange({ id: decision.use.id, name: decision.use.name, phone: decision.use.phone });
+        onChange({ id: decision.use.id, name: decision.use.name, phone: decision.use.phone, party_number: decision.use.party_number });
         setForm({ name: "", phone: "", address: "", city: "" });
         pickedRef.current = true;
         setCreateOpen(false);
@@ -134,28 +137,30 @@ export const CustomerPicker = ({
               data-checkout-picker={step === undefined ? undefined : ""}
             >
               <User className="size-3.5 mr-1.5" />
-              {value ? <span className="truncate">{value.name}</span> : <span className="text-muted-foreground">Walk-in customer</span>}
+              {value ? <span className="truncate">{value.name}{value.party_number ? <span className="ms-1.5 text-xs text-muted-foreground">{partyNumberLabel(value.party_number)}</span> : null}</span> : <span className="text-muted-foreground">Walk-in customer</span>}
             </Button>
           </PopoverTrigger>
           <PopoverContent className="p-0 w-72" align="start" onCloseAutoFocus={advanceOnClose}>
             {/* ⚠️ The highlight starts on the CURRENT choice. Otherwise reopening
                 the list and pressing Enter would pick whatever sits at the top —
                 Walk-in — and silently drop the customer already chosen. */}
-            <Command defaultValue={value ? itemValue(value) : WALK_IN}>
-              <CommandInput placeholder="Search customers…" value={query} onValueChange={setQuery} />
+            <Command defaultValue={value ? itemValue(value) : WALK_IN} filter={partyFilter}>
+              <CommandInput placeholder="Search by name, phone or ID…" value={query} onValueChange={setQuery} />
               <CommandList>
                 <CommandEmpty>No customers found</CommandEmpty>
                 <CommandGroup>
-                  <CommandItem value={WALK_IN} keywords={["walk-in", "walk in", "none"]} onSelect={() => choose(null)}>
+                  <CommandItem value={WALK_IN} keywords={["", "walk-in", "walk in", "none"]} onSelect={() => choose(null)}>
                     <UserX className="size-3.5 mr-2 text-muted-foreground" />
                     <span className="text-muted-foreground">Walk-in customer</span>
                   </CommandItem>
                   {[...list].sort((a, b) => a.name.localeCompare(b.name)).map((c) => (
-                    <CommandItem key={c.id} value={itemValue(c)} onSelect={() => choose(c)}>
+                    <CommandItem key={c.id} value={itemValue(c)} keywords={[String(c.party_number ?? "")]} onSelect={() => choose(c)}>
                       <Check className={"size-3.5 mr-2 " + (value?.id === c.id ? "opacity-100" : "opacity-0")} />
                       <div>
                         <div>{c.name}</div>
-                        {c.phone && <div className="text-xs text-muted-foreground">{c.phone}</div>}
+                        {(c.party_number || c.phone) && (
+                          <div className="text-xs text-muted-foreground">{[partyNumberLabel(c.party_number), c.phone].filter(Boolean).join(" · ")}</div>
+                        )}
                       </div>
                     </CommandItem>
                   ))}

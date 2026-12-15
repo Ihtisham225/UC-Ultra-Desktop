@@ -8,6 +8,8 @@ import { partyRoleLabel } from "./handicraft";
 /** Mirror of the server's LedgerPerson — the desktop can't import it. */
 export interface LedgerPerson {
   id: string;
+  /** Their ID in this shop (lib/party-number); null until the server gives one. */
+  party_number?: number | null;
   name: string;
   phone: string | null;
   source: "customer" | "party";
@@ -22,6 +24,7 @@ export interface LedgerPerson {
 /** A party (or legacy customer) row as the offline store holds it. */
 export interface PartyRow {
   id: string;
+  party_number?: number | null;
   name: string;
   phone?: string | null;
   is_customer?: boolean | null;
@@ -39,6 +42,7 @@ export function toLedgerPeople(parties: PartyRow[], legacyCustomers: PartyRow[])
       .filter((p) => !p.is_archived)
       .map((p) => ({
         id: p.id,
+        party_number: p.party_number ?? null,
         name: p.name,
         phone: p.phone ?? null,
         source: "party" as const,

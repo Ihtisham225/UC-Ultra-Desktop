@@ -58,6 +58,7 @@ import { useDaybookHandoff } from "@/hooks/useDaybookHandoff";
 import type { DaybookEntryDto } from "@/lib/daybookTypes";
 import { DateInput } from "@/components/DateInput";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
+import { partyNumberLabel, partyNumberMatches } from "@/lib/party-number";
 
 /** Longest a payment waits for its receipt number before the slip opens. */
 const RECEIPT_WAIT_MS = 6_000;
@@ -74,6 +75,8 @@ interface Debt {
   direction: Direction;
   person_name: string;
   party_id: string | null;
+  /** Their ID in this shop — joined from the party row, not stored here. */
+  party_number?: number | null;
   phone: string | null;
   amount: number;
   paid_amount: number;
@@ -209,7 +212,9 @@ export default function Debts() {
    * with the server's own rule — cash plus written-off discount, kind
    * "payment" only — and the two therefore always agree once the push lands.
    */
+  const { data: parties } = useLocalStore<{ id: string; party_number?: number | null }>("suppliers", currentShop?.id);
   const items: Debt[] = useMemo(() => {
+    const numberOf = new Map(parties.map((p) => [p.id, p.party_number ?? null]));
     const byDebt = new Map<string, DebtPayment[]>();
     for (const p of allPayments) {
       const arr = byDebt.get(p.debt_id) ?? [];
@@ -219,12 +224,13 @@ export default function Debts() {
     return [...rawDebts]
       .map((d) => ({
         ...d,
+        party_number: d.party_id ? numberOf.get(d.party_id) ?? null : null,
         paid_amount: derivePaidAmount(byDebt.get(d.id) ?? []),
       }))
       .sort(
         (a, b) => new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime(),
       );
-  }, [rawDebts, allPayments]);
+  }, [rawDebts, allPayments, parties]);
   const loading = debtsLoading;
   const [filter, setFilter] = useState<"all" | Direction>("all");
   const [search, setSearch] = useState("");
@@ -421,6 +427,7 @@ export default function Debts() {
       if (search) {
         const s = search.toLowerCase();
         const hit =
+          partyNumberMatches(g.debts[0]?.party_number, s) ||
           g.person_name.toLowerCase().includes(s) ||
           (g.phone ?? "").toLowerCase().includes(s) ||
           g.debts.some(
@@ -1143,7 +1150,7 @@ export default function Debts() {
               </SelectContent>
             </Select>
             <Input
-              placeholder="Search name, phone, bill #, notes…"
+              placeholder="Search name, ID, phone, bill #, notes…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="h-9 w-56"
@@ -1191,6 +1198,7 @@ export default function Debts() {
                         >
                           {g.person_name}
                         </button>
+                        {g.debts[0]?.party_number ? <span className="text-xs font-normal tabular-nums text-muted-foreground">{partyNumberLabel(g.debts[0].party_number)}</span> : null}
                         {g.status === "settled" && (
                           <Badge variant="secondary" className="h-5 px-1.5 text-[10px] font-medium uppercase tracking-wide">Settled</Badge>
                         )}

@@ -1,3 +1,4 @@
+import { partyNumberLabel, partyNumberMatches } from "@/lib/party-number";
 import { PartyFieldInputs, partyFieldRows } from "@/components/PartyFieldInputs";
 import { fieldsFor, type PartyFieldValues } from "@/lib/party-fields";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -36,7 +37,7 @@ import { PartyLocationInputs } from "@/components/PartyLocationInputs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { areaKey, areaOf, areaOptions, locationMatches, locationText } from "@/lib/party-location";
 
-interface Customer { id: string; name: string; phone: string | null; email: string | null; notes: string | null; address?: string | null; city?: string | null; is_supplier?: boolean; custom_fields?: PartyFieldValues; is_archived?: boolean; }
+interface Customer { id: string; party_number?: number | null; name: string; phone: string | null; email: string | null; notes: string | null; address?: string | null; city?: string | null; is_supplier?: boolean; custom_fields?: PartyFieldValues; is_archived?: boolean; }
 
 export default function Customers() {
   usePageMeta({ title: "Customers — UCU", description: "Manage customer profiles, contact details and purchase history.", path: "/customers" });
@@ -93,6 +94,7 @@ export default function Customers() {
       (area === "all" || (area === "none" ? !areaOf(c) : areaKey(areaOf(c)) === area)));
     if (!q) return shown;
     return shown.filter((c) =>
+      partyNumberMatches(c.party_number, q) ||
       c.name.toLowerCase().includes(q) ||
       (c.phone ?? "").toLowerCase().includes(q) ||
       (c.email ?? "").toLowerCase().includes(q) ||
@@ -232,6 +234,7 @@ export default function Customers() {
     const rows = items.filter((c) => sel.has(c.id));
     if (rows.length === 0) return toast.error(t("bulk.nothingExported"));
     downloadCsv(`customers-${new Date().toISOString().slice(0, 10)}`, rows, [
+      { header: "ID", value: (r) => r.party_number ?? "" },
       { header: "Name", value: (r) => r.name },
       { header: "Phone", value: (r) => r.phone ?? "" },
       { header: "Email", value: (r) => r.email ?? "" },
@@ -342,7 +345,7 @@ export default function Customers() {
                     aria-label={`select ${c.name}`}
                   />
                   <button className="flex-1 text-start min-w-0" onClick={() => setDetails(c)}>
-                    <div className="font-medium flex items-center gap-2">{c.name}{c.is_archived && <span className="text-[10px] uppercase border rounded px-1.5 py-0.5 text-muted-foreground">Archived</span>}</div>
+                    <div className="font-medium flex items-center gap-2">{c.name}{c.party_number ? <span className="text-xs font-normal tabular-nums text-muted-foreground">{partyNumberLabel(c.party_number)}</span> : null}{c.is_archived && <span className="text-[10px] uppercase border rounded px-1.5 py-0.5 text-muted-foreground">Archived</span>}</div>
                     <div className="text-xs text-muted-foreground">{[c.phone || c.email, locationText(c)].filter(Boolean).join(" · ") || "—"}</div>
                   </button>
                   {canLedger && (() => {
@@ -439,6 +442,7 @@ export default function Customers() {
           title={details.name}
           wide
           rows={[
+            { label: "ID", value: partyNumberLabel(details.party_number) || "—" },
             { label: t("common.phone"), value: details.phone ?? "—" },
             { label: t("common.email"), value: details.email ?? "—" },
             { label: "Address", value: details.address || "—" },

@@ -74,8 +74,9 @@ export function searchTarget(r: SearchHit): string {
     case "product": return `/products?q=${q(r.title)}`;
     case "category": return `/products?category=${r.id}`;
     case "brand": return `/products?brand=${r.id}`;
-    case "customer": return `/customers?q=${q(r.title)}`;
-    case "supplier": return `/suppliers?q=${q(r.title)}`;
+    // By ID when there is one: two people can share the name.
+    case "customer": return `/customers?q=${q(r.link ?? r.title)}`;
+    case "supplier": return `/suppliers?q=${q(r.link ?? r.title)}`;
     case "sale": return `/sales?sale=${r.id}`;
     case "vehicle": return `/vehicles?vehicle=${r.id}`;
     case "oil_change": return `/oil-changes?q=${q(r.link ?? r.title)}`;

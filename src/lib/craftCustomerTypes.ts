@@ -4,6 +4,8 @@
  * terminal reaches them over RPC, so the types have to be restated here.
  */
 export interface CraftCustomer {
+  /** Their ID in this shop (lib/party-number). */
+  party_number?: number | null;
   id: string;
   name: string;
   phone: string | null;
