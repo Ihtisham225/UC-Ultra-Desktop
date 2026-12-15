@@ -38,6 +38,7 @@ import { RecordDetailsDialog } from "@/components/RecordDetailsDialog";
 import { JobWorkBillPrintDialog } from "@/components/JobWorkBillPrintDialog";
 import { useAddNew } from "@/hooks/useAddNew";
 import { DateInput } from "@/components/DateInput";
+import { ALL_DATES, startRange } from "@/lib/default-range";
 import { fmtDate } from "@/lib/date-format";
 
 const ALL = "all";
@@ -101,8 +102,8 @@ export default function JobWorkScreen({ kind }: { kind: ChallanKindValue }) {
    * does the totalling.
    */
   const [productKey, setProductKey] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [from, setFrom] = useState(() => startRange(ALL_DATES).from);
+  const [to, setTo] = useState(() => startRange(ALL_DATES).to);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const [draft, setDraft] = useState<ChallanDraft | null>(null);

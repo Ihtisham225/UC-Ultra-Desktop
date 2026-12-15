@@ -10,6 +10,7 @@ import { Download, Search } from "lucide-react";
 import { downloadCsv } from "@/lib/csv";
 import { format } from "date-fns";
 import { DateInput } from "@/components/DateInput";
+import { ALL_DATES, startRange } from "@/lib/default-range";
 import { fmtDateTime } from "@/lib/date-format";
 
 type MovementType =
@@ -99,8 +100,10 @@ export function MovementHistoryTable({ productId, variantId, compact }: Props) {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // One product's own history (compact) has no date boxes, so it is never narrowed.
+  const [opening] = useState(() => (compact ? ALL_DATES : startRange(ALL_DATES)));
+  const [from, setFrom] = useState(opening.from);
+  const [to, setTo] = useState(opening.to);
 
   useEffect(() => {
     if (!currentShop) return;

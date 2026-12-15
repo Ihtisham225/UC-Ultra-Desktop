@@ -397,6 +397,16 @@ body.kb-open .overflow-y-auto {
   #report-print-area .text-xs, #report-print-area [class*="text-[11px]"], #report-print-area [class*="text-[10px]"] { font-size: 7.5pt !important; }
   #report-print-area h3 { font-size: 10pt !important; }
   #report-print-area .tabular-nums { white-space: nowrap; }
+
+  /* The recovery sheet is carried round an area, so it must be few pages: small
+     type, and Received / Last date only as wide as what is written in them —
+     the room goes to the name and address, which then fit on one line. */
+  #report-print-area .recovery-sheet table { font-size: 7.5pt !important; }
+  #report-print-area .recovery-sheet th, #report-print-area .recovery-sheet td { padding: 1.5px 4px !important; line-height: 1.2 !important; }
+  #report-print-area .recovery-sheet th { font-size: 6.5pt !important; letter-spacing: 0 !important; white-space: nowrap; }
+  #report-print-area .recovery-sheet th.w-10 { width: 7mm !important; }
+  #report-print-area .recovery-sheet th.w-16 { width: 11mm !important; }
+  #report-print-area .recovery-sheet th.w-24 { width: 17mm !important; }
 }
 
 /* A table row reached with the arrow keys (lib/list-keys). */

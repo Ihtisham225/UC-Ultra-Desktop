@@ -22,6 +22,8 @@ import type {
 import { printCurrentPageA4 } from "@/lib/printA4";
 import { PrintShopHeading } from "@/components/PrintShopHeading";
 import { DateInput } from "@/components/DateInput";
+import { startRange } from "@/lib/default-range";
+import { presetRange } from "@/lib/analytics-window";
 import { fmtDate } from "@/lib/date-format";
 import {
   AccountsReportTab,
@@ -91,7 +93,7 @@ export default function CraftReports() {
 
   // Dates read after mount, or the server and client render different defaults.
   const [range, setRange] = useState({ from: "", to: "" });
-  useEffect(() => { setRange({ from: daysAgoISO(29), to: todayISO() }); }, []);
+  useEffect(() => { setRange(startRange({ from: daysAgoISO(29), to: todayISO() })); }, []);
 
   const [purchases, setPurchases] = useState<PurchasesByPartyRow[]>([]);
   const [jobWork, setJobWork] = useState<JobWorkByProcessRow[]>([]);
@@ -170,6 +172,7 @@ export default function CraftReports() {
             {[7, 30, 90, 365].map((d) => (
               <Button key={d} size="sm" variant="ghost" onClick={() => setQuick(d)} className="h-7 px-2 text-xs">{d}d</Button>
             ))}
+            <Button size="sm" variant="ghost" onClick={() => setRange(presetRange("month"))} className="h-7 px-2 text-xs">This month</Button>
             <Button size="sm" variant="ghost" onClick={setAll} disabled={allBusy} className="h-7 px-2 text-xs">All</Button>
           </div>
         </div>

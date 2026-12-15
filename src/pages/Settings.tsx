@@ -7,6 +7,7 @@ import {
   DATE_FORMATS, TIME_FORMATS, DEFAULT_DATE_FORMAT, DEFAULT_TIME_FORMAT, fmtDate, fmtDateTime, getDatePrefs, isDateFormat,
   type DateFormatId, type TimeFormatId,
 } from "@/lib/date-format";
+import { DEFAULT_RANGE_OPTIONS, defaultRangeOf, type DefaultRange } from "@/lib/default-range";
 import { useNavigate } from "react-router-dom";
 import { leaveDeletedShop, refreshShops } from "@/lib/deviceSession";
 import { useTranslation } from "react-i18next";
@@ -110,6 +111,8 @@ export default function Settings() {
   const [productLook, setProductLook] = useState(false);
   const [dateFormat, setDateFormat] = useState<string>(DEFAULT_DATE_FORMAT);
   const [timeFormat, setTimeFormat] = useState<string>(DEFAULT_TIME_FORMAT);
+  /** What From / To open on everywhere; null = each page's own. */
+  const [dateRangeStart, setDateRangeStart] = useState<DefaultRange | null>(null);
   const [showCostInPos, setShowCostInPos] = useState(false);
   const [costBasis, setCostBasis] = useState<PosCostBasis>("average");
   // Custom order numbering. A blank next-number keeps the automatic code, so
@@ -179,6 +182,7 @@ export default function Settings() {
       setProductLook(!!currentShop.product_look_enabled);
       setDateFormat(isDateFormat(currentShop.date_format) ? currentShop.date_format : DEFAULT_DATE_FORMAT);
       setTimeFormat(currentShop.time_format === "24h" ? "24h" : DEFAULT_TIME_FORMAT);
+      setDateRangeStart(defaultRangeOf(currentShop.default_date_range));
       setShowCostInPos(!!currentShop.show_cost_in_pos);
       setCostBasis(posCostBasis(currentShop.pos_cost_basis));
       setReceiptPrefix(currentShop.receipt_prefix ?? "");
@@ -296,6 +300,7 @@ export default function Settings() {
         product_look_enabled: productLook,
         date_format: dateFormat,
         time_format: timeFormat,
+        default_date_range: dateRangeStart,
       });
       if (!res.ok) return toast.error(res.error ?? "Failed");
     } catch (e) {
@@ -630,6 +635,20 @@ export default function Settings() {
                   <p className="text-[11px] text-muted-foreground">
                     How dates are shown and typed everywhere — lists, forms, reports and receipts. For example:{" "}
                     <b>{fmtDateTime(SAMPLE_DATE, dateFormat as DateFormatId, timeFormat as TimeFormatId)}</b>.
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="date-range-start">Date filters open on</Label>
+                  <Select value={dateRangeStart ?? "own"} onValueChange={(v) => setDateRangeStart(defaultRangeOf(v))} disabled={!canEditShop}>
+                    <SelectTrigger id="date-range-start"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="own">Each page&apos;s own dates</SelectItem>
+                      {DEFAULT_RANGE_OPTIONS.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    What From and To show when you open a page with a date filter: sales, reports, ledger, expenses, accounts and the rest.
+                    You can still change the dates on the page. &quot;Each page&apos;s own dates&quot; opens Sales on today and Reports on the last 30 days.
                   </p>
                 </div>
               </Card>

@@ -12,9 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { CsvColumn } from "@/lib/csv";
-import { formatQty } from "@/lib/format";
+import { formatAmount, formatQty } from "@/lib/format";
 import { fmtDate } from "@/lib/date-format";
-import { areaKey, areaOf, areaOptions } from "@/lib/party-location";
+import { areaKey, areaOf, areaOptions, locationText } from "@/lib/party-location";
 import { partyNumberLabel } from "@/lib/party-number";
 import { Failed, Loading, useReport, type MoreReportProps } from "@/components/reports/MoreReports";
 import type { AreaCustomerRow, SupplierPurchaseRow, SupplierPurchasesReport } from "@/lib/more-reports";
@@ -496,7 +496,7 @@ const NOTES = ["5000", "1000", "500", "100", "50", "20", "10"];
  * on their open bills). Below it, empty boxes for his expenses and the cash he
  * brings back. Laid out on the paper sheet shops already use (no CNIC column).
  */
-export function RecoveryReport({ api, ui, formatMoney, cur, fromISO, toISO }: MoreReportProps) {
+export function RecoveryReport({ api, ui, cur, fromISO, toISO }: MoreReportProps) {
   const { Toolbar, Empty } = ui;
   const { data, error, loading } = useReport(
     () => (api.areas ? api.areas(fromISO, toISO) : Promise.resolve(NO_AREAS)),
@@ -506,7 +506,6 @@ export function RecoveryReport({ api, ui, formatMoney, cur, fromISO, toISO }: Mo
   const rows = data ?? NO_AREAS;
   const owing = useMemo(() => rows.filter((r) => r.owed_now > 0.005), [rows]);
   const areas = useMemo(() => areaOptions(owing), [owing]);
-  const m = (n: number) => formatMoney(n, cur);
 
   if (loading) return <Loading />;
   if (error) return <Failed msg={error} />;
@@ -517,11 +516,14 @@ export function RecoveryReport({ api, ui, formatMoney, cur, fromISO, toISO }: Mo
   const total = r2(people.reduce((a, r) => a + r.owed_now, 0));
   const areaLabel = area === NO_ADDRESS ? "No address yet" : areas.find((a) => a.key === area)?.label ?? "All areas";
   const today = fmtDate(new Date());
+  // The area is written at the top of the sheet, so a row under it only needs
+  // the address: every line saved is a customer more on the page.
+  const place = (r: AreaCustomerRow) => (area && area !== NO_ADDRESS && r.address ? r.address : locationText(r)) || "—";
   const cols: CsvColumn<AreaCustomerRow>[] = [
     { header: "S.No", value: (r) => people.indexOf(r) + 1 },
     { header: "Customer ID", value: (r) => r.party_number ?? "" },
     { header: "Customer", value: (r) => r.name },
-    { header: "Address", value: (r) => [r.address, r.city].filter(Boolean).join(", ") },
+    { header: "Address", value: (r) => locationText(r) },
     { header: "Mobile", value: (r) => r.phone ?? "" },
     { header: "Total amount", value: (r) => money2(r.owed_now) },
     { header: "Received amount", value: () => "" },
@@ -545,7 +547,7 @@ export function RecoveryReport({ api, ui, formatMoney, cur, fromISO, toISO }: Mo
         </select>
         <span className="text-xs text-muted-foreground">Only customers who owe today. The last date is the earliest due date on their unpaid bills.</span>
       </div>
-      <Card className="shadow-card p-4">
+      <Card className="recovery-sheet shadow-card p-4">
         <Toolbar title="Recovery sheet" rows={people} columns={cols} filename={`recovery_${areaLabel.replace(/[^\p{L}\p{N}]+/gu, "_")}`} />
         <div className="mt-2 flex flex-wrap justify-between gap-2 text-sm">
           <span><span className="text-muted-foreground">Area:</span> <b>{areaLabel}</b></span>
@@ -556,14 +558,14 @@ export function RecoveryReport({ api, ui, formatMoney, cur, fromISO, toISO }: Mo
           <div className="mt-3 overflow-x-auto">
             <Table>
               <TableHeader><TableRow>
-                <TableHead className="w-10">S.No</TableHead>
-                <TableHead className="w-20">Customer ID</TableHead>
+                <TableHead className="w-10">No</TableHead>
+                <TableHead className="w-16">ID</TableHead>
                 <TableHead>Customer</TableHead>
                 <TableHead>Address</TableHead>
                 <TableHead>Mobile</TableHead>
-                <TableHead className="text-right">Total amount</TableHead>
-                <TableHead className="text-right w-32">Received amount</TableHead>
-                <TableHead className="w-28">Recovery last date</TableHead>
+                <TableHead className="text-right">Amount ({cur})</TableHead>
+                <TableHead className="w-24">Received</TableHead>
+                <TableHead className="w-24">Last date</TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {people.map((r, i) => (
@@ -571,16 +573,16 @@ export function RecoveryReport({ api, ui, formatMoney, cur, fromISO, toISO }: Mo
                     <TableCell className="tabular-nums">{i + 1}</TableCell>
                     <TableCell className="tabular-nums">{partyNumberLabel(r.party_number)}</TableCell>
                     <TableCell className="font-medium">{r.name}</TableCell>
-                    <TableCell>{[r.address, r.city].filter(Boolean).join(", ") || "—"}</TableCell>
+                    <TableCell>{place(r)}</TableCell>
                     <TableCell className="tabular-nums">{r.phone ?? ""}</TableCell>
-                    <TableCell className={`${NUM} font-semibold`}>{m(r.owed_now)}</TableCell>
+                    <TableCell className={`${NUM} font-semibold`}>{formatAmount(r.owed_now, cur)}</TableCell>
                     <TableCell className="border-l" />
                     <TableCell className="border-l tabular-nums">{r.due_date ? fmtDate(r.due_date) : ""}</TableCell>
                   </TableRow>
                 ))}
                 <TableRow className="font-bold">
                   <TableCell colSpan={5} className="text-right">Total amount</TableCell>
-                  <TableCell className={NUM}>{m(total)}</TableCell>
+                  <TableCell className={NUM}>{formatAmount(total, cur)}</TableCell>
                   <TableCell className="border-l" />
                   <TableCell className="border-l" />
                 </TableRow>
@@ -588,7 +590,7 @@ export function RecoveryReport({ api, ui, formatMoney, cur, fromISO, toISO }: Mo
             </Table>
           </div>
         )}
-        <div className="mt-6 grid grid-cols-2 gap-8 text-sm break-inside-avoid">
+        <div className="mt-6 print:mt-2 grid grid-cols-2 gap-8 text-sm break-inside-avoid">
           <table className="w-full max-w-xs border-collapse self-start">
             <tbody>
               <tr><td className={`${box} text-center font-semibold`} colSpan={2}>Expenses</td></tr>

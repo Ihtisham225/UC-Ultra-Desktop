@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DateInput } from "@/components/DateInput";
+import { ALL_DATES, startRange } from "@/lib/default-range";
 import { fmtDateTime } from "@/lib/date-format";
 
 // Infinite scroll: each batch is appended as the end of the list comes into view.
@@ -68,8 +69,8 @@ export default function Activity() {
   const [group, setGroup] = useState(ANY);
   const [actor, setActor] = useState(ANY);
   const [severity, setSeverity] = useState(ANY);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [from, setFrom] = useState(() => startRange(ALL_DATES).from);
+  const [to, setTo] = useState(() => startRange(ALL_DATES).to);
 
   const query = useMemo(() => ({
     group: group === ANY ? undefined : group,

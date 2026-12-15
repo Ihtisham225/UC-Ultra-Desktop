@@ -57,6 +57,7 @@ import { useAddNew } from "@/hooks/useAddNew";
 import { useDaybookHandoff } from "@/hooks/useDaybookHandoff";
 import type { DaybookEntryDto } from "@/lib/daybookTypes";
 import { DateInput } from "@/components/DateInput";
+import { ALL_DATES, startRange } from "@/lib/default-range";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
 import { partyNumberLabel, partyNumberMatches } from "@/lib/party-number";
 
@@ -235,9 +236,12 @@ export default function Debts() {
   const [filter, setFilter] = useState<"all" | Direction>("all");
   const [search, setSearch] = useState("");
   // Global search lands here with `?q=<name>`: search the ledger for them.
-  useLandingParams(["q"] as const, ({ q }) => { if (q) setSearch(q); });
+  useLandingParams(["q"] as const, ({ q }) => {
+    // Looked up by name: their account shows whenever it last moved.
+    if (q) { setSearch(q); setRange(ALL_DATES); }
+  });
   /** Accounts with an entry or a payment in these days; both empty = everything. */
-  const [range, setRange] = useState<{ from: string; to: string }>({ from: "", to: "" });
+  const [range, setRange] = useState<{ from: string; to: string }>(() => startRange(ALL_DATES));
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Debt | null>(null);
@@ -595,6 +599,7 @@ export default function Debts() {
 
     const theirs = groups.filter((g) => g.party_id === partyId);
     if (name) setSearch(name);
+    setRange(ALL_DATES);
     // Their open account first; the one facing the way their role usually runs breaks a tie.
     const usual: Direction = role === "supplier" ? "i_owe" : "owed_to_me";
     const pick = [...theirs].sort((a, b) =>

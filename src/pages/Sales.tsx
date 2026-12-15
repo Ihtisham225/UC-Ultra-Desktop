@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useShop } from "@/contexts/ShopContext";
 import { Card } from "@/components/ui/card";
 import { RowActions } from "@/components/RowActions";
-import { Plus, Receipt as ReceiptIcon, ChevronRight, Eye, Undo2, Trash2, Pencil, Truck, Search, X } from "lucide-react";
+import { Plus, Receipt as ReceiptIcon, ChevronRight, Eye, Undo2, Trash2, Pencil, Truck, Search, X, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,6 +38,13 @@ import { EditSaleDialog, type EditableSale, type EditableProduct } from "@/compo
 import { soldAs, formatSoldQuantity } from "@/lib/sale-units";
 import { useAddNew } from "@/hooks/useAddNew";
 import { DateInput } from "@/components/DateInput";
+import { startRange } from "@/lib/default-range";
+import { presetRange } from "@/lib/analytics-window";
+import { BillProfitText } from "@/components/BillProfitText";
+import { useStoreLocks } from "@/components/security/StoreLock";
+import { useProfitBasis } from "@/hooks/useProfitBasis";
+import { billProfit, type BillProfit } from "@/lib/bill-profit";
+import { POS_MARGIN_LOCK } from "@/lib/store-locks";
 import { fmtDateTime } from "@/lib/date-format";
 
 /**
@@ -147,6 +154,7 @@ export default function Sales() {
   const { data: allSaleItems, loading: itemsLoading } = useLocalStore<any>("sale_items", currentShop?.id);
   const { data: allOilChanges, loading: oilLoading } = useLocalStore<any>("oil_changes", currentShop?.id);
   const { data: allReturns } = useLocalStore<any>("sale_returns", currentShop?.id);
+  const { data: allReturnItems } = useLocalStore<any>("sale_return_items", currentShop?.id);
   // A cached sale row only has the legacy single payment_method, so the tender
   // lines (and the account names) are joined on from their own tables.
   const { data: allPayments } = useLocalStore<any>("sale_payments", currentShop?.id);
@@ -169,8 +177,11 @@ export default function Sales() {
     ).map((s) => {
       const items = allSaleItems.filter((i: any) => i.sale_id === s.id);
       const totalQty = items.reduce((sum: number, it: any) => sum + Number(it.quantity || 0), 0);
-      const saleReturns = allReturns.filter((r: any) => r.sale_id === s.id);
-      const returnedQty = saleReturns.reduce((sum: number, r: any) => sum + Number(r.quantity || 0), 0);
+      // How much came back is on the return's LINES; the return itself has no quantity.
+      const returnIds = new Set(allReturns.filter((r: any) => r.sale_id === s.id).map((r: any) => r.id));
+      const returnedQty = returnIds.size
+        ? allReturnItems.filter((i: any) => returnIds.has(i.return_id)).reduce((sum: number, i: any) => sum + Number(i.quantity || 0), 0)
+        : 0;
       let returnStatus: ReturnStatus = "none";
       if (returnedQty > 0) returnStatus = returnedQty >= totalQty ? "full" : "partial";
       const payments = allPayments
@@ -194,12 +205,12 @@ export default function Sales() {
         has_oil_change: oilSaleIds.has(s.id),
       };
     });
-  }, [allSalesRaw, allSaleItems, allReturns, allPayments, allAccounts, allParties, allLegacyCustomers, oilSaleIds]);
+  }, [allSalesRaw, allSaleItems, allReturns, allReturnItems, allPayments, allAccounts, allParties, allLegacyCustomers, oilSaleIds]);
 
-  // The list opens on today. A shop that has been trading a while has
-  // thousands of bills and the counter almost always wants the current day;
-  // anything older is one date change away.
-  const [range, setRange] = useState(() => dayRange(0));
+  // The list opens on today, unless the shop chose another start (Settings →
+  // Shop). A shop that has been trading a while has thousands of bills and the
+  // counter almost always wants the current day.
+  const [range, setRange] = useState(() => startRange(dayRange(0)));
   /** What's typed in the search box, and the settled value the list filters on. */
   const [searchText, setSearchText] = useState("");
   const [query, setQuery] = useState("");
@@ -255,6 +266,23 @@ export default function Sales() {
     return inRange.slice(0, page * pageSize);
   }, [inRange, page, pageSize]);
 
+  // Profit per bill: for those who may see it, and behind the owner's code when
+  // the margin is locked (Settings → Security).
+  const locks = useStoreLocks();
+  const canProfit = hasPerm("profit", "view");
+  const profitClosed = locks.isClosed(POS_MARGIN_LOCK);
+  const basis = useProfitBasis(currentShop?.id);
+  const profits = useMemo(() => {
+    const map = new Map<string, BillProfit>();
+    if (!basis || !canProfit || profitClosed) return map;
+    for (const s of sales) {
+      map.set(s.id, billProfit(
+        { total: s.total, tax: s.tax, items: s.sale_items, returns: basis.returns.get(s.id) },
+        basis.costs, basis.serviceIds,
+      ));
+    }
+    return map;
+  }, [sales, basis, canProfit, profitClosed]);
 
   const cur = currentShop?.currency ?? "USD";
 
@@ -401,6 +429,10 @@ export default function Sales() {
       { header: "Payment", value: (r) => (r.payments?.length ? r.payments.map((p) => `${p.account_name} ${p.amount}`).join(" | ") : r.payment_method) },
       { header: "Balance due", value: (r) => ((r.balance_due ?? 0) > 0 ? (r.balance_due ?? 0).toFixed(2) : "") },
       { header: "Total", value: (r) => r.total },
+      ...(profits.size ? [
+        { header: "Profit", value: (r: Sale) => profits.get(r.id)?.profit.toFixed(2) ?? "" },
+        { header: "Profit %", value: (r: Sale) => profits.get(r.id)?.percent ?? "" },
+      ] : []),
       { header: "Status", value: (r) => r.returnStatus },
     ]);
     toast.success(t("bulk.exported", { count: rows.length }));
@@ -491,6 +523,7 @@ export default function Sales() {
             <Button variant="outline" size="sm" onClick={() => { setPage(1); setRange(dayRange(1)); }}>Yesterday</Button>
             <Button variant="outline" size="sm" onClick={() => { setPage(1); setRange(lastDays(7)); }}>Last 7 days</Button>
             <Button variant="outline" size="sm" onClick={() => { setPage(1); setRange(lastDays(30)); }}>Last 30 days</Button>
+            <Button variant="outline" size="sm" onClick={() => { setPage(1); setRange(presetRange("month")); }}>This month</Button>
             <Button variant="ghost" size="sm" onClick={() => { setPage(1); setRange({ from: "", to: "" }); }}>All time</Button>
           </div>
         </div>
@@ -531,6 +564,11 @@ export default function Sales() {
                 aria-label="select all"
               />
               <span className="text-xs text-muted-foreground">{t("common.select")}</span>
+              {profitClosed && canProfit && (
+                <Button variant="outline" size="sm" className="ms-auto h-7" onClick={() => void locks.unlock("the profit on each bill", true)}>
+                  <Lock className="size-3.5 me-1.5" /> Show profit
+                </Button>
+              )}
             </div>
             <ul className="divide-y">
               {sales.map((s) => (
@@ -576,8 +614,11 @@ export default function Sales() {
                         )}
                       </div>
                     </button>
-                    <div className={`text-lg font-bold tabular-nums ${s.returnStatus === "full" ? "line-through text-muted-foreground" : ""}`}>
-                      {formatMoney(s.total, cur)}
+                    <div className="text-end">
+                      <div className={`text-lg font-bold tabular-nums ${s.returnStatus === "full" ? "line-through text-muted-foreground" : ""}`}>
+                        {formatMoney(s.total, cur)}
+                      </div>
+                      <BillProfitText label="Profit" value={profits.get(s.id)} formatMoney={(n) => formatMoney(n, cur)} />
                     </div>
                     <RowActions
                       actions={[

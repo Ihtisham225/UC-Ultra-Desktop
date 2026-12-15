@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
+import { ALL_DATES, startRange } from "@/lib/default-range";
 import { formatMoney } from "@/lib/format";
 import { fmtDate } from "@/lib/date-format";
 import { partyNumberLabel } from "@/lib/party-number";
@@ -74,7 +75,7 @@ export function PersonLedgerDialog({
   /** Opens the bill (sale receipt or purchase voucher) behind a line. */
   onOpenBill?: (bill: { sale_id: string | null; purchase_id: string | null }) => void;
 }) {
-  const [range, setRange] = useState({ from: "", to: "" });
+  const [range, setRange] = useState(() => startRange(ALL_DATES));
   const [kind, setKind] = useState<KindFilter>("all");
   const [search, setSearch] = useState("");
 

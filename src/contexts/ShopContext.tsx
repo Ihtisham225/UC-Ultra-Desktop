@@ -3,6 +3,7 @@ import { getSession, subscribe, switchToShop, refreshShops } from "@/lib/deviceS
 import { onSynced } from "@/lib/syncEngine";
 import type { DeviceShop, ShopRole } from "@/lib/apiClient";
 import { setDatePrefs } from "@/lib/date-format";
+import { setDefaultRange } from "@/lib/default-range";
 import { setPrintHeader } from "@/lib/print-header";
 
 export type { ShopRole };
@@ -38,6 +39,8 @@ export const ShopProvider = ({ children }: { children: ReactNode }) => {
   // the web arrives with the next shop refresh; screens pick it up as they
   // re-render (Settings here reloads the window instead).
   setDatePrefs(state.currentShop?.date_format, state.currentShop?.time_format);
+  // Same reason: a page's From / To read it in their first render.
+  setDefaultRange(state.currentShop?.default_date_range);
   // Same reason: what heads every print is read by plain print builders.
   setPrintHeader(state.currentShop?.print_header, state.currentShop?.logo_url);
 

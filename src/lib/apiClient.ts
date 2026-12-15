@@ -172,6 +172,8 @@ export interface DeviceShop {
   /** Settings → Shop → Date & time (lib/date-format); null = the default. */
   date_format?: string | null;
   time_format?: string | null;
+  /** Settings → Shop: what From / To open on everywhere; null = each page's own (lib/default-range). */
+  default_date_range?: string | null;
   /** Cheques on the khata (Settings → Shop). */
   cheques_enabled?: boolean;
   /** Days before a cheque's date that it shows as due. */
