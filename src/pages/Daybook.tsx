@@ -1,3 +1,4 @@
+import { partyNumberLabel } from "@/lib/party-number";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { isHandicraft } from "@/lib/handicraft";
@@ -438,7 +439,7 @@ export default function Daybook() {
                 <SelectContent>
                   <SelectItem value={ALL}>Everyone on the register</SelectItem>
                   {parties.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                    <SelectItem key={p.id} value={p.id}>{p.name} {partyNumberLabel(p.party_number)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>

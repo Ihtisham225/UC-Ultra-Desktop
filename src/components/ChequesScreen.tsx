@@ -408,7 +408,7 @@ function LinkFields({
             <PartySelect
               value={partyId}
               onChange={setPartyId}
-              options={options.parties.map((p) => ({ id: p.id, name: `${p.name}${p.is_customer && p.is_supplier ? " (customer & supplier)" : p.is_supplier ? " (supplier)" : " (customer)"}`, phone: p.phone }))}
+              options={options.parties.map((p) => ({ id: p.id, party_number: p.party_number, name: `${p.name}${p.is_customer && p.is_supplier ? " (customer & supplier)" : p.is_supplier ? " (supplier)" : " (customer)"}`, phone: p.phone }))}
               placeholder="Choose a customer or supplier"
               emptyLabel={null}
               className="w-full"
@@ -424,7 +424,7 @@ function LinkFields({
               <PartySelect
                 value={ledgerKey}
                 onChange={setLedgerKey}
-                options={options.ledgers.map((l) => ({ id: l.key, name: `${l.name} — ${direction === "received" ? "owes you" : "you owe"} ${formatMoney(l.remaining, currency)}`, phone: l.phone }))}
+                options={options.ledgers.map((l) => ({ id: l.key, party_number: l.party_number, name: `${l.name} — ${direction === "received" ? "owes you" : "you owe"} ${formatMoney(l.remaining, currency)}`, phone: l.phone }))}
                 placeholder="Choose a ledger"
                 emptyLabel={null}
                 className="w-full"

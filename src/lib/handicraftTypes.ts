@@ -9,6 +9,8 @@ import type { ChallanKindValue } from "@/lib/handicraft";
 
 export interface PartyOption {
   id: string;
+  /** Their ID in this shop (lib/party-number). */
+  party_number?: number | null;
   name: string;
   city: string | null;
   is_supplier: boolean;

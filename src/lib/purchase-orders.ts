@@ -66,6 +66,7 @@ export interface PoProductOption {
 
 export interface PoSupplierOption {
   id: string;
+  party_number?: number | null;
   name: string;
   phone: string | null;
   /** Hidden from the picker unless already chosen (PartySelect). */

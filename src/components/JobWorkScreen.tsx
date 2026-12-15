@@ -1,3 +1,4 @@
+import { partyNumberLabel } from "@/lib/party-number";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
 import { toast } from "sonner";
@@ -491,7 +492,7 @@ export default function JobWorkScreen({ kind }: { kind: ChallanKindValue }) {
               <SelectContent>
                 <SelectItem value={ALL}>All {copy.partyPlural.toLowerCase()}</SelectItem>
                 {parties.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>{p.name}{p.city ? ` — ${p.city}` : ""}</SelectItem>
+                  <SelectItem key={p.id} value={p.id}>{p.name} {partyNumberLabel(p.party_number)}{p.city ? ` — ${p.city}` : ""}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -871,7 +872,7 @@ export default function JobWorkScreen({ kind }: { kind: ChallanKindValue }) {
                     <SelectTrigger><SelectValue placeholder={`Choose a ${copy.party.toLowerCase()}`} /></SelectTrigger>
                     <SelectContent>
                       {(processors.length ? processors : parties).map((p) => (
-                        <SelectItem key={p.id} value={p.id}>{p.name}{p.city ? ` — ${p.city}` : ""}</SelectItem>
+                        <SelectItem key={p.id} value={p.id}>{p.name} {partyNumberLabel(p.party_number)}{p.city ? ` — ${p.city}` : ""}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>

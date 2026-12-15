@@ -21,6 +21,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { DateRangeFilter } from "@/components/DateRangeFilter";
 import { formatMoney } from "@/lib/format";
 import { fmtDate } from "@/lib/date-format";
+import { partyNumberLabel } from "@/lib/party-number";
 import {
   balanceWords,
   buildLedgerStatement,
@@ -78,6 +79,7 @@ export function PersonLedgerDialog({
   const [search, setSearch] = useState("");
 
   const st = useMemo(() => buildLedgerStatement(debts, payments, side), [debts, payments, side]);
+  const partyNumber = debts.find((d) => d.party_number)?.party_number;
   const m = (n: number) => formatMoney(n, currency);
 
   const opening = range.from ? openingBefore(st.lines, range.from) : 0;
@@ -105,7 +107,7 @@ export function PersonLedgerDialog({
         {/* Who, and where the account stands. */}
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border p-4 -mt-4">
           <div className="min-w-0">
-            <div className="text-xl font-bold tracking-tight truncate">{name}</div>
+            <div className="text-xl font-bold tracking-tight truncate">{name}{partyNumber ? <span className="ms-2 text-sm font-medium text-muted-foreground">{partyNumberLabel(partyNumber)}</span> : null}</div>
             <div className="text-sm text-muted-foreground flex items-center gap-1.5">
               {phone ? (<><Phone className="size-3.5" /> {phone}</>) : "No phone number"}
             </div>

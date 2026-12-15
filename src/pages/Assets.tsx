@@ -40,7 +40,7 @@ interface AssetDto {
 type Ok<T = object> = { ok: boolean; error?: string } & Partial<T>;
 const afterWrite = <T,>(p: Promise<T>) => p.then(async (r) => { void syncNow().catch(() => {}); return r; });
 const listAssetsAction = () => rpc<AssetDto[]>("listAssetsAction");
-const listSuppliersAction = () => rpc<{ id: string; name: string; phone: string | null }[]>("listSuppliersAction");
+const listSuppliersAction = () => rpc<{ id: string; party_number?: number | null; name: string; phone: string | null }[]>("listSuppliersAction");
 const saveAssetAction = (d: unknown) => afterWrite(rpc<Ok<{ id: string }>>("saveAssetAction", d));
 const disposeAssetAction = (d: unknown) => afterWrite(rpc<Ok<{ gain: number | null }>>("disposeAssetAction", d));
 const reopenAssetAction = (id: string) => afterWrite(rpc<Ok>("reopenAssetAction", id));
@@ -96,7 +96,7 @@ export default function Assets() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [details, setDetails] = useState<AssetDto | null>(null);
   const [disposing, setDisposing] = useState<{ asset: AssetDto; kind: "sold" | "written_off"; date: string; amount: string; account_id: string | null; note: string } | null>(null);
-  const [suppliers, setSuppliers] = useState<{ id: string; name: string; phone: string | null }[]>([]);
+  const [suppliers, setSuppliers] = useState<{ id: string; party_number?: number | null; name: string; phone: string | null }[]>([]);
   const [busy, setBusy] = useState(false);
   const [showGone, setShowGone] = useState(false);
 
@@ -111,7 +111,7 @@ export default function Assets() {
   }, []);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    listSuppliersAction().then((s) => setSuppliers(s.map((x) => ({ id: x.id, name: x.name, phone: x.phone })))).catch(() => {});
+    listSuppliersAction().then((s) => setSuppliers(s.map((x) => ({ id: x.id, party_number: x.party_number, name: x.name, phone: x.phone })))).catch(() => {});
   }, []);
 
   const inUse = rows.filter((r) => r.status === "active");

@@ -1,3 +1,4 @@
+import { partyNumberLabel } from "@/lib/party-number";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
@@ -448,7 +449,7 @@ export default function MaterialPurchases() {
                 <SelectItem value={ALL}>All parties</SelectItem>
                 {parties.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
-                    {p.name}{p.city ? ` — ${p.city}` : ""}
+                    {p.name} {partyNumberLabel(p.party_number)}{p.city ? ` — ${p.city}` : ""}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -653,7 +654,7 @@ export default function MaterialPurchases() {
                     <SelectTrigger><SelectValue placeholder="Choose a party" /></SelectTrigger>
                     <SelectContent>
                       {materialSuppliers.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>{p.name}{p.city ? ` — ${p.city}` : ""}</SelectItem>
+                        <SelectItem key={p.id} value={p.id}>{p.name} {partyNumberLabel(p.party_number)}{p.city ? ` — ${p.city}` : ""}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>

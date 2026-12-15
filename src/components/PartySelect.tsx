@@ -5,9 +5,12 @@ import {
   Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList,
 } from "@/components/ui/command";
 import { Check, ChevronsUpDown } from "lucide-react";
+import { partyFilter, partyNumberLabel } from "@/lib/party-number";
 
 export interface PartyOptionLite {
   id: string;
+  /** Their ID in this shop — shown, and searchable. */
+  party_number?: number | null;
   name: string;
   phone?: string | null;
   /** Archived parties are left out of the list — unless already chosen, so an old record still shows who it names. */
@@ -18,8 +21,8 @@ export interface PartyOptionLite {
  * A searchable party picker for forms that used to use a plain <Select>.
  *
  * A shop with a few hundred parties turns a plain dropdown into a scroll
- * hunt, so this filters as you type — on the phone number too, which is how
- * the counter usually knows a person apart when two share a name.
+ * hunt, so this filters as you type — on the ID and the phone number too, which
+ * is how the counter knows a person apart when two share a name.
  */
 export function PartySelect({
   value, onChange, options, placeholder = "Select…", emptyLabel = "None", className, step, onPicked,
@@ -65,6 +68,7 @@ export function PartySelect({
         >
           <span className={selected ? "truncate" : "truncate text-muted-foreground"}>
             {selected ? selected.name : placeholder}
+            {selected?.party_number ? <span className="ms-1.5 text-xs text-muted-foreground">{partyNumberLabel(selected.party_number)}</span> : null}
           </span>
           <ChevronsUpDown className="size-4 opacity-50 shrink-0 ms-2" />
         </Button>
@@ -85,11 +89,9 @@ export function PartySelect({
             list keeps it rather than taking whoever is listed first. */}
         <Command
           defaultValue={selected ? `${selected.name} ${selected.phone ?? ""} ${selected.id}` : emptyLabel ?? undefined}
-          filter={(itemValue, search) =>
-            itemValue.toLowerCase().includes(search.toLowerCase()) ? 1 : 0
-          }
+          filter={partyFilter}
         >
-          <CommandInput placeholder="Search by name or phone…" />
+          <CommandInput placeholder="Search by name, phone or ID…" />
           <CommandList>
             <CommandEmpty>No match.</CommandEmpty>
             <CommandGroup>
@@ -107,10 +109,12 @@ export function PartySelect({
                   key={o.id}
                   // cmdk matches on this string, so the phone is searchable too.
                   value={`${o.name} ${o.phone ?? ""} ${o.id}`}
+                  keywords={[String(o.party_number ?? "")]}
                   onSelect={() => choose(o.id)}
                 >
                   <Check className={`size-4 me-2 ${value === o.id ? "opacity-100" : "opacity-0"}`} />
                   <span className="truncate">{o.name}</span>
+                  {o.party_number ? <span className="ms-1.5 text-xs text-muted-foreground shrink-0">{partyNumberLabel(o.party_number)}</span> : null}
                   {o.is_archived && <span className="ms-2 text-[10px] uppercase text-muted-foreground shrink-0">Archived</span>}
                   {o.phone && (
                     <span className="ms-auto text-xs text-muted-foreground shrink-0">{o.phone}</span>
