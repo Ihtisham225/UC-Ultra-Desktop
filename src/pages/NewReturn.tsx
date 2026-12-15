@@ -10,11 +10,13 @@ import { PartySelect } from "@/components/PartySelect";
 import { CustomerPicker, type CustomerLite } from "@/components/CustomerPicker";
 import { ReturnReceiptDialog } from "@/components/ReturnReceiptDialog";
 import type { ReturnSlip } from "@/lib/return-receipt";
+import type { ReturnLedgerInfo } from "@/lib/return-ledger";
 import { averageCosts } from "@/lib/pnl";
 import { useLocalStore } from "@/hooks/useLocalStore";
 import { useProductsWithVariants } from "@/hooks/useProductsWithVariants";
 import { useAddNew } from "@/hooks/useAddNew";
-import { syncNow } from "@/lib/syncEngine";
+import { pushNow, syncNow } from "@/lib/syncEngine";
+import { withinDeadline } from "@/lib/connectivity";
 import { bulkUpsertLocal, notifyChange } from "@/lib/localDb";
 import { focusSoon } from "@/lib/checkout-keys";
 import { useCheckoutMode } from "@/components/appearance/useCheckoutMode";
@@ -106,6 +108,12 @@ export default function NewReturn() {
     }
   };
 
+  /** What the customer owes. A credit bill just rung up here must reach the server first. */
+  const ledgerInfo = useCallback(async (customerId: string | null, saleId: string | null) => {
+    await withinDeadline(pushNow(), 6000).catch(() => {});
+    return rpc<ReturnLedgerInfo | null>("getReturnLedgerAction", customerId, saleId);
+  }, []);
+
   const openSlip = async (id: string) => {
     const s = await rpc<ReturnSlip | null>("getReturnReceiptAction", id).catch(() => null);
     if (s) setSlip(s);
@@ -122,6 +130,7 @@ export default function NewReturn() {
         renderCustomer={(onChange, chain) => <ReturnCustomerField onChange={onChange} chain={chain} />}
         submit={(input) => saveVia("createStandaloneReturnAction", input)}
         searchBills={searchBills}
+        ledgerInfo={ledgerInfo}
         onSaved={(id) => void openSlip(id)}
         renderSupplier={(onChange, chain) => <ReturnSupplierField onChange={onChange} chain={chain} parties={localParties} />}
         submitSupplier={(input) => saveVia("createStandaloneSupplierReturnAction", input)}

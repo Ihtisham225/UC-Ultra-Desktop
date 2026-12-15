@@ -8,6 +8,8 @@
  */
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Label } from "@/components/ui/label";
+import { formatMoney } from "@/lib/format";
+import { returnLedgerEffect } from "@/lib/return-ledger";
 
 export interface ReturnProductOption {
   product_id: string;
@@ -185,5 +187,44 @@ export function RefundToToggle({
       />
       {ledgerDisabledReason && <p className="text-xs text-muted-foreground">{ledgerDisabledReason}</p>}
     </div>
+  );
+}
+
+/**
+ * Under the refund-to toggle: what the choice does to the customer's balance.
+ * Cash while they still owe is allowed, but said out loud — it hands money
+ * back and leaves the debt where it was.
+ */
+export function ReturnLedgerNote({ toLedger, refund, owes, name, currency }: {
+  toLedger: boolean;
+  refund: number;
+  /** What they owe now; null when it isn't known. */
+  owes: number | null;
+  name: string;
+  currency: string;
+}) {
+  if (!toLedger) {
+    if (!owes || owes <= 0) return null;
+    return (
+      <p className="text-xs text-amber-600 dark:text-amber-400">
+        {name} owes {formatMoney(owes, currency)}. A cash refund leaves that unchanged.
+      </p>
+    );
+  }
+  if (owes === null) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        Nothing leaves the till: the amount comes off what {name} owes, and anything beyond that is a balance the shop owes them.
+      </p>
+    );
+  }
+  const { stillOwes, credit } = returnLedgerEffect(refund, owes);
+  return (
+    <p className="text-xs text-muted-foreground">
+      Nothing leaves the till. {name} owes {formatMoney(owes, currency)} now
+      {credit > 0
+        ? `; after this return they owe nothing and the shop owes them ${formatMoney(credit, currency)}.`
+        : `; after this return, ${formatMoney(stillOwes, currency)}.`}
+    </p>
   );
 }
