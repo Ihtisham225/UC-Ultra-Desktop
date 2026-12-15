@@ -12,11 +12,13 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Check, ChevronsUpDown, X } from "lucide-react";
+import { Check, ChevronsUpDown, Lock, X } from "lucide-react";
 import { format } from "date-fns";
 import type { CsvColumn } from "@/lib/csv";
 import { formatQty } from "@/lib/format";
 import { fmtDateTime } from "@/lib/date-format";
+import type { BillProfit } from "@/lib/bill-profit";
+import { BillProfitText } from "@/components/BillProfitText";
 import {
   filterOptions,
   filterSales,
@@ -50,6 +52,9 @@ export interface SalesReportRow extends SalesReportBill {
   payments?: SalesReportPayment[];
   balance_due?: number;
   customers: { name: string } | null;
+  /** What the bill earned; null / missing when this person may not see it. */
+  profit?: BillProfit | null;
+  sale_items: (SalesReportBill["sale_items"][number] & { unit_cost?: number | null })[];
 }
 
 export interface SalesReportViewProps {
@@ -62,6 +67,8 @@ export interface SalesReportViewProps {
   toDate: string;
   formatMoney: (n: number | string, c?: string) => string;
   cur: string;
+  /** The owner locked the margin: asks for their code, then loads the profit. */
+  onShowProfit?: () => void;
 }
 
 const EMPTY: SalesFilter = { category: "", brand: "", product: "" };
@@ -130,7 +137,7 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
 const lineText = (l: { product_name: string; quantity: number }, times: string) =>
   Number(l.quantity) !== 1 ? `${l.product_name} ${times}${formatQty(Number(l.quantity))}` : l.product_name;
 
-export function SalesReportView({ rows, categories, brands, ui, fromDate, toDate, formatMoney, cur }: SalesReportViewProps) {
+export function SalesReportView({ rows, categories, brands, ui, fromDate, toDate, formatMoney, cur, onShowProfit }: SalesReportViewProps) {
   const { KPI, Toolbar, Empty } = ui;
   const [filter, setFilter] = useState<SalesFilter>(EMPTY);
   const [view, setView] = useState<"bills" | "ranking">("bills");
@@ -142,6 +149,23 @@ export function SalesReportView({ rows, categories, brands, ui, fromDate, toDate
   const ranking = useMemo(() => rankSales(rows, filter, categories, brands, groupBy, sort), [rows, filter, categories, brands, groupBy, sort]);
   const match = useMemo(() => lineMatcher(filter, categories, brands), [filter, categories, brands]);
   const filtered = isFiltered(filter);
+  const showProfit = rows.some((r) => r.profit);
+  // With a filter, only the matching lines count: their value less their cost.
+  const profitOf = (r: SalesReportRow): BillProfit | null => {
+    if (!r.profit || !filtered) return r.profit ?? null;
+    const hits = r.sale_items.filter(match);
+    const value = hits.reduce((a, l) => a + Number(l.line_total), 0);
+    const profit = Math.round((value - hits.reduce((a, l) => a + Number(l.quantity) * (l.unit_cost ?? 0), 0)) * 100) / 100;
+    return {
+      profit,
+      percent: value > 0.005 ? Math.round((profit / value) * 1000) / 10 : null,
+      // A service has no cost on purpose, and the bill's own count knows that.
+      uncosted: r.profit.uncosted ? hits.filter((l) => l.unit_cost == null).length : 0,
+    };
+  };
+  const profits = showProfit ? bills.map(profitOf) : [];
+  const totalProfit = profits.reduce((a, p) => a + (p?.profit ?? 0), 0);
+  const missingCost = profits.filter((p) => p && p.uncosted > 0).length;
 
   const billColumns: CsvColumn<SalesReportRow>[] = [
     { header: "Date", value: (r) => format(new Date(r.created_at), "yyyy-MM-dd HH:mm") },
@@ -155,6 +179,11 @@ export function SalesReportView({ rows, categories, brands, ui, fromDate, toDate
     { header: "Discount", value: (r) => Number(r.discount).toFixed(2) },
     { header: "Tax", value: (r) => Number(r.tax).toFixed(2) },
     { header: "Total", value: (r) => Number(r.total).toFixed(2) },
+    ...(showProfit ? [
+      { header: "Profit", value: (r: SalesReportRow) => profitOf(r)?.profit.toFixed(2) ?? "" },
+      { header: "Profit %", value: (r: SalesReportRow) => profitOf(r)?.percent ?? "" },
+      { header: "Items with no cost", value: (r: SalesReportRow) => profitOf(r)?.uncosted || "" },
+    ] : []),
   ];
   const groupLabel = groupBy === "product" ? "Product" : groupBy === "category" ? "Category" : "Brand";
   const rankColumns: CsvColumn<RankRow>[] = [
@@ -185,13 +214,14 @@ export function SalesReportView({ rows, categories, brands, ui, fromDate, toDate
         <FilterPicker label="Brand" all="All brands" value={filter.brand} options={options.brands} onChange={(brand) => set({ brand })} />
         <FilterPicker label="Product" all="All products" value={filter.product} options={options.products} onChange={(product) => set({ product })} />
         {filtered && <Button size="sm" variant="ghost" className="h-9" onClick={() => setFilter(EMPTY)}>Clear filters</Button>}
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          {onShowProfit && <Button size="sm" variant="outline" className="h-9" onClick={onShowProfit}><Lock className="size-3.5 mr-1.5" />Show profit</Button>}
           <Segmented<"bills" | "ranking"> value={view} onChange={setView} options={[{ value: "bills", label: "Bills" }, { value: "ranking", label: "Most / least sold" }]} />
         </div>
       </Card>
       {filtered && <p className="hidden print:block text-sm">Filtered: {filterNote}</p>}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className={`grid grid-cols-2 md:grid-cols-4 gap-3 ${showProfit ? "lg:grid-cols-5" : ""}`}>
         <KPI
           label={filtered ? "Sales of selection" : "Revenue"}
           value={formatMoney(stats.revenue, cur)}
@@ -204,6 +234,13 @@ export function SalesReportView({ rows, categories, brands, ui, fromDate, toDate
         />
         <KPI label="Items sold" value={formatQty(stats.items)} />
         <KPI label="Tax collected" value={formatMoney(stats.tax, cur)} sub={`Discounts ${formatMoney(stats.discount, cur)}`} />
+        {showProfit && (
+          <KPI
+            label={filtered ? "Profit of selection" : "Profit"}
+            value={formatMoney(totalProfit, cur)}
+            sub={missingCost ? `${missingCost} bill${missingCost === 1 ? " has" : "s have"} items with no cost` : filtered ? "Before bill discounts and returns" : "After discounts and returns"}
+          />
+        )}
       </div>
 
       {view === "bills" ? (
@@ -217,6 +254,7 @@ export function SalesReportView({ rows, categories, brands, ui, fromDate, toDate
                     <TableHead>Date</TableHead><TableHead>Receipt</TableHead><TableHead>Products</TableHead><TableHead>Customer</TableHead><TableHead>Payment</TableHead>
                     {filtered && <TableHead className="text-right">Matching</TableHead>}
                     <TableHead className="text-right">Subtotal</TableHead><TableHead className="text-right">Tax</TableHead><TableHead className="text-right">Total</TableHead>
+                    {showProfit && <TableHead className="text-right">Profit</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -252,6 +290,11 @@ export function SalesReportView({ rows, categories, brands, ui, fromDate, toDate
                         <TableCell className="text-right tabular-nums">{formatMoney(r.subtotal, cur)}</TableCell>
                         <TableCell className="text-right tabular-nums">{formatMoney(r.tax, cur)}</TableCell>
                         <TableCell className="text-right tabular-nums font-semibold">{formatMoney(r.total, cur)}</TableCell>
+                        {showProfit && (
+                          <TableCell className="text-right whitespace-nowrap">
+                            <BillProfitText value={profitOf(r)} formatMoney={(n) => formatMoney(n, cur)} />
+                          </TableCell>
+                        )}
                       </TableRow>
                     );
                   })}

@@ -13,6 +13,7 @@ import { useShop } from "@/contexts/ShopContext";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { useAddNew } from "@/hooks/useAddNew";
 import { DateInput } from "@/components/DateInput";
+import { ALL_DATES, startRange } from "@/lib/default-range";
 import { fmtDate } from "@/lib/date-format";
 import { AccountLogo, AccountLogoField } from "@/components/AccountLogo";
 import { accountStatement, buildAccountStatementHtml, statementPeriod } from "@/lib/account-statement";
@@ -140,7 +141,7 @@ export function AccountsScreen({ api, canEdit }: { api: AccountsApi; canEdit: bo
   const [historyFor, setHistoryFor] = useState<AccountRow | null>(null);
   const [entries, setEntries] = useState<AccountEntry[] | null>(null);
   /** The history's date range — the list shows it and "Print statement" prints it. Empty = no limit. */
-  const [range, setRange] = useState({ from: "", to: "" });
+  const [range, setRange] = useState(ALL_DATES);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -225,7 +226,7 @@ export function AccountsScreen({ api, canEdit }: { api: AccountsApi; canEdit: bo
   const openHistory = async (r: AccountRow) => {
     setHistoryFor(r);
     setEntries(null);
-    setRange({ from: "", to: "" });
+    setRange(startRange(ALL_DATES));
     try {
       const d = await api.detail(r.id);
       setEntries(d?.entries ?? []);

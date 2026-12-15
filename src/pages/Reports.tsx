@@ -14,7 +14,7 @@ import { getAll } from "@/lib/localDb";
 import { rpc } from "@/lib/apiClient";
 import { attachPayments } from "@/lib/salePayments";
 import { useShop } from "@/contexts/ShopContext";
-import { StoreLock, StoreLockIcon } from "@/components/security/StoreLock";
+import { StoreLock, StoreLockIcon, useStoreLocks } from "@/components/security/StoreLock";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { usePageMeta } from "@/hooks/usePageMeta";
@@ -33,6 +33,11 @@ import { derivePaidAmount } from "@/lib/ledger";
 import { productMovement, movementTotals, type MovementRow } from "@/lib/product-movement";
 import { formatQty } from "@/lib/format";
 import { DateInput } from "@/components/DateInput";
+import { startRange } from "@/lib/default-range";
+import { useProfitBasis } from "@/hooks/useProfitBasis";
+import { billProfit, lineUnitCost } from "@/lib/bill-profit";
+import { POS_MARGIN_LOCK } from "@/lib/store-locks";
+import { presetRange } from "@/lib/analytics-window";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
 import {
   AccountsReportTab,
@@ -55,7 +60,7 @@ import type { PurchaseSlip } from "@/lib/purchase-receipt";
 import type { StatementDebt, StatementPayment, StatementSide } from "@/lib/person-ledger";
 import { printThermalHtml } from "@/lib/printThermal";
 import { ProductFlowReport } from "@/components/reports/ProductFlowReport";
-import { SalesReportView, type SalesReportRow } from "@/components/reports/SalesReportView";
+import { SalesReportView, Segmented, type SalesReportRow } from "@/components/reports/SalesReportView";
 import { CatalogFilterBar, useCatalogFilter } from "@/components/reports/CatalogFilterBar";
 import { ProductPerformanceReport } from "@/components/reports/ProductPerformanceReport";
 import { averageCostsWithRecipes } from "@/lib/pnl";
@@ -73,7 +78,7 @@ export default function Reports() {
   const formatMoney = useFormatMoney();
   const cur = currentShop?.currency ?? "USD";
 
-  const [range, setRange] = useState<Rng>({ from: daysAgoISO(29), to: todayISO() });
+  const [range, setRange] = useState<Rng>(() => startRange({ from: daysAgoISO(29), to: todayISO() }));
   const [tab, setTab] = useState("sales");
 
   const setQuick = (days: number) => setRange({ from: daysAgoISO(days - 1), to: todayISO() });
@@ -117,6 +122,7 @@ export default function Reports() {
             {[7, 30, 90, 365].map((d) => (
               <Button key={d} size="sm" variant="ghost" onClick={() => setQuick(d)} className="h-7 px-2 text-xs">{d}d</Button>
             ))}
+            <Button size="sm" variant="ghost" onClick={() => setRange(presetRange("month"))} className="h-7 px-2 text-xs">This month</Button>
             <Button size="sm" variant="ghost" onClick={setAll} disabled={allBusy} className="h-7 px-2 text-xs">All</Button>
           </div>
         </div>
@@ -366,6 +372,20 @@ function SalesReport({ shopId, range, formatMoney, cur }: ReportProps) {
   const [rows, setRows] = useState<SalesReportRow[]>([]);
   const catalog = useShopCatalog(shopId);
   const [loading, setLoading] = useState(true);
+  // Each bill's profit: for those who may see it, and behind the owner's code
+  // when the margin is locked (Settings → Security).
+  const perms = usePermissions();
+  const locks = useStoreLocks();
+  const profitClosed = locks.isClosed(POS_MARGIN_LOCK);
+  const basis = useProfitBasis(shopId);
+  const shown = useMemo(() => {
+    if (!basis || !perms.canSeeProfit || profitClosed) return rows;
+    return rows.map((r) => ({
+      ...r,
+      profit: billProfit({ total: r.total, tax: r.tax, items: r.sale_items, returns: basis.returns.get(r.id) }, basis.costs, basis.serviceIds),
+      sale_items: r.sale_items.map((l) => ({ ...l, unit_cost: lineUnitCost(l, basis.costs) ?? null })),
+    }));
+  }, [rows, basis, perms.canSeeProfit, profitClosed]);
 
   useEffect(() => {
     (async () => {
@@ -416,7 +436,8 @@ function SalesReport({ shopId, range, formatMoney, cur }: ReportProps) {
 
   return (
     <SalesReportView
-      rows={rows}
+      rows={shown}
+      onShowProfit={profitClosed && perms.canSeeProfit ? () => void locks.unlock("the profit on each bill", true) : undefined}
       categories={catalog.categories}
       brands={catalog.brands}
       ui={moreUi}
@@ -1009,6 +1030,8 @@ function TaxReport({ shopId, range, formatMoney, cur }: ReportProps) {
 }
 
 /* ---------- Ledger ---------- */
+type LedgerSide = "both" | "owed_to_me" | "i_owe";
+
 /**
  * Two questions that need different windows, kept apart on purpose:
  * what is outstanding right now (a balance has no date range), and what
@@ -1017,9 +1040,10 @@ function TaxReport({ shopId, range, formatMoney, cur }: ReportProps) {
  */
 function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
   const { fromDate, toDate } = useRange(range);
-  const [outstanding, setOutstanding] = useState<any[]>([]);
-  const [movements, setMovements] = useState<any[]>([]);
+  const [allOutstanding, setOutstanding] = useState<any[]>([]);
+  const [allMovements, setMovements] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [side, setSide] = useState<LedgerSide>("both");
 
   useEffect(() => {
     (async () => {
@@ -1033,6 +1057,13 @@ function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
   }, [shopId, fromDate, toDate]);
 
   if (loading) return <div className="p-8 text-center text-muted-foreground">Loading…</div>;
+
+  // One side of the book, or both: balances and payments follow the same choice.
+  const onSide = (d: any) => side === "both" || d.direction === side;
+  const outstanding = allOutstanding.filter(onSide);
+  const movements = allMovements.filter(onSide);
+  const sideLabel = side === "owed_to_me" ? " — to receive" : side === "i_owe" ? " — to pay" : "";
+  const file = side === "owed_to_me" ? "_to_receive" : side === "i_owe" ? "_to_pay" : "";
 
   const receivable = outstanding.filter((d) => d.direction === "owed_to_me");
   const payable = outstanding.filter((d) => d.direction === "i_owe");
@@ -1052,7 +1083,7 @@ function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
     { label: "Over 90 days", min: 91, max: Infinity },
   ].map((b) => ({
     ...b,
-    rows: receivable.filter((d) => d.age_days >= b.min && d.age_days <= b.max),
+    rows: (side === "i_owe" ? payable : receivable).filter((d) => d.age_days >= b.min && d.age_days <= b.max),
   }));
 
   const outCols: CsvColumn<any>[] = [
@@ -1075,15 +1106,25 @@ function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2 print:hidden">
+        <span className="text-xs text-muted-foreground">Show</span>
+        <Segmented<LedgerSide>
+          value={side}
+          onChange={setSide}
+          options={[{ value: "both", label: "Both" }, { value: "owed_to_me", label: "To receive" }, { value: "i_owe", label: "To pay" }]}
+        />
+      </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <KPI label="Outstanding to receive" value={formatMoney(sum(receivable), cur)} sub={`${receivable.length} parties`} />
-        <KPI label="Outstanding to pay" value={formatMoney(sum(payable), cur)} sub={`${payable.length} parties`} />
-        <KPI label="Collected in period" value={formatMoney(collected, cur)} sub={`Paid out ${formatMoney(paidOut, cur)}`} />
-        <KPI label="Discount given" value={formatMoney(discountGiven, cur)} sub="Written off to settle" />
+        {side !== "i_owe" && <KPI label="Outstanding to receive" value={formatMoney(sum(receivable), cur)} sub={`${receivable.length} parties`} />}
+        {side !== "owed_to_me" && <KPI label="Outstanding to pay" value={formatMoney(sum(payable), cur)} sub={`${payable.length} parties`} />}
+        {side === "i_owe"
+          ? <KPI label="Paid out in period" value={formatMoney(paidOut, cur)} />
+          : <KPI label="Collected in period" value={formatMoney(collected, cur)} sub={side === "both" ? `Paid out ${formatMoney(paidOut, cur)}` : undefined} />}
+        <KPI label={side === "i_owe" ? "Discount received" : "Discount given"} value={formatMoney(discountGiven, cur)} sub="Written off to settle" />
       </div>
 
       <Card className="shadow-card p-4">
-        <div className="text-sm font-semibold">How old the money owed is</div>
+        <div className="text-sm font-semibold">{side === "i_owe" ? "How old the money you owe is" : "How old the money owed to you is"}</div>
         <p className="text-xs text-muted-foreground">Balances only — ageing ignores the date filter, because what&apos;s unpaid is unpaid today.</p>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">
           {buckets.map((b) => (
@@ -1097,7 +1138,7 @@ function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
       </Card>
 
       <Card className="shadow-card p-4">
-        <ReportToolbar title="Outstanding by party" rows={outstanding} columns={outCols} filename={`ledger_outstanding_${range.from}_${range.to}`} />
+        <ReportToolbar title={`Outstanding by party${sideLabel}`} rows={outstanding} columns={outCols} filename={`ledger_outstanding${file}_${range.from}_${range.to}`} />
         {outstanding.length === 0 ? <Empty msg="Nothing outstanding." /> : (
           <div className="mt-3 overflow-x-auto">
             <Table>
@@ -1127,7 +1168,7 @@ function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
       </Card>
 
       <Card className="shadow-card p-4">
-        <ReportToolbar title="Payments in this period" rows={movements} columns={moveCols} filename={`ledger_payments_${range.from}_${range.to}`} />
+        <ReportToolbar title={`Payments in this period${sideLabel}`} rows={movements} columns={moveCols} filename={`ledger_payments${file}_${range.from}_${range.to}`} />
         {movements.length === 0 ? <Empty msg="No ledger activity in this range." /> : (
           <div className="mt-3 overflow-x-auto">
             <Table>

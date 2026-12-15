@@ -36,6 +36,7 @@ import type {
 } from "@/lib/daybookTypes";
 import { useAddNew } from "@/hooks/useAddNew";
 import { DateInput } from "@/components/DateInput";
+import { startRange } from "@/lib/default-range";
 import { fmtDate } from "@/lib/date-format";
 
 /**
@@ -125,8 +126,9 @@ export default function Daybook() {
   useEffect(() => {
     const d = format(new Date(), "yyyy-MM-dd");
     setToday(d);
-    setFrom(d);
-    setTo(d);
+    const start = startRange({ from: d, to: d });
+    setFrom(start.from);
+    setTo(start.to);
   }, []);
 
   const [party, setParty] = useState(ALL);
