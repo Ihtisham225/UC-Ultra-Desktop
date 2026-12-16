@@ -300,8 +300,13 @@ export interface PushResult {
   pulled: Record<string, Record<string, unknown>[]>;
   serverTime: string;
 }
+/**
+ * `sent_at` is this computer's clock at the moment of sending: the server works
+ * out from it how fast or slow the clock runs, so an edit made here is compared
+ * with the server's own by when it really happened (lib/till-clock there).
+ */
 export async function syncPush(ops: PushOp[]): Promise<PushResult> {
-  return request<PushResult>("/api/sync/push", { method: "POST", body: JSON.stringify({ ops }) }, true, SYNC_TIMEOUT_MS);
+  return request<PushResult>("/api/sync/push", { method: "POST", body: JSON.stringify({ ops, sent_at: new Date().toISOString() }) }, true, SYNC_TIMEOUT_MS);
 }
 
 // ─── RPC ─────────────────────────────────────────────────────────────────────

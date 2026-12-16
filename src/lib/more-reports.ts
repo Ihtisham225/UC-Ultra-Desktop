@@ -117,6 +117,32 @@ export interface AccountsReport {
   by_kind: AccountKindRow[];
 }
 
+/** One line of a money account's history, oldest first, with the balance after it. */
+export interface AccountHistoryLine {
+  id: string;
+  /** yyyy-mm-dd */
+  date: string;
+  /** Signed: money in is positive, money out negative. */
+  amount: number;
+  running: number;
+  kind: string;
+  /** The other account, on a transfer. */
+  transfer_name: string | null;
+  /** Whose ledger it was paid on, for a ledger payment. */
+  person: string | null;
+  note: string | null;
+  sale_id: string | null;
+  purchase_id: string | null;
+  debt_id: string | null;
+}
+
+export interface AccountHistory {
+  /** The balance the account was opened with. */
+  opening_balance: number;
+  /** Everything that ever moved through it. */
+  lines: AccountHistoryLine[];
+}
+
 export interface ChequeReportRow {
   id: string;
   number: string;
@@ -321,6 +347,8 @@ export interface MoreReportsApi {
   payroll: (fromDate: string, toDate: string) => Promise<PayrollReport>;
   returns: (fromISO: string, toISO: string) => Promise<ReturnReportRow[]>;
   accounts: (fromDate: string, toDate: string) => Promise<AccountsReport>;
+  /** One account's whole history, for the account filter. */
+  accountHistory: (accountId: string) => Promise<AccountHistory>;
   cheques: (fromDate: string, toDate: string) => Promise<ChequeReportRow[]>;
   collection: (fromDate: string, toDate: string) => Promise<CollectionRow[]>;
   /** Every product (with its variants) the Flow report can be run for. */
