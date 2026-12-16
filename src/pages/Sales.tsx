@@ -44,7 +44,7 @@ import { BillProfitText } from "@/components/BillProfitText";
 import { useStoreLocks } from "@/components/security/StoreLock";
 import { useProfitBasis } from "@/hooks/useProfitBasis";
 import { billProfit, type BillProfit } from "@/lib/bill-profit";
-import { POS_MARGIN_LOCK } from "@/lib/store-locks";
+import { BILL_PROFIT_LOCK } from "@/lib/store-locks";
 import { fmtDateTime } from "@/lib/date-format";
 
 /**
@@ -270,7 +270,7 @@ export default function Sales() {
   // the margin is locked (Settings → Security).
   const locks = useStoreLocks();
   const canProfit = hasPerm("profit", "view");
-  const profitClosed = locks.isClosed(POS_MARGIN_LOCK);
+  const profitClosed = locks.isClosed(BILL_PROFIT_LOCK);
   const basis = useProfitBasis(currentShop?.id);
   const profits = useMemo(() => {
     const map = new Map<string, BillProfit>();

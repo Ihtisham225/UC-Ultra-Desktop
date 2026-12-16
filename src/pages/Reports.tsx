@@ -36,7 +36,7 @@ import { DateInput } from "@/components/DateInput";
 import { startRange } from "@/lib/default-range";
 import { useProfitBasis } from "@/hooks/useProfitBasis";
 import { billProfit, lineUnitCost } from "@/lib/bill-profit";
-import { POS_MARGIN_LOCK } from "@/lib/store-locks";
+import { BILL_PROFIT_LOCK } from "@/lib/store-locks";
 import { presetRange } from "@/lib/analytics-window";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
 import {
@@ -376,7 +376,7 @@ function SalesReport({ shopId, range, formatMoney, cur }: ReportProps) {
   // when the margin is locked (Settings → Security).
   const perms = usePermissions();
   const locks = useStoreLocks();
-  const profitClosed = locks.isClosed(POS_MARGIN_LOCK);
+  const profitClosed = locks.isClosed(BILL_PROFIT_LOCK);
   const basis = useProfitBasis(shopId);
   const shown = useMemo(() => {
     if (!basis || !perms.canSeeProfit || profitClosed) return rows;

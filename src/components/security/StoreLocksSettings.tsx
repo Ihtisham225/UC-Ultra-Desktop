@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Settings → Security: which reports, and whether the margin button at the
- * till, need the OWNER's authenticator code — for everyone in the store.
+ * Settings → Security: which reports, and whether the profit on each bill and
+ * the margin button at the till, need the OWNER's authenticator code — for everyone in the store.
  * Shown to owners only; saving needs their code, or anyone at an unlocked
  * computer could switch the locks off.
  *
@@ -19,7 +19,7 @@ import { useShop } from "@/contexts/ShopContext";
 import { usePrivacy } from "@/components/security/PrivacyProvider";
 import { securityApi } from "@/components/security/security-api";
 import { isHandicraft } from "@/lib/handicraft";
-import { POS_MARGIN_LOCK, reportsFor } from "@/lib/store-locks";
+import { BILL_PROFIT_LOCK, POS_MARGIN_LOCK, locksFromSwitches, namedLocks, normalizeStoreLocks, reportsFor } from "@/lib/store-locks";
 
 export function StoreLocksSettings({ onSaved }: { /** Re-read the shop, so the locks apply at once. */ onSaved: () => void }) {
   const { currentShop, role } = useShop();
@@ -28,7 +28,7 @@ export function StoreLocksSettings({ onSaved }: { /** Re-read the shop, so the l
   const [busy, setBusy] = useState(false);
   if (!currentShop || role !== "owner") return null;
 
-  const saved: string[] = currentShop.code_locks ?? [];
+  const saved = namedLocks(normalizeStoreLocks(currentShop.code_locks));
   const chosen = draft ?? saved;
   const dirty = draft !== null && [...draft].sort().join() !== [...saved].sort().join();
   const toggle = (key: string) =>
@@ -45,7 +45,7 @@ export function StoreLocksSettings({ onSaved }: { /** Re-read the shop, so the l
     if (!token) return;
     setBusy(true);
     const res = await securityApi
-      .saveStoreLocks(chosen, token)
+      .saveStoreLocks(locksFromSwitches(chosen), token)
       .catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : "Couldn't save" }));
     setBusy(false);
     if (!res.ok) {
@@ -59,17 +59,17 @@ export function StoreLocksSettings({ onSaved }: { /** Re-read the shop, so the l
   return (
     <Card className="p-5 space-y-4">
       <div>
-        <h3 className="font-semibold flex items-center gap-2"><FileLock2 className="size-4 text-primary" /> Locked reports (whole store)</h3>
+        <h3 className="font-semibold flex items-center gap-2"><FileLock2 className="size-4 text-primary" /> Locked reports &amp; profit (whole store)</h3>
         <p className="text-sm text-muted-foreground">
-          Ticked reports open only with a code from <b>your</b> authenticator app — for you and for every staff member,
+          What you choose here opens only with a code from <b>your</b> authenticator app — for you and for every staff member,
           whatever their role allows.
         </p>
       </div>
       {privacy.mfaEnabled !== true ? (
         <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
           {saved.length > 0
-            ? "Your authenticator app is off, so your locked reports can't be opened with your code. Set it up above to open or change them."
-            : "Set up the authenticator app above to lock reports."}
+            ? "Your authenticator app is off, so what you locked can't be opened with your code. Set it up above to open or change them."
+            : "Set up the authenticator app above to lock reports and profit."}
         </p>
       ) : (
         <>
@@ -94,6 +94,18 @@ export function StoreLocksSettings({ onSaved }: { /** Re-read the shop, so the l
               ))}
             </div>
           </div>
+          {!craft && (
+            <label className="flex cursor-pointer items-center justify-between gap-4 rounded-lg border p-3">
+              <span>
+                <span className="block text-sm font-medium">Ask for the code to see the profit on each bill</span>
+                <span className="block text-xs text-muted-foreground">
+                  On the Sales page and in the Sales report. On, the profit stays hidden until your code is entered, and
+                  hides again when the page is left; off, anyone whose role may see profit sees it.
+                </span>
+              </span>
+              <Switch checked={chosen.includes(BILL_PROFIT_LOCK)} onCheckedChange={() => toggle(BILL_PROFIT_LOCK)} />
+            </label>
+          )}
           {!craft && (
             <label className="flex cursor-pointer items-center justify-between gap-4 rounded-lg border p-3">
               <span>
