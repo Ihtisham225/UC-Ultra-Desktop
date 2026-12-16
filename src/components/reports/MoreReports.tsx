@@ -14,11 +14,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { CsvColumn } from "@/lib/csv";
+import { accountStatement, statementPeriod } from "@/lib/account-statement";
 import { formatQty } from "@/lib/format";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
 import { CatalogFilterBar, useCatalogFilter, useCatalogLists } from "@/components/reports/CatalogFilterBar";
 import {
   ACCOUNT_KIND_LABELS,
+  type AccountHistoryLine,
   type AccountsReport,
   type AssetReportRow,
   type ChequeReportRow,
@@ -422,8 +424,13 @@ export function ReturnsReport({ api, ui, fromDate, toDate, fromISO, toISO, forma
 
 /* ---------- Cash & bank ---------- */
 
-export function AccountsReportTab({ api, ui, fromDate, toDate, formatMoney, cur }: MoreReportProps) {
+const ALL_ACCOUNTS = "__all__";
+
+/** Every account side by side, or one account's own history. */
+export function AccountsReportTab(props: MoreReportProps) {
+  const { api, ui, fromDate, toDate, formatMoney, cur } = props;
   const { KPI, Toolbar, Empty } = ui;
+  const [accountId, setAccountId] = useState(ALL_ACCOUNTS);
   const { data, error, loading } = useReport(() => api.accounts(fromDate, toDate), `${fromDate}|${toDate}`);
   const report = data ?? NO_ACCOUNTS;
   const t = report.accounts.reduce(
@@ -445,11 +452,38 @@ export function AccountsReportTab({ api, ui, fromDate, toDate, formatMoney, cur 
     { header: "Money out", value: (r) => money2(r.money_out) },
   ];
 
+  // ⚠️ An account picked already keeps its history on screen while the dates
+  // reload — the list would otherwise blink away under it.
+  const [names, setNames] = useState<AccountsReport["accounts"]>([]);
+  if (data && data.accounts !== names) setNames(data.accounts);
+  const picked = names.find((a) => a.id === accountId);
+  const picker = (
+    <div className="flex flex-wrap items-center gap-2 print:hidden">
+      <span className="text-sm text-muted-foreground">Account</span>
+      <Select value={accountId} onValueChange={setAccountId}>
+        <SelectTrigger className="h-9 w-64" aria-label="Account"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL_ACCOUNTS}>All accounts</SelectItem>
+          {names.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}{a.is_archived ? " (archived)" : ""}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+  if (picked) {
+    return (
+      <div className="space-y-4">
+        {picker}
+        <AccountHistoryView key={picked.id} {...props} account={picked} />
+      </div>
+    );
+  }
+
   if (loading) return <Loading />;
   if (error) return <Failed msg={error} />;
 
   return (
     <div className="space-y-4">
+      {picker}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <KPI label="Opening balance" value={formatMoney(t.opening, cur)} sub={`on ${fmtDate(fromDate)}`} />
         <KPI label="Money in" value={formatMoney(t.in, cur)} />
@@ -472,7 +506,9 @@ export function AccountsReportTab({ api, ui, fromDate, toDate, formatMoney, cur 
                 {report.accounts.map((a) => (
                   <TableRow key={a.id}>
                     <TableCell className="font-medium">
-                      {a.name}
+                      <button type="button" className="text-start hover:underline" title="See this account's history" onClick={() => setAccountId(a.id)}>
+                        {a.name}
+                      </button>
                       <span className="ml-2 text-xs text-muted-foreground capitalize">{a.type}{a.is_archived ? " · archived" : ""}</span>
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{formatMoney(a.opening, cur)}</TableCell>
@@ -511,6 +547,101 @@ export function AccountsReportTab({ api, ui, fromDate, toDate, formatMoney, cur 
         </p>
       </Card>
     </div>
+  );
+}
+
+/** Everything that moved through one account, with the balance after each line. */
+function AccountHistoryView({ api, ui, fromDate, toDate, formatMoney, cur, account }: MoreReportProps & { account: AccountsReport["accounts"][number] }) {
+  const { KPI, Toolbar, Empty } = ui;
+  // Its full history first; the dates at the top of the page narrow it on request.
+  const [whole, setWhole] = useState(true);
+  const { data, error, loading } = useReport(() => api.accountHistory(account.id), account.id);
+  const from = whole ? "" : fromDate;
+  const to = whole ? "" : toDate;
+  const s = useMemo(() => {
+    const lines = (data?.lines ?? []).map((l) => ({
+      ...l, label: [ACCOUNT_KIND_LABELS[l.kind] ?? l.kind, l.transfer_name ?? l.person].filter(Boolean).join(" · "),
+    }));
+    const st = accountStatement(lines, data?.opening_balance ?? 0, from, to, false);
+    const byId = new Map(lines.map((l) => [l.id, l]));
+    return { ...st, rows: st.rows.map((r) => byId.get(r.id)!) };
+  }, [data, from, to]);
+
+  if (loading) return <Loading />;
+  if (error) return <Failed msg={error} />;
+
+  const period = statementPeriod(from, to);
+  const open = api.openEntry;
+  const openHint = (l: AccountHistoryLine) =>
+    !open ? null : l.sale_id ? "Open this bill" : l.purchase_id ? "Open this purchase" : l.debt_id ? "Open this ledger" : null;
+  const columns: CsvColumn<(typeof s.rows)[number]>[] = [
+    { header: "Date", value: (r) => r.date },
+    { header: "Detail", value: (r) => r.label },
+    { header: "Note", value: (r) => r.note ?? "" },
+    { header: "Money in", value: (r) => (r.amount > 0 ? money2(r.amount) : "") },
+    { header: "Money out", value: (r) => (r.amount < 0 ? money2(-r.amount) : "") },
+    { header: "Balance", value: (r) => money2(r.running) },
+  ];
+
+  return (
+    <>
+      <div className="flex gap-2 print:hidden">
+        <Button type="button" size="sm" variant={whole ? "default" : "outline"} aria-pressed={whole} onClick={() => setWhole(true)}>Full history</Button>
+        <Button type="button" size="sm" variant={whole ? "outline" : "default"} aria-pressed={!whole} onClick={() => setWhole(false)}>
+          {fmtDate(fromDate)} – {fmtDate(toDate)}
+        </Button>
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <KPI label="Opening balance" value={formatMoney(s.opening, cur)} sub={from ? `on ${fmtDate(from)}` : "when the account was added"} />
+        <KPI label="Money in" value={formatMoney(s.moneyIn, cur)} />
+        <KPI label="Money out" value={formatMoney(s.moneyOut, cur)} />
+        <KPI label="Closing balance" value={formatMoney(s.closing, cur)} sub={to ? `on ${fmtDate(to)}` : "now"} />
+      </div>
+      <Card className="shadow-card p-4">
+        <Toolbar
+          title={`${account.name} · ${period}`} rows={s.rows} columns={columns}
+          filename={`${account.name.replace(/[^\p{L}\p{N}]+/gu, "_").toLowerCase()}_${whole ? "full_history" : `${fromDate}_${toDate}`}`}
+        />
+        {s.rows.length === 0 ? <Empty msg="Nothing moved through this account in this period." /> : (
+          <div className="mt-3 overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead><TableHead>Detail</TableHead>
+                  <TableHead className="text-right">Money in</TableHead><TableHead className="text-right">Money out</TableHead>
+                  <TableHead className="text-right">Balance</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {/* Newest first: what just happened is what gets checked. */}
+                {[...s.rows].reverse().map((l) => {
+                  const hint = openHint(l);
+                  return (
+                    <TableRow key={l.id}>
+                      <TableCell className="whitespace-nowrap">{fmtDate(l.date)}</TableCell>
+                      <TableCell>
+                        {hint ? (
+                          <button
+                            type="button" title={hint} className="text-start font-medium text-primary hover:underline"
+                            onClick={() => open?.({ sale_id: l.sale_id, purchase_id: l.purchase_id, debt_id: l.debt_id })}
+                          >
+                            {l.label}
+                          </button>
+                        ) : <span className="font-medium">{l.label}</span>}
+                        {l.note && <div className="text-xs text-muted-foreground">{l.note}</div>}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-success">{l.amount > 0 ? formatMoney(l.amount, cur) : "—"}</TableCell>
+                      <TableCell className="text-right tabular-nums text-destructive">{l.amount < 0 ? formatMoney(-l.amount, cur) : "—"}</TableCell>
+                      <TableCell className={`text-right tabular-nums font-semibold ${l.running < 0 ? "text-destructive" : ""}`}>{formatMoney(l.running, cur)}</TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </Card>
+    </>
   );
 }
 

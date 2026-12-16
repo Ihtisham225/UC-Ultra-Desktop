@@ -173,7 +173,7 @@ export default function Reports() {
           <TabsContent value="expenses"><StoreLock lock="report.expenses"><ExpensesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
           <TabsContent value="payroll"><StoreLock lock="report.payroll"><ServerReport report={PayrollReportTab} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
           <TabsContent value="assets"><StoreLock lock="report.assets"><ServerReport report={AssetsReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
-          <TabsContent value="accounts"><StoreLock lock="report.accounts"><ServerReport report={AccountsReportTab} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="accounts"><StoreLock lock="report.accounts"><EntryTab report={AccountsReportTab} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
           <TabsContent value="customers"><StoreLock lock="report.customers"><CustomersReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
           <TabsContent value="areas"><StoreLock lock="report.areas"><ServerReport report={AreasReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
           <TabsContent value="recovery"><StoreLock lock="report.recovery"><ServerReport report={RecoveryReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>

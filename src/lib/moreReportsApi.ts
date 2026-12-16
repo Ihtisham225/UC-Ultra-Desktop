@@ -6,6 +6,7 @@
  */
 import { rpc } from "@/lib/apiClient";
 import type {
+  AccountHistory,
   AccountsReport,
   AreaCustomerRow,
   AssetReportRow,
@@ -26,6 +27,7 @@ export const moreReportsApi: MoreReportsApi = {
   payroll: (fromDate, toDate) => rpc<PayrollReport>("payrollReportAction", fromDate, toDate),
   returns: (fromISO, toISO) => rpc<ReturnReportRow[]>("returnsReportAction", fromISO, toISO),
   accounts: (fromDate, toDate) => rpc<AccountsReport>("accountsReportAction", fromDate, toDate),
+  accountHistory: (accountId) => rpc<AccountHistory>("accountHistoryReportAction", accountId),
   cheques: (fromDate, toDate) => rpc<ChequeReportRow[]>("chequesReportAction", fromDate, toDate),
   collection: (fromDate, toDate) => rpc<CollectionRow[]>("collectionReportAction", fromDate, toDate),
   payments: (fromDate, toDate, fromISO, toISO) => rpc<PaymentsReport>("paymentsReportAction", fromDate, toDate, fromISO, toISO),

@@ -305,6 +305,7 @@ export default function Dashboard() {
           value={formatMoney(safeStats.todayReturns, cur)}
           tone={safeStats.todayReturnCount > 0 && !hidden("dashboard.sales") ? "warning" : "default"}
           hint={hidden("dashboard.sales") ? undefined : `${safeStats.todayReturnCount} return${safeStats.todayReturnCount === 1 ? "" : "s"}`}
+          href={perms.can("returns", "view") ? "/returns" : undefined}
           {...masked("dashboard.sales")}
         />
         {/* What went on the khata today rather than into the drawer. The
@@ -391,7 +392,7 @@ export default function Dashboard() {
   );
 }
 
-function StatCard({ icon: Icon, label, value, tone, masked, onReveal }: { icon: any; label: string; value: string; tone: "primary" | "accent" | "warning" | "default"; hint?: string; masked?: boolean; onReveal?: () => void }) {
+function StatCard({ icon: Icon, label, value, tone, hint, href, masked, onReveal }: { icon: any; label: string; value: string; tone: "primary" | "accent" | "warning" | "default"; hint?: string; href?: string; masked?: boolean; onReveal?: () => void }) {
   const tones = {
     primary: "bg-primary/10 text-primary",
     accent: "bg-accent/10 text-accent-foreground",
@@ -408,6 +409,11 @@ function StatCard({ icon: Icon, label, value, tone, masked, onReveal }: { icon: 
         <div className="text-lg sm:text-2xl font-bold break-words leading-tight">{masked ? MASK : value}</div>
         {masked && onReveal && <RevealButton onClick={onReveal} />}
       </div>
+      {hint && (
+        <div className="text-[11px] text-muted-foreground mt-0.5 truncate">
+          {href ? <Link to={href} className="hover:underline hover:text-foreground">{hint} — view</Link> : hint}
+        </div>
+      )}
     </Card>
   );
 }
