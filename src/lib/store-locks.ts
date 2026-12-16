@@ -1,6 +1,7 @@
 /**
  * What the OWNER has put behind the authenticator for the whole store: single
- * reports, and the margin button at the till (`shops.code_locks`).
+ * reports, the profit on each bill, and the margin button at the till
+ * (`shops.code_locks`).
  *
  * Not the same thing as lib/privacy, which is each person's own choice and only
  * hides things from themselves. A store lock applies to EVERYONE who opens the
@@ -48,17 +49,42 @@ export const LOCKABLE_REPORTS: LockableReport[] = [
 /** The margin button under "Paying now" at the till. */
 export const POS_MARGIN_LOCK = "pos.margin";
 
-const KNOWN = new Set([...LOCKABLE_REPORTS.map((r) => r.key), POS_MARGIN_LOCK]);
+/** Profit per bill: on the Sales page and in Reports → Sales. */
+export const BILL_PROFIT_LOCK = "sales.profit";
+
+/**
+ * Bill profit had no switch of its own at first: the margin's lock covered it.
+ * So a list with the margin and no word on bill profit means BOTH are locked —
+ * reading it any other way would uncover profit an owner had hidden. This
+ * marker is how a list says "the margin only". Not a lock itself.
+ */
+const BILL_PROFIT_OPEN = "sales.profit.open";
+
+const KNOWN = new Set([...LOCKABLE_REPORTS.map((r) => r.key), POS_MARGIN_LOCK, BILL_PROFIT_LOCK, BILL_PROFIT_OPEN]);
 
 /** Anything stored or sent → only keys this version knows about. */
 export function normalizeStoreLocks(raw: unknown): string[] {
-  return Array.isArray(raw) ? [...new Set(raw.filter((k): k is string => typeof k === "string" && KNOWN.has(k)))] : [];
+  if (!Array.isArray(raw)) return [];
+  const keys = new Set(raw.filter((k): k is string => typeof k === "string" && KNOWN.has(k)));
+  if (keys.has(POS_MARGIN_LOCK) && !keys.has(BILL_PROFIT_OPEN)) keys.add(BILL_PROFIT_LOCK);
+  if (keys.has(BILL_PROFIT_LOCK) || !keys.has(POS_MARGIN_LOCK)) keys.delete(BILL_PROFIT_OPEN);
+  return [...keys];
 }
+
+/** What the settings form's switches say, ready to save (see BILL_PROFIT_OPEN). */
+export function locksFromSwitches(on: string[]): string[] {
+  return normalizeStoreLocks(on.includes(BILL_PROFIT_LOCK) ? on : [...on, BILL_PROFIT_OPEN]);
+}
+
+/** Only the real locks, for wording. */
+export const namedLocks = (locks: string[]): string[] => locks.filter((k) => k !== BILL_PROFIT_OPEN);
 
 export const reportKey = (tab: string) => `report.${tab}`;
 
 export const storeLockLabel = (key: string): string =>
-  key === POS_MARGIN_LOCK ? "Margin at the till" : LOCKABLE_REPORTS.find((r) => r.key === key)?.label ?? key;
+  key === POS_MARGIN_LOCK ? "Margin at the till"
+  : key === BILL_PROFIT_LOCK ? "Profit on each bill"
+  : LOCKABLE_REPORTS.find((r) => r.key === key)?.label ?? key;
 
 /** The reports this store's Reports page actually has. */
 export function reportsFor(craft: boolean, cheques: boolean): LockableReport[] {

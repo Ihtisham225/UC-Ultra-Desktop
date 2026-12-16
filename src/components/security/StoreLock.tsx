@@ -13,13 +13,13 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useShop } from "@/contexts/ShopContext";
 import { usePrivacy } from "@/components/security/PrivacyProvider";
-import { storeLockLabel } from "@/lib/store-locks";
+import { normalizeStoreLocks, storeLockLabel } from "@/lib/store-locks";
 
 /** Is this one closed right now? (For the padlock on a tab.) */
 export function useStoreLocks() {
   const { currentShop } = useShop();
   const { isStoreOpen, unlockStore } = usePrivacy();
-  const locks: string[] = currentShop?.code_locks ?? [];
+  const locks = normalizeStoreLocks(currentShop?.code_locks);
   const open = !!currentShop && isStoreOpen(currentShop.id);
   return {
     /** The owner wants a code for this, opened or not. */
