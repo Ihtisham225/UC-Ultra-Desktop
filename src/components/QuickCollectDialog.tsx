@@ -1,7 +1,10 @@
 /**
- * Collect payments: everyone who owes the shop on one sheet. Type what each
- * person paid, Enter to the next, and save the lot — instead of search, open,
- * pay, close, search again for every customer.
+ * Bulk payments, both ways on one sheet: "Receive" lists everyone who owes the
+ * shop, "Pay" everyone the shop owes. Type each amount, Enter to the next, and
+ * save the lot — instead of search, open, pay, close, search again for each.
+ *
+ * Each side keeps its own typed amounts, account and note, and Save only ever
+ * saves the side on screen: money in and money out are never mixed in one go.
  *
  * Keys: search + Enter lands on the first match's amount; Enter on an amount
  * goes back to the search (when one was typed) or down to the next row;
@@ -13,7 +16,7 @@
  * ⚠️ COPIED to the desktop (minus "use client") — change both.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { CheckCircle2, ReceiptText, Search } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, CheckCircle2, ReceiptText, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,13 +30,16 @@ import { areaOptions } from "@/lib/party-location";
 import { partyNumberLabel } from "@/lib/party-number";
 import {
   checkRow, isEntered, sheetTotals, visiblePeople,
-  type CollectDraft, type CollectEntry, type CollectOrder, type CollectPerson, type CollectResult,
+  type CollectDraft, type CollectEntry, type CollectOrder, type CollectPerson, type CollectResult, type CollectSide,
 } from "@/lib/quick-collect";
 
 export interface QuickCollectProps {
   open: boolean;
   onClose: () => void;
+  /** Both sides; the sheet splits them. */
   people: CollectPerson[];
+  /** Which side it opens on. */
+  initialSide?: CollectSide;
   formatMoney: (n: number) => string;
   /** Saves each payment on its own; one that fails must not stop the rest. */
   save: (entries: CollectEntry[], sheet: { payment_date: string; notes: string | null }) => Promise<CollectResult[]>;
@@ -44,6 +50,25 @@ export interface QuickCollectProps {
 const NONE = "__none__";
 const ALL = "__all__";
 const BLANK: CollectDraft = { amount: "", discount: "" };
+const NO_DRAFTS: Record<string, CollectDraft> = {};
+
+const WORDS: Record<CollectSide, {
+  tab: string; intro: string; account: string; note: string; owed: string; amount: string;
+  box: (name: string) => string; empty: string; total: string;
+}> = {
+  receive: {
+    tab: "Receive from customers",
+    intro: "Type what each customer paid, then save them all together. Each one still gets its own receipt.",
+    account: "Received into", note: "e.g. collected by Ali", owed: "Owes you", amount: "Received",
+    box: (n) => `Received from ${n}`, empty: "Nobody owes you anything here.", total: "Receiving",
+  },
+  pay: {
+    tab: "Pay suppliers",
+    intro: "Type what you are paying each supplier, then save them all together. Each one still gets its own voucher.",
+    account: "Paid from", note: "e.g. paid by Ali", owed: "You owe", amount: "Paid",
+    box: (n) => `Paid to ${n}`, empty: "You don't owe anybody anything here.", total: "Paying out",
+  },
+};
 /** Saved in small groups, so the count moves and a slow line can't time out the whole sheet. */
 const GROUP = 10;
 
@@ -52,22 +77,32 @@ const localToday = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-interface Saved { key: string; name: string; amount: number; receipt_id: string | null; receipt_number: string | null }
+interface Saved { side: CollectSide; key: string; name: string; amount: number; receipt_id: string | null; receipt_number: string | null }
 
 export function QuickCollectDialog(props: QuickCollectProps) {
   // Mounted only while open, so every sheet starts clean.
   return props.open ? <Sheet {...props} /> : null;
 }
 
-function Sheet({ onClose, people, formatMoney, save, onOpenReceipt }: QuickCollectProps) {
+function Sheet({ onClose, people: everyone, initialSide = "receive", formatMoney, save, onOpenReceipt }: QuickCollectProps) {
+  const [side, setSide] = useState<CollectSide>(initialSide);
+  const words = WORDS[side];
+  const people = useMemo(() => everyone.filter((p) => p.side === side), [everyone, side]);
   const [date, setDate] = useState(localToday);
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
-  const [accountId, setAccountId] = useState<string | null>(null);
-  const [notes, setNotes] = useState("");
+  const [accountOf, setAccountOf] = useState<Record<CollectSide, string | null>>({ receive: null, pay: null });
+  const [notesOf, setNotesOf] = useState<Record<CollectSide, string>>({ receive: "", pay: "" });
+  const accountId = accountOf[side];
+  const notes = notesOf[side];
   const [search, setSearch] = useState("");
   const [area, setArea] = useState("");
   const [order, setOrder] = useState<CollectOrder>("name");
-  const [drafts, setDrafts] = useState<Record<string, CollectDraft>>({});
+  const [draftsOf, setDraftsOf] = useState<Record<CollectSide, Record<string, CollectDraft>>>({ receive: NO_DRAFTS, pay: NO_DRAFTS });
+  const drafts = draftsOf[side];
+  const setDrafts = useCallback(
+    (f: (d: Record<string, CollectDraft>) => Record<string, CollectDraft>) => setDraftsOf((all) => ({ ...all, [side]: f(all[side]) })),
+    [side],
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState<Saved[]>([]);
   const [progress, setProgress] = useState<{ done: number; of: number } | null>(null);
@@ -83,7 +118,8 @@ function Sheet({ onClose, people, formatMoney, save, onOpenReceipt }: QuickColle
     void loadAccountOptions().then((list) => {
       if (!live) return;
       setAccounts(list);
-      setAccountId((cur) => cur ?? (list.find((a) => a.type === "cash") ?? list[0])?.id ?? null);
+      const first = (list.find((a) => a.type === "cash") ?? list[0])?.id ?? null;
+      setAccountOf((cur) => ({ receive: cur.receive ?? first, pay: cur.pay ?? first }));
     });
     return () => { live = false; };
   }, []);
@@ -91,7 +127,8 @@ function Sheet({ onClose, people, formatMoney, save, onOpenReceipt }: QuickColle
   const areas = useMemo(() => areaOptions(people.filter((p) => p.remaining > 0.001).map((p) => ({ city: p.area }))), [people]);
   const rows = useMemo(() => visiblePeople(people, { search, area, order }), [people, search, area, order]);
   const totals = useMemo(() => sheetTotals(people, drafts), [people, drafts]);
-  const savedTotal = saved.reduce((a, s) => a + s.amount, 0);
+  const savedHere = saved.filter((s) => s.side === side);
+  const savedTotal = savedHere.reduce((a, s) => a + s.amount, 0);
   const busy = progress !== null;
 
   const change = useCallback((key: string, patch: Partial<CollectDraft>) => {
@@ -102,7 +139,16 @@ function Sheet({ onClose, people, formatMoney, save, onOpenReceipt }: QuickColle
       delete rest[key];
       return rest;
     });
-  }, []);
+  }, [setDrafts]);
+
+  const typedOn = (s: CollectSide) => Object.values(draftsOf[s]).filter(isEntered).length;
+  const switchTo = (s: CollectSide) => {
+    if (busy || s === side) return;
+    setSide(s);
+    setSearch("");
+    setArea("");
+    searchRef.current?.focus();
+  };
 
   const amountBoxes = () => Array.from(rootRef.current?.querySelectorAll<HTMLInputElement>("[data-collect='amount']") ?? []);
   const focusBox = (el: HTMLInputElement | null | undefined) => {
@@ -149,6 +195,7 @@ function Sheet({ onClose, people, formatMoney, save, onOpenReceipt }: QuickColle
         for (const r of good) requestIds.current.delete(r.key);
         setSaved((s) => [
           ...good.map((r) => ({
+            side,
             key: r.key,
             name: byKey.get(r.key)?.name ?? "",
             amount: group.find((g) => g.key === r.key)?.amount ?? 0,
@@ -212,7 +259,7 @@ function Sheet({ onClose, people, formatMoney, save, onOpenReceipt }: QuickColle
 
   const close = () => {
     if (busy) return;
-    if (Object.values(drafts).some(isEntered)) setConfirmClose(true);
+    if (typedOn("receive") + typedOn("pay") > 0) setConfirmClose(true);
     else onClose();
   };
 
@@ -227,11 +274,25 @@ function Sheet({ onClose, people, formatMoney, save, onOpenReceipt }: QuickColle
           onKeyDown={onKeyDown}
         >
           <DialogHeader>
-            <DialogTitle>Collect payments</DialogTitle>
-            <p className="text-sm text-muted-foreground">
-              Type what each customer paid, then save them all together. Each one still gets its own receipt.
-            </p>
+            <DialogTitle>Bulk payments</DialogTitle>
+            <p className="text-sm text-muted-foreground">{words.intro}</p>
           </DialogHeader>
+
+          <div role="group" aria-label="Receive or pay" className="grid grid-cols-2 gap-1 rounded-lg border bg-muted/40 p-1">
+            {(["receive", "pay"] as const).map((s) => {
+              const Icon = s === "receive" ? ArrowDownLeft : ArrowUpRight;
+              const typed = s === side ? 0 : typedOn(s);
+              return (
+                <Button
+                  key={s} type="button" size="sm" variant={s === side ? "default" : "ghost"}
+                  aria-pressed={s === side} disabled={busy} onClick={() => switchTo(s)}
+                >
+                  <Icon className="size-4 me-1.5" /> {WORDS[s].tab}
+                  {typed > 0 && <span className="ms-1.5 text-xs text-warning">{typed} not saved</span>}
+                </Button>
+              );
+            })}
+          </div>
 
           <div className="grid gap-2 grid-cols-2 md:grid-cols-4">
             <div className="space-y-1">
@@ -239,12 +300,12 @@ function Sheet({ onClose, people, formatMoney, save, onOpenReceipt }: QuickColle
               <DateInput value={date} onChange={(e) => setDate(e.target.value)} className="h-9" disabled={busy} />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Received into</Label>
-              <AccountSelect accounts={accounts} value={accountId} onChange={setAccountId} disabled={busy} className="h-9" label="Received into" />
+              <Label className="text-xs">{words.account}</Label>
+              <AccountSelect accounts={accounts} value={accountId} onChange={(id) => setAccountOf((a) => ({ ...a, [side]: id }))} disabled={busy} className="h-9" label={words.account} />
             </div>
             <div className="space-y-1 col-span-2">
               <Label className="text-xs">Note for all (optional)</Label>
-              <Input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} placeholder="e.g. collected by Ali" className="h-9" disabled={busy} />
+              <Input value={notes} onChange={(e) => setNotesOf((n) => ({ ...n, [side]: e.target.value }))} maxLength={500} placeholder={words.note} className="h-9" disabled={busy} />
             </div>
           </div>
 
@@ -256,7 +317,7 @@ function Sheet({ onClose, people, formatMoney, save, onOpenReceipt }: QuickColle
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Name, phone or ID, then Enter"
-                aria-label="Find a customer"
+                aria-label="Find a person"
                 className="h-9 ps-8"
               />
             </div>
@@ -283,9 +344,9 @@ function Sheet({ onClose, people, formatMoney, save, onOpenReceipt }: QuickColle
             <table className="w-full text-sm">
               <thead className="sticky top-0 z-10 bg-muted text-xs text-muted-foreground">
                 <tr>
-                  <th className="p-2 text-start font-medium">Customer</th>
-                  <th className="p-2 text-end font-medium">Owes</th>
-                  <th className="p-2 text-start font-medium w-44">Received</th>
+                  <th className="p-2 text-start font-medium">{side === "pay" ? "Supplier" : "Customer"}</th>
+                  <th className="p-2 text-end font-medium">{words.owed}</th>
+                  <th className="p-2 text-start font-medium w-44">{words.amount}</th>
                   <th className="p-2 text-start font-medium w-28">Discount</th>
                   <th className="p-2 text-end font-medium">Left after</th>
                 </tr>
@@ -300,6 +361,7 @@ function Sheet({ onClose, people, formatMoney, save, onOpenReceipt }: QuickColle
                     accounts={accounts}
                     accountId={accountId}
                     disabled={busy}
+                    boxLabel={words.box(p.name)}
                     formatMoney={formatMoney}
                     onChange={change}
                   />
@@ -308,19 +370,19 @@ function Sheet({ onClose, people, formatMoney, save, onOpenReceipt }: QuickColle
             </table>
             {rows.length === 0 && (
               <p className="p-8 text-center text-sm text-muted-foreground">
-                {search.trim() ? "Nobody on the ledger matches that." : "Nobody owes you anything here."}
+                {search.trim() ? "Nobody on this side of the ledger matches that." : words.empty}
               </p>
             )}
           </div>
 
-          {saved.length > 0 && (
+          {savedHere.length > 0 && (
             <div className="space-y-1">
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <CheckCircle2 className="size-3.5 text-success" />
-                {saved.length} saved · {formatMoney(savedTotal)}. Click one for its receipt.
+                {savedHere.length} saved · {formatMoney(savedTotal)}. Click one for its receipt.
               </div>
               <div className="flex gap-1.5 overflow-x-auto pb-1">
-                {saved.map((s, i) => (
+                {savedHere.map((s, i) => (
                   <Button
                     key={`${s.key}-${i}`} type="button" size="sm" variant="outline" className="h-7 shrink-0 text-xs"
                     disabled={!s.receipt_id}
@@ -337,7 +399,7 @@ function Sheet({ onClose, people, formatMoney, save, onOpenReceipt }: QuickColle
           <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
             <div>
               <div className="text-xs text-muted-foreground">
-                {totals.count} payment{totals.count === 1 ? "" : "s"} typed
+                {words.total} · {totals.count} payment{totals.count === 1 ? "" : "s"} typed
                 {totals.discount > 0 ? ` · ${formatMoney(totals.discount)} discount` : ""}
               </div>
               <div className="text-xl font-bold tabular-nums" data-testid="collect-total">{formatMoney(totals.amount)}</div>
@@ -379,13 +441,14 @@ function AccountSelect({ accounts, value, onChange, disabled, className, label }
   );
 }
 
-const Row = memo(function Row({ person: p, draft, error, accounts, accountId, disabled, formatMoney, onChange }: {
+const Row = memo(function Row({ person: p, draft, error, accounts, accountId, disabled, boxLabel, formatMoney, onChange }: {
   person: CollectPerson;
   draft: CollectDraft;
   error?: string;
   accounts: AccountOption[];
   accountId: string | null;
   disabled: boolean;
+  boxLabel: string;
   formatMoney: (n: number) => string;
   onChange: (key: string, patch: Partial<CollectDraft>) => void;
 }) {
@@ -417,7 +480,7 @@ const Row = memo(function Row({ person: p, draft, error, accounts, accountId, di
       </td>
       <td className="p-2 align-top">
         <Input
-          {...box} data-collect="amount" aria-label={`Received from ${p.name}`}
+          {...box} data-collect="amount" aria-label={boxLabel}
           value={draft.amount} onChange={(e) => onChange(p.key, { amount: e.target.value })}
           className="h-8 tabular-nums"
         />

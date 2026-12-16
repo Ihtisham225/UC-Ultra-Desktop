@@ -1,6 +1,7 @@
 /**
- * Ledger → Collect payments: many customers' payments typed on one sheet and
- * saved together, instead of opening each person's ledger in turn.
+ * Ledger → Bulk payments: many people's payments typed on one sheet and saved
+ * together, instead of opening each person's ledger in turn. Two sides: money
+ * received from whoever owes the shop, and money paid to whoever it owes.
  *
  * This is only the sheet's arithmetic. Each payment is saved as an ordinary
  * ledger payment (oldest bill first, its own numbered receipt, one money
@@ -11,15 +12,21 @@
 import { areaKey } from "@/lib/party-location";
 import { partyNumberMatches } from "@/lib/party-number";
 
+/** "receive" = they owe the shop; "pay" = the shop owes them. */
+export type CollectSide = "receive" | "pay";
+
+export const sideOf = (direction: string): CollectSide => (direction === "i_owe" ? "pay" : "receive");
+
 export interface CollectPerson {
+  side: CollectSide;
   /** The ledger key (lib/ledger-groups). */
   key: string;
   name: string;
   phone: string | null;
   party_number: number | null;
-  /** Area / city, else the address; "" when neither is known. */
+  /** Where they are (lib/party-location); "" when not known. */
   area: string;
-  /** What they owe now. */
+  /** What is owed now, whichever way round. */
   remaining: number;
 }
 
@@ -78,7 +85,7 @@ export function checkRow(remaining: number, d: CollectDraft): RowCheck {
   if (Number.isNaN(amount) || Number.isNaN(discount)) return bad("Not a valid amount");
   if (amount + discount <= 0) return bad("Enter an amount");
   // The same rule as a single payment: only cash can go past what is owed.
-  if (discount > remaining + 0.001) return bad("Discount is more than they owe");
+  if (discount > remaining + 0.001) return bad("Discount is more than is owed");
   const after = round2(remaining - amount - discount);
   return { amount, discount, left: Math.max(after, 0), advance: Math.max(-after, 0), error: null };
 }
@@ -87,8 +94,8 @@ export function checkRow(remaining: number, d: CollectDraft): RowCheck {
 export type CollectOrder = "name" | "area" | "largest";
 
 /**
- * The rows on screen. Only people who owe something, until a search names
- * somebody — then a settled customer shows too, since they may be paying an
+ * The rows on screen. Only people with something owed, until a search names
+ * somebody — then a settled account shows too, since they may be paying an
  * advance.
  */
 export function visiblePeople(

@@ -83,7 +83,7 @@ export default function Customers() {
   const currency = currentShop?.currency ?? "PKR";
   /** What each customer stands at on the Ledger, from the offline store. */
   const khata = useLocalPartyKhata(currentShop?.id);
-  /** Only people from one place ("all", "none" = no address written, or an area key). */
+  /** Only people from one place ("all", "none" = no area written, or an area key). */
   const [area, setArea] = useState("all");
   const areas = useMemo(() => areaOptions(items.filter((c) => !!c.is_archived === showArchived)), [items, showArchived]);
 
@@ -238,8 +238,7 @@ export default function Customers() {
       { header: "Name", value: (r) => r.name },
       { header: "Phone", value: (r) => r.phone ?? "" },
       { header: "Email", value: (r) => r.email ?? "" },
-      { header: "Address", value: (r) => r.address ?? "" },
-      { header: "Area / city", value: (r) => r.city ?? "" },
+      { header: "Area", value: (r) => locationText(r) },
       { header: "Notes", value: (r) => r.notes ?? "" },
     ]);
     toast.success(t("bulk.exported", { count: rows.length }));
@@ -276,7 +275,7 @@ export default function Customers() {
             <SelectContent>
               <SelectItem value="all">Every area</SelectItem>
               {areas.map((a) => <SelectItem key={a.key} value={a.key}>{a.label} ({a.count})</SelectItem>)}
-              <SelectItem value="none">No address yet</SelectItem>
+              <SelectItem value="none">No area yet</SelectItem>
             </SelectContent>
           </Select>
         )}
@@ -445,8 +444,7 @@ export default function Customers() {
             { label: "ID", value: partyNumberLabel(details.party_number) || "—" },
             { label: t("common.phone"), value: details.phone ?? "—" },
             { label: t("common.email"), value: details.email ?? "—" },
-            { label: "Address", value: details.address || "—" },
-            { label: "Area / city", value: details.city || "—" },
+            { label: "Area", value: locationText(details) || "—" },
             ...partyFieldRows(
               fieldsFor(currentShop?.party_fields, { customer: true, supplier: !!details.is_supplier }),
               details.custom_fields,

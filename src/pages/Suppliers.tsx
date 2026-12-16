@@ -39,7 +39,7 @@ import { formatMoney } from "@/lib/format";
 import type { PartyBalance } from "@/lib/handicraftTypes";
 import { useAddNew } from "@/hooks/useAddNew";
 import { PartyLocationInputs } from "@/components/PartyLocationInputs";
-import { locationMatches } from "@/lib/party-location";
+import { locationMatches, locationText } from "@/lib/party-location";
 
 interface Supplier {
   id: string;
@@ -272,8 +272,7 @@ export default function Suppliers() {
       { header: "Name", value: (r) => r.name },
       { header: "Phone", value: (r) => r.phone ?? "" },
       { header: "Email", value: (r) => r.email ?? "" },
-      { header: "Address", value: (r) => r.address ?? "" },
-      { header: "Area / city", value: (r) => r.city ?? "" },
+      { header: "Area", value: (r) => locationText(r) },
       { header: "Notes", value: (r) => r.notes ?? "" },
     ]);
     toast.success(t("bulk.exported", { count: rows.length }));
@@ -406,7 +405,7 @@ export default function Suppliers() {
                       )}
                     </div>
                     <div className="text-xs text-muted-foreground">
-                      {[s.city, s.phone || s.email].filter(Boolean).join(" · ") || "—"}
+                      {[locationText(s), s.phone || s.email].filter(Boolean).join(" · ") || "—"}
                     </div>
                   </button>
                   {craft && balances[s.id] && (
@@ -572,8 +571,7 @@ export default function Suppliers() {
               : []),
             { label: t("common.phone"), value: details.phone ?? "—" },
             { label: t("common.email"), value: details.email ?? "—" },
-            { label: "Address", value: details.address || "—" },
-            { label: "Area / city", value: details.city || "—" },
+            { label: "Area", value: locationText(details) || "—" },
             ...partyFieldRows(
               fieldsFor(currentShop?.party_fields, { supplier: true, customer: !!details.is_customer }),
               details.custom_fields,

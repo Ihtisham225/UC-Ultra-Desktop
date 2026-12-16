@@ -365,7 +365,7 @@ export function AreasReport({ api, ui, fromDate, toDate, fromISO, toISO, formatM
     for (const r of rows) {
       const key = areaKey(areaOf(r)) || NO_ADDRESS;
       const g = map.get(key) ?? {
-        key, label: labels.get(key) ?? "No address yet", people: [], buyers: 0, bills: 0, sales: 0, paid: 0, returned: 0, owedNow: 0,
+        key, label: labels.get(key) ?? "No area yet", people: [], buyers: 0, bills: 0, sales: 0, paid: 0, returned: 0, owedNow: 0,
       };
       g.people.push(r);
       if (r.bills > 0) g.buyers += 1;
@@ -377,7 +377,7 @@ export function AreasReport({ api, ui, fromDate, toDate, fromISO, toISO, formatM
       map.set(key, g);
     }
     for (const g of map.values()) g.people.sort((a, b) => b.sales - a.sales || a.name.localeCompare(b.name));
-    // "No address yet" always last: it isn't a place.
+    // "No area yet" always last: it isn't a place.
     return [...map.values()].sort((a, b) => Number(a.key === NO_ADDRESS) - Number(b.key === NO_ADDRESS) || b.sales - a.sales || b.people.length - a.people.length);
   }, [rows]);
 
@@ -401,8 +401,7 @@ export function AreasReport({ api, ui, fromDate, toDate, fromISO, toISO, formatM
   const peopleCols: CsvColumn<AreaCustomerRow>[] = [
     { header: "Customer", value: (r) => r.name },
     { header: "Phone", value: (r) => r.phone ?? "" },
-    { header: "Address", value: (r) => r.address ?? "" },
-    { header: "Area / city", value: (r) => r.city ?? "" },
+    { header: "Area", value: (r) => locationText(r) },
     { header: "Bills", value: (r) => r.bills },
     { header: "Sales", value: (r) => money2(r.sales) },
     { header: "Paid on the bill", value: (r) => money2(r.paid) },
@@ -477,7 +476,7 @@ export function AreasReport({ api, ui, fromDate, toDate, fromISO, toISO, formatM
         )}
         <p className="mt-3 text-xs text-muted-foreground">
           {one ? "" : "Click an area to see its customers. "}
-          Customers are grouped by their Area / city, or by their address when no area is written. Walk-in sales have no customer, so they are not here.
+          Customers are grouped by the Area on their record. Walk-in sales have no customer, so they are not here.
         </p>
       </Card>
     </div>
@@ -491,7 +490,7 @@ const NOTES = ["5000", "1000", "500", "100", "50", "20", "10"];
 
 /**
  * The sheet a recovery man takes on his round: every customer in one area who
- * still owes, with their address and mobile, what they owe, an empty column to
+ * still owes, with where they are and their mobile, what they owe, an empty column to
  * write what they paid, and the last date to recover it (the earliest due date
  * on their open bills). Below it, empty boxes for his expenses and the cash he
  * brings back. Laid out on the paper sheet shops already use (no CNIC column).
@@ -512,9 +511,9 @@ export function RecoveryReport({ api, ui, cur, fromISO, toISO }: MoreReportProps
 
   const people = owing
     .filter((r) => !area || (areaKey(areaOf(r)) || NO_ADDRESS) === area)
-    .sort((a, b) => (a.address ?? "").localeCompare(b.address ?? "") || a.name.localeCompare(b.name));
+    .sort((a, b) => locationText(a).localeCompare(locationText(b)) || a.name.localeCompare(b.name));
   const total = r2(people.reduce((a, r) => a + r.owed_now, 0));
-  const areaLabel = area === NO_ADDRESS ? "No address yet" : areas.find((a) => a.key === area)?.label ?? "All areas";
+  const areaLabel = area === NO_ADDRESS ? "No area yet" : areas.find((a) => a.key === area)?.label ?? "All areas";
   const today = fmtDate(new Date());
   // The area is written at the top of the sheet, so a row under it only needs
   // the address: every line saved is a customer more on the page.
@@ -523,7 +522,7 @@ export function RecoveryReport({ api, ui, cur, fromISO, toISO }: MoreReportProps
     { header: "S.No", value: (r) => people.indexOf(r) + 1 },
     { header: "Customer ID", value: (r) => r.party_number ?? "" },
     { header: "Customer", value: (r) => r.name },
-    { header: "Address", value: (r) => locationText(r) },
+    { header: "Area", value: (r) => locationText(r) },
     { header: "Mobile", value: (r) => r.phone ?? "" },
     { header: "Total amount", value: (r) => money2(r.owed_now) },
     { header: "Received amount", value: () => "" },
@@ -543,7 +542,7 @@ export function RecoveryReport({ api, ui, cur, fromISO, toISO }: MoreReportProps
         >
           <option value="">All areas ({owing.length})</option>
           {areas.map((a) => <option key={a.key} value={a.key}>{a.label} ({a.count})</option>)}
-          {owing.some((r) => !areaKey(areaOf(r))) && <option value={NO_ADDRESS}>No address yet</option>}
+          {owing.some((r) => !areaKey(areaOf(r))) && <option value={NO_ADDRESS}>No area yet</option>}
         </select>
         <span className="text-xs text-muted-foreground">Only customers who owe today. The last date is the earliest due date on their unpaid bills.</span>
       </div>
@@ -561,7 +560,7 @@ export function RecoveryReport({ api, ui, cur, fromISO, toISO }: MoreReportProps
                 <TableHead className="w-10">No</TableHead>
                 <TableHead className="w-16">ID</TableHead>
                 <TableHead>Customer</TableHead>
-                <TableHead>Address</TableHead>
+                <TableHead>Area</TableHead>
                 <TableHead>Mobile</TableHead>
                 <TableHead className="text-right">Amount ({cur})</TableHead>
                 <TableHead className="w-24">Received</TableHead>

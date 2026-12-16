@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { checkRow, parseMoney, sheetTotals, visiblePeople, type CollectPerson } from "@/lib/quick-collect";
+import { checkRow, parseMoney, sheetTotals, sideOf, visiblePeople, type CollectPerson } from "@/lib/quick-collect";
 
 const person = (key: string, remaining: number, more: Partial<CollectPerson> = {}): CollectPerson => ({
-  key, name: key, phone: null, party_number: null, area: "", remaining, ...more,
+  side: "receive", key, name: key, phone: null, party_number: null, area: "", remaining, ...more,
 });
 
-describe("a row on the Collect payments sheet", () => {
+describe("a row on the Bulk payments sheet", () => {
   it("reads amounts the way a counter types them", () => {
     expect(parseMoney("1,500")).toBe(1500);
     expect(parseMoney(" 12.5 ")).toBe(12.5);
@@ -27,6 +27,13 @@ describe("a row on the Collect payments sheet", () => {
     expect(checkRow(50, { amount: "0", discount: "" }).error).toBeTruthy();
     expect(checkRow(50, { amount: "x", discount: "" }).error).toBeTruthy();
   });
+});
+
+it("puts each account on its own side", () => {
+  expect(sideOf("owed_to_me")).toBe("receive");
+  expect(sideOf("i_owe")).toBe("pay");
+  // The page's "all directions" filter opens on receiving.
+  expect(sideOf("all")).toBe("receive");
 });
 
 describe("who is listed", () => {
