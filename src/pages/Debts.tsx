@@ -63,6 +63,7 @@ import { partyNumberLabel, partyNumberMatches } from "@/lib/party-number";
 import { areaOf } from "@/lib/party-location";
 import { QuickCollectDialog } from "@/components/QuickCollectDialog";
 import type { CollectEntry, CollectPerson, CollectResult } from "@/lib/quick-collect";
+import { sideOf } from "@/lib/quick-collect";
 
 /** Longest a payment waits for its receipt number before the slip opens. */
 const RECEIPT_WAIT_MS = 6_000;
@@ -334,7 +335,7 @@ export default function Debts() {
   const [ledgerKey, setLedgerKey] = useState<string | null>(null);
   const detailsGroup = useMemo(() => groups.find((g) => g.key === detailsKey) ?? null, [groups, detailsKey]);
   const [importOpen, setImportOpen] = useState(false);
-  /** Collect payments: many customers on one sheet. */
+  /** Bulk payments: many people on one sheet, receiving or paying. */
   const [collectOpen, setCollectOpen] = useState(false);
 
   const cur = currentShop?.currency ?? "USD";
@@ -706,7 +707,7 @@ export default function Debts() {
   /**
    * One person's payment, written to this till: the receipt, the overpaid
    * excess (if any) and one settlement row per bill, oldest first — the same
-   * split the server makes online. Used by a single payment and by the Collect
+   * split the server makes online. Used by a single payment and by the Bulk
    * payments sheet, so the two can't drift apart.
    *
    * The money account and the recalculated balance are the server's job when
@@ -817,10 +818,10 @@ export default function Debts() {
     }
   };
 
-  /** Everyone with a "to receive" account, for the Collect payments sheet. */
+  /** Every account, to receive and to pay, for the Bulk payments sheet. */
   const collectPeople = useMemo<CollectPerson[]>(
-    () => groups.filter((g) => g.direction === "owed_to_me").map((g) => ({
-      key: g.key, name: g.person_name, phone: g.phone, party_number: g.debts[0]?.party_number ?? null,
+    () => groups.map((g) => ({
+      key: g.key, side: sideOf(g.direction), name: g.person_name, phone: g.phone, party_number: g.debts[0]?.party_number ?? null,
       area: g.debts.find((d) => d.area)?.area ?? "", remaining: g.remaining,
     })),
     [groups],
@@ -1170,7 +1171,7 @@ export default function Debts() {
             </Button>
             {perms.can("debts", "create") && (
               <Button variant="outline" onClick={() => setCollectOpen(true)}>
-                <HandCoins className="size-4 mr-2" /> Collect payments
+                <HandCoins className="size-4 mr-2" /> Bulk payments
               </Button>
             )}
             <Button onClick={startCreate}>
@@ -1933,6 +1934,7 @@ export default function Debts() {
         open={collectOpen}
         onClose={() => setCollectOpen(false)}
         people={collectPeople}
+        initialSide={sideOf(filter)}
         formatMoney={(n) => formatMoney(n, currentShop?.currency)}
         save={saveCollected}
         onOpenReceipt={(id) => void openReceipt(id)}

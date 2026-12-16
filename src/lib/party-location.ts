@@ -1,7 +1,8 @@
 /**
- * Where a customer or supplier is: the shop types an "Area / city" (what people
- * are grouped and filtered by) and a full address (what is written on a
- * parcel). The area decides; someone with only an address is grouped by that.
+ * Where a customer or supplier is. The forms ask ONE thing, the Area (stored in
+ * `city`), and every list and report filters by it. There used to be a separate
+ * `address` box beside it, which only confused people; addresses written then
+ * are kept, and someone who has only an address is grouped by that.
  *
  * "Mingora", "mingora " and "MINGORA" are one place, so grouping goes through
  * areaKey and never compares the typed text.

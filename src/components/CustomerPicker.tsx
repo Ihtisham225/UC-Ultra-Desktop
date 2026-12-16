@@ -38,7 +38,7 @@ export const CustomerPicker = ({
   const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [form, setForm] = useState({ name: "", phone: "", address: "", city: "" });
+  const [form, setForm] = useState({ name: "", phone: "", city: "" });
   const [busy, setBusy] = useState(false);
   /**
    * Set when a choice is made, read when the dropdown (or the new-customer
@@ -70,7 +70,7 @@ export const CustomerPicker = ({
 
   const openCreate = () => {
     // Whatever they had typed is almost certainly the new customer's name.
-    setForm({ name: query.trim(), phone: "", address: "", city: "" });
+    setForm({ name: query.trim(), phone: "", city: "" });
     setOpen(false);
     setCreateOpen(true);
   };
@@ -87,7 +87,7 @@ export const CustomerPicker = ({
       if (decision === "cancel") return;
       if (decision !== "create") {
         onChange({ id: decision.use.id, name: decision.use.name, phone: decision.use.phone, party_number: decision.use.party_number });
-        setForm({ name: "", phone: "", address: "", city: "" });
+        setForm({ name: "", phone: "", city: "" });
         pickedRef.current = true;
         setCreateOpen(false);
         return;
@@ -97,14 +97,13 @@ export const CustomerPicker = ({
       const c = await save({
         name: form.name.trim(),
         phone: form.phone || null,
-        address: form.address.trim() || null,
         city: form.city.trim() || null,
         is_customer: true,
         is_supplier: false,
       } as Parameters<typeof save>[0]);
       toast.success("Customer added");
       onChange({ id: c.id, name: c.name, phone: c.phone ?? null });
-      setForm({ name: "", phone: "", address: "", city: "" });
+      setForm({ name: "", phone: "", city: "" });
       pickedRef.current = true;
       setCreateOpen(false);
     } catch (e) {
@@ -205,14 +204,12 @@ export const CustomerPicker = ({
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void create(); } }}
                 placeholder="+923001234567"
               /></div>
-            {/* Enter on the phone saves — these two are optional and never slow the till. */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1.5"><Label>Address (optional)</Label>
-                <Input value={form.address} maxLength={300} onChange={(e) => setForm({ ...form, address: e.target.value })} /></div>
-              <div className="space-y-1.5"><Label>Area / city (optional)</Label>
+            {/* Enter on the phone saves — the area is optional and never slows the till. */}
+            <div>
+              <div className="space-y-1.5"><Label>Area (optional)</Label>
                 <Input
                   value={form.city}
-                  maxLength={80}
+                  maxLength={120}
                   onChange={(e) => setForm({ ...form, city: e.target.value })}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void create(); } }}
                 /></div>
