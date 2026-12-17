@@ -20,6 +20,7 @@ export interface LockableReport {
 }
 
 export const LOCKABLE_REPORTS: LockableReport[] = [
+  { key: "report.summary", label: "Summary", craft: false },
   { key: "report.sales", label: "Sales", craft: false },
   { key: "report.purchases", label: "Purchases", craft: "both" },
   { key: "report.jobwork", label: "Job work", craft: true },
@@ -60,6 +61,17 @@ export const BILL_PROFIT_LOCK = "sales.profit";
  */
 const BILL_PROFIT_OPEN = "sales.profit.open";
 
+/**
+ * Summary lists the entries of all of these together, so it can't stay open
+ * while one of them is locked — the locked figures would simply be read there.
+ */
+export const SUMMARY_LOCK = "report.summary";
+const IN_SUMMARY = [
+  "report.sales", "report.purchases", "report.suppliers", "report.returns", "report.expenses", "report.payroll",
+  "report.assets", "report.accounts", "report.ledger", "report.collection", "report.payments",
+];
+export const summaryMustLock = (locks: string[]): boolean => IN_SUMMARY.some((k) => locks.includes(k));
+
 const KNOWN = new Set([...LOCKABLE_REPORTS.map((r) => r.key), POS_MARGIN_LOCK, BILL_PROFIT_LOCK, BILL_PROFIT_OPEN]);
 
 /** Anything stored or sent → only keys this version knows about. */
@@ -68,6 +80,7 @@ export function normalizeStoreLocks(raw: unknown): string[] {
   const keys = new Set(raw.filter((k): k is string => typeof k === "string" && KNOWN.has(k)));
   if (keys.has(POS_MARGIN_LOCK) && !keys.has(BILL_PROFIT_OPEN)) keys.add(BILL_PROFIT_LOCK);
   if (keys.has(BILL_PROFIT_LOCK) || !keys.has(POS_MARGIN_LOCK)) keys.delete(BILL_PROFIT_OPEN);
+  if (summaryMustLock([...keys])) keys.add(SUMMARY_LOCK);
   return [...keys];
 }
 
