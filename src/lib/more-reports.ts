@@ -250,6 +250,8 @@ export interface PaymentRow {
   cheque_status: "pending" | "cleared" | "bounced" | null;
   /** Category, ledger note, payment kind… */
   detail: string | null;
+  /** What the entry is filed under when that isn't a person: an expense's category. */
+  head?: string | null;
   /** What `ref` opens: the bill, the purchase, or the person's ledger. */
   sale_id: string | null;
   purchase_id: string | null;
@@ -265,6 +267,26 @@ export interface MoneyAccountInfo {
 export interface PaymentsReport {
   rows: PaymentRow[];
   accounts: MoneyAccountInfo[];
+}
+
+/** The Summary report's entries: every payment row, plus what Payments leaves out. */
+export type SummaryKind =
+  | PaymentKind
+  // An asset: what was paid, what was left owing on it, what it sold for.
+  | "asset_bought" | "asset_credit" | "asset_sold"
+  // Straight into or out of an account: a deposit, a withdrawal, zakat.
+  | "other_in" | "other_out"
+  // Between the shop's own accounts, or a cheque reaching one. Not income or spending.
+  | "moved";
+
+export interface SummaryRow extends Omit<PaymentRow, "kind"> {
+  kind: SummaryKind;
+  asset_id?: string | null;
+}
+
+export interface SummaryReport {
+  rows: SummaryRow[];
+  accounts: AccountReportRow[];
 }
 
 /** A purchase in the Suppliers report, with everything bought on it. */
@@ -341,6 +363,7 @@ export interface MoreReportsApi {
   suppliers?: (fromISO: string, toISO: string) => Promise<SupplierPurchasesReport>;
   areas?: (fromISO: string, toISO: string) => Promise<AreaCustomerRow[]>;
   payments?: (fromDate: string, toDate: string, fromISO: string, toISO: string) => Promise<PaymentsReport>;
+  summary?: (fromDate: string, toDate: string, fromISO: string, toISO: string) => Promise<SummaryReport>;
   /** Opens what a payment came from over the report (host-owned dialogs). */
   openEntry?: (link: { sale_id: string | null; purchase_id: string | null; debt_id: string | null }) => void;
   assets: (fromDate: string, toDate: string) => Promise<AssetReportRow[]>;

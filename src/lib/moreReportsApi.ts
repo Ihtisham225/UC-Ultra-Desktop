@@ -18,6 +18,7 @@ import type {
   PayrollReport,
   ProductFlow,
   ReturnReportRow,
+  SummaryReport,
   SupplierPurchasesReport,
 } from "@/lib/more-reports";
 
@@ -31,6 +32,7 @@ export const moreReportsApi: MoreReportsApi = {
   cheques: (fromDate, toDate) => rpc<ChequeReportRow[]>("chequesReportAction", fromDate, toDate),
   collection: (fromDate, toDate) => rpc<CollectionRow[]>("collectionReportAction", fromDate, toDate),
   payments: (fromDate, toDate, fromISO, toISO) => rpc<PaymentsReport>("paymentsReportAction", fromDate, toDate, fromISO, toISO),
+  summary: (fromDate, toDate, fromISO, toISO) => rpc<SummaryReport>("loadSummaryReportAction", fromDate, toDate, fromISO, toISO),
   suppliers: (fromISO, toISO) => rpc<SupplierPurchasesReport>("suppliersReportAction", fromISO, toISO),
   areas: (fromISO, toISO) => rpc<AreaCustomerRow[]>("areasReportAction", fromISO, toISO),
   flowProducts: () => rpc<FlowProductOption[]>("flowProductsAction"),
