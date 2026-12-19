@@ -21,6 +21,7 @@ export interface LockableReport {
 
 export const LOCKABLE_REPORTS: LockableReport[] = [
   { key: "report.summary", label: "Summary", craft: false },
+  { key: "report.balance-sheet", label: "Balance sheet", craft: false },
   { key: "report.sales", label: "Sales", craft: false },
   { key: "report.purchases", label: "Purchases", craft: "both" },
   { key: "report.jobwork", label: "Job work", craft: true },
@@ -72,6 +73,11 @@ const IN_SUMMARY = [
 ];
 export const summaryMustLock = (locks: string[]): boolean => IN_SUMMARY.some((k) => locks.includes(k));
 
+/** The balance sheet repeats these reports' totals, so the same rule holds for it. */
+export const BALANCE_SHEET_LOCK = "report.balance-sheet";
+const IN_BALANCE_SHEET = ["report.accounts", "report.inventory", "report.assets", "report.ledger", "report.cheques", "report.pnl"];
+export const balanceSheetMustLock = (locks: string[]): boolean => IN_BALANCE_SHEET.some((k) => locks.includes(k));
+
 const KNOWN = new Set([...LOCKABLE_REPORTS.map((r) => r.key), POS_MARGIN_LOCK, BILL_PROFIT_LOCK, BILL_PROFIT_OPEN]);
 
 /** Anything stored or sent → only keys this version knows about. */
@@ -81,6 +87,7 @@ export function normalizeStoreLocks(raw: unknown): string[] {
   if (keys.has(POS_MARGIN_LOCK) && !keys.has(BILL_PROFIT_OPEN)) keys.add(BILL_PROFIT_LOCK);
   if (keys.has(BILL_PROFIT_LOCK) || !keys.has(POS_MARGIN_LOCK)) keys.delete(BILL_PROFIT_OPEN);
   if (summaryMustLock([...keys])) keys.add(SUMMARY_LOCK);
+  if (balanceSheetMustLock([...keys])) keys.add(BALANCE_SHEET_LOCK);
   return [...keys];
 }
 
