@@ -19,7 +19,7 @@ import { useShop } from "@/contexts/ShopContext";
 import { usePrivacy } from "@/components/security/PrivacyProvider";
 import { securityApi } from "@/components/security/security-api";
 import { isHandicraft } from "@/lib/handicraft";
-import { BILL_PROFIT_LOCK, POS_MARGIN_LOCK, locksFromSwitches, namedLocks, normalizeStoreLocks, reportsFor, summaryMustLock, SUMMARY_LOCK } from "@/lib/store-locks";
+import { BALANCE_SHEET_LOCK, balanceSheetMustLock, BILL_PROFIT_LOCK, POS_MARGIN_LOCK, locksFromSwitches, namedLocks, normalizeStoreLocks, reportsFor, summaryMustLock, SUMMARY_LOCK } from "@/lib/store-locks";
 
 export function StoreLocksSettings({ onSaved }: { /** Re-read the shop, so the locks apply at once. */ onSaved: () => void }) {
   const { currentShop, role } = useShop();
@@ -40,7 +40,10 @@ export function StoreLocksSettings({ onSaved }: { /** Re-read the shop, so the l
   const reports = reportsFor(craft, !!currentShop.cheques_enabled);
   // Summary shows the other reports' entries, so it locks along with them.
   const summaryForced = !craft && summaryMustLock(chosen);
-  const isOn = (key: string) => chosen.includes(key) || (key === SUMMARY_LOCK && summaryForced);
+  // The balance sheet shows the other reports' totals: the same rule.
+  const sheetForced = !craft && balanceSheetMustLock(chosen);
+  const isForced = (key: string) => (key === SUMMARY_LOCK && summaryForced) || (key === BALANCE_SHEET_LOCK && sheetForced);
+  const isOn = (key: string) => chosen.includes(key) || isForced(key);
   const allOn = reports.every((r) => isOn(r.key));
 
   const save = async () => {
@@ -91,7 +94,7 @@ export function StoreLocksSettings({ onSaved }: { /** Re-read the shop, so the l
             <div className="grid gap-2 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
               {reports.map((r) => (
                 <label key={r.key} className="flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 text-sm font-medium hover:bg-muted/40">
-                  <Checkbox checked={isOn(r.key)} disabled={r.key === SUMMARY_LOCK && summaryForced} onCheckedChange={() => toggle(r.key)} />
+                  <Checkbox checked={isOn(r.key)} disabled={isForced(r.key)} onCheckedChange={() => toggle(r.key)} />
                   {r.label}
                 </label>
               ))}
@@ -99,6 +102,11 @@ export function StoreLocksSettings({ onSaved }: { /** Re-read the shop, so the l
             {summaryForced && (
               <p className="text-xs text-muted-foreground">
                 Summary lists the entries of the other reports together, so it stays locked while any report it includes is locked.
+              </p>
+            )}
+            {sheetForced && (
+              <p className="text-xs text-muted-foreground">
+                Balance sheet shows the totals of the other reports, so it stays locked while any report it includes is locked.
               </p>
             )}
           </div>

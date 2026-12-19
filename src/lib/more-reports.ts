@@ -7,6 +7,7 @@
  * Types only. ⚠️ COPIED verbatim to the desktop, like
  * components/reports/MoreReports.tsx which renders them.
  */
+import type { BalanceSheetData } from "./balance-sheet";
 
 export interface AssetReportRow {
   id: string;
@@ -364,6 +365,9 @@ export interface MoreReportsApi {
   areas?: (fromISO: string, toISO: string) => Promise<AreaCustomerRow[]>;
   payments?: (fromDate: string, toDate: string, fromISO: string, toISO: string) => Promise<PaymentsReport>;
   summary?: (fromDate: string, toDate: string, fromISO: string, toISO: string) => Promise<SummaryReport>;
+  balanceSheet?: (fromDate: string, toDate: string, fromISO: string, toISO: string) => Promise<BalanceSheetData>;
+  /** Switches to another report's tab. With `ask`, only says whether this store has it. */
+  openReport?: (tab: string, ask?: boolean) => boolean;
   /** Opens what a payment came from over the report (host-owned dialogs). */
   openEntry?: (link: { sale_id: string | null; purchase_id: string | null; debt_id: string | null }) => void;
   assets: (fromDate: string, toDate: string) => Promise<AssetReportRow[]>;

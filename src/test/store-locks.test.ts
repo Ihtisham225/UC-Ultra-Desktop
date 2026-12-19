@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { BILL_PROFIT_LOCK, LOCKABLE_REPORTS, POS_MARGIN_LOCK, locksFromSwitches, namedLocks, needsStoreCode, normalizeStoreLocks } from "@/lib/store-locks";
+import { BALANCE_SHEET_LOCK, BILL_PROFIT_LOCK, LOCKABLE_REPORTS, POS_MARGIN_LOCK, locksFromSwitches, namedLocks, needsStoreCode, normalizeStoreLocks } from "@/lib/store-locks";
 
 describe("store locks", () => {
   it("keeps only known locks, once each", () => {
-    expect(normalizeStoreLocks(["report.pnl", "report.pnl", "nonsense", 4, POS_MARGIN_LOCK]).sort()).toEqual([POS_MARGIN_LOCK, BILL_PROFIT_LOCK, "report.pnl"].sort());
+    expect(normalizeStoreLocks(["report.pnl", "report.pnl", "nonsense", 4, POS_MARGIN_LOCK]).sort()).toEqual([POS_MARGIN_LOCK, BILL_PROFIT_LOCK, "report.pnl", BALANCE_SHEET_LOCK].sort());
     expect(normalizeStoreLocks(null)).toEqual([]);
   });
   it("a margin lock saved before bill profit had its own switch still hides bill profit", () => {
@@ -16,6 +16,12 @@ describe("store locks", () => {
       expect(namedLocks(normalizeStoreLocks(stored)).sort()).toEqual([...on].sort());
       expect(normalizeStoreLocks(stored)).toEqual(stored);
     }
+  });
+  it("the balance sheet can't show the total of a report that is locked", () => {
+    for (const k of ["report.accounts", "report.inventory", "report.assets", "report.ledger", "report.cheques", "report.pnl"]) {
+      expect(normalizeStoreLocks([k])).toContain(BALANCE_SHEET_LOCK);
+    }
+    expect(normalizeStoreLocks(["report.flow"])).not.toContain(BALANCE_SHEET_LOCK);
   });
   it("shared figures are refused only when every report showing them is locked", () => {
     expect(needsStoreCode(["report.areas"], ["report.areas", "report.recovery"])).toBe(false);

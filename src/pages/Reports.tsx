@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Trophy, Download, Printer, FileBarChart, ShoppingCart, PackageOpen, Boxes, TrendingUp, Wallet, Users, Percent, Truck, MapPin, ClipboardList, LayoutList, HandCoins, PackageCheck, Undo2, BadgeDollarSign, Building2, Landmark, ScrollText, Banknote, Route, ArrowLeftRight } from "lucide-react";
+import { Trophy, Download, Printer, FileBarChart, ShoppingCart, PackageOpen, Boxes, TrendingUp, Wallet, Users, Percent, Truck, MapPin, ClipboardList, LayoutList, Scale, HandCoins, PackageCheck, Undo2, BadgeDollarSign, Building2, Landmark, ScrollText, Banknote, Route, ArrowLeftRight } from "lucide-react";
 import { downloadCsv, CsvColumn } from "@/lib/csv";
 import { format, subDays, startOfDay, endOfDay } from "date-fns";
 import { isHandicraft } from "@/lib/handicraft";
@@ -60,6 +60,7 @@ import type { PurchaseSlip } from "@/lib/purchase-receipt";
 import type { StatementDebt, StatementPayment, StatementSide } from "@/lib/person-ledger";
 import { printThermalHtml } from "@/lib/printThermal";
 import { SummaryReport } from "@/components/reports/SummaryReport";
+import { BalanceSheetReport } from "@/components/reports/BalanceSheetReport";
 import { ProductFlowReport } from "@/components/reports/ProductFlowReport";
 import { SalesReportView, Segmented, type SalesReportRow } from "@/components/reports/SalesReportView";
 import { CatalogFilterBar, useCatalogFilter } from "@/components/reports/CatalogFilterBar";
@@ -132,6 +133,7 @@ export default function Reports() {
       <Tabs value={tab} onValueChange={setTab} className="space-y-4">
         <TabsList className="flex-wrap h-auto print:hidden">
           <TabsTrigger value="summary"><LayoutList className="size-3.5 mr-1.5" />Summary<StoreLockIcon lock="report.summary" /></TabsTrigger>
+          <TabsTrigger value="balance-sheet"><Scale className="size-3.5 mr-1.5" />Balance sheet<StoreLockIcon lock="report.balance-sheet" /></TabsTrigger>
           <TabsTrigger value="sales"><ShoppingCart className="size-3.5 mr-1.5" />Sales<StoreLockIcon lock="report.sales" /></TabsTrigger>
           <TabsTrigger value="purchases"><PackageOpen className="size-3.5 mr-1.5" />Purchases<StoreLockIcon lock="report.purchases" /></TabsTrigger>
           <TabsTrigger value="suppliers"><Truck className="size-3.5 mr-1.5" />Suppliers<StoreLockIcon lock="report.suppliers" /></TabsTrigger>
@@ -164,6 +166,7 @@ export default function Reports() {
           </div>
 
           <TabsContent value="summary"><StoreLock lock="report.summary"><EntryTab report={SummaryReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="balance-sheet"><StoreLock lock="report.balance-sheet"><BalanceSheetTab range={range} formatMoney={formatMoney} cur={cur} onOpen={setTab} /></StoreLock></TabsContent>
           <TabsContent value="sales"><StoreLock lock="report.sales"><SalesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
           <TabsContent value="purchases"><StoreLock lock="report.purchases"><PurchasesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
           <TabsContent value="suppliers"><StoreLock lock="report.suppliers"><EntryTab report={SuppliersReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
@@ -366,6 +369,21 @@ function EntryTab({ report: Report, range, formatMoney, cur }: { report: (p: Mor
 function ServerReport({ report: Report, range, formatMoney, cur }: { report: (p: MoreReportProps) => React.ReactNode; range: Rng; formatMoney: ReportProps["formatMoney"]; cur: string }) {
   const { fromISO, toISO, fromDate, toDate } = useRange(range);
   return <Report api={moreReportsApi} ui={moreUi} fromDate={fromDate} toDate={toDate} fromISO={fromISO} toISO={toISO} formatMoney={formatMoney} cur={cur} />;
+}
+
+/** The balance sheet, whose lines open the report behind each total. */
+function BalanceSheetTab({ range, formatMoney, cur, onOpen }: { range: Rng; formatMoney: ReportProps["formatMoney"]; cur: string; onOpen: (tab: string) => void }) {
+  const { fromISO, toISO, fromDate, toDate } = useRange(range);
+  const { currentShop } = useShop();
+  const api: MoreReportsApi = {
+    ...moreReportsApi,
+    openReport: (tab, ask) => {
+      if (tab === "cheques" && !currentShop?.cheques_enabled) return false;
+      if (!ask) onOpen(tab);
+      return true;
+    },
+  };
+  return <BalanceSheetReport api={api} ui={moreUi} fromDate={fromDate} toDate={toDate} fromISO={fromISO} toISO={toISO} formatMoney={formatMoney} cur={cur} />;
 }
 
 /* ---------- Sales ---------- */
