@@ -16,7 +16,9 @@ import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import { useShop } from "@/contexts/ShopContext";
 import { termsToPrintHtml } from "@/lib/rich-text";
-import { printThermalHtml } from "@/lib/printThermal";
+import { OtherPaperButton } from "@/components/OtherPaperButton";
+import { printReceipt, printRollSlip } from "@/lib/print-receipt";
+import type { ReceiptPaperSize } from "@/lib/receipt-paper";
 import { receiptLedger } from "@/lib/receipt-ledger";
 import { matchPosShortcut, shortcutLabel } from "@/lib/pos-shortcuts";
 import { useIsMac } from "@/hooks/useIsMac";
@@ -75,7 +77,7 @@ type ReceiptCustomer = { name: string; phone: string | null; custom_fields?: unk
 const customFieldRowsFor = (sale: any, customer: ReceiptCustomer | null) =>
   customer ? receiptFieldRows(sale.shop?.party_fields, customer.custom_fields) : [];
 
-const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: { sale: any; customer: ReceiptCustomer | null; currency: string; withTerms: boolean }) => {
+export const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: { sale: any; customer: ReceiptCustomer | null; currency: string; withTerms: boolean }) => {
   const showCustomer = sale.shop?.show_customer_on_receipt === true;
   const showImei = sale.shop?.show_imei_on_receipt === true;
   // Patient details always print on a lab sale — they identify whose sample it
@@ -132,17 +134,17 @@ const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: { sale: 
   const oilHtml = oilRows.length > 0
     ? `<div class="rule"></div>
        <div class="center small">${banner ? "VEHICLE" : "OIL CHANGE"}</div>
-       ${oilRows
+       <div class="meta">${oilRows
          .map((r) => `<div class="row"><span>${escapeHtml(r.label)}</span><span class="value">${escapeHtml(r.value)}</span></div>`)
-         .join("")}`
+         .join("")}</div>`
     : "";
 
   const labHtml = labOrders.length > 0
     ? `<div class="rule"></div>
        <div class="center small">LAB TOKEN${labOrders.length > 1 ? "S" : ""}</div>
-       ${labOrders
+       <div class="meta">${labOrders
          .map((o) => `<div class="row"><span>${escapeHtml(String(o.test_name ?? ""))}</span><span class="value">${escapeHtml(String(o.token_number ?? ""))}</span></div>`)
-         .join("")}`
+         .join("")}</div>`
     : "";
 
   // Description / Qty / Unit / @ / Amt, the way a counter bill reads: the unit
@@ -402,6 +404,7 @@ const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: { sale: 
         .terms ul, .terms ol { margin: 2px 0; padding-inline-start: 4mm; }
         .terms li { margin: 0; }
         .terms p { margin: 0 0 2px; }
+        .a4-only { display: none; }
         .banner { margin: 6px 0 8px; padding: 3px 0; border-top: 3px double #000; border-bottom: 3px double #000; text-align: center; }
         .banner-title { font-size: 17px; font-weight: 800; letter-spacing: 0.2em; text-transform: uppercase; }
         .banner-sub { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; }
@@ -416,9 +419,10 @@ const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: { sale: 
           ${sale.shop?.receipt_header ? `<div class="small note" style="margin-top:4px;">${withLineBreaks(sale.shop.receipt_header)}</div>` : ""}
         </div>
 
-        ${bannerHtml || `<div class="rule"></div>`}
+        <div class="doc a4-only">SALES RECEIPT</div>
+        ${bannerHtml || `<div class="rule head-rule"></div>`}
 
-        <div class="small">
+        <div class="small meta">
           ${metaRows
             .map(
               (row) => `<div class="row"><span>${escapeHtml(row.label)}</span><span class="value">${escapeHtml(row.value)}</span></div>`
@@ -430,16 +434,16 @@ const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: { sale: 
 
         ${labHtml}
 
-        <div class="rule"></div>
+        <div class="rule table-rule"></div>
 
         <div>${itemsHtml}</div>
         ${returnsHtml}
 
-        <div class="rule"></div>
+        <div class="rule table-rule"></div>
 
-        <div>${summaryRows}</div>
+        <div class="sums">${summaryRows}</div>
 
-        ${sale.shop?.receipt_footer ? `<div class="rule"></div><div class="center small note">${withLineBreaks(sale.shop.receipt_footer)}</div>` : ""}
+        ${sale.shop?.receipt_footer ? `<div class="rule foot"></div><div class="center small note">${withLineBreaks(sale.shop.receipt_footer)}</div>` : ""}
 
         ${withTerms && sale.shop?.receipt_terms ? `<div class="rule"></div><div class="terms">${termsToPrintHtml(sale.shop.receipt_terms)}</div>` : ""}
 
@@ -756,8 +760,9 @@ export const ReceiptDialog = ({ sale, onClose }: { sale: any; onClose: () => voi
       .catch(() => { /* ignore — receipt still prints without the name */ });
   }, [sale.customer, sale.customer_id, missingCustom]);
 
-  const print = () => {
-    void printThermalHtml(buildReceiptPrintHtml({ sale, customer, currency: cur, withTerms }))
+  /** On this computer's usual paper, or on `paper` for this once. */
+  const print = (paper?: ReceiptPaperSize) => {
+    void printReceipt("sale", buildReceiptPrintHtml({ sale, customer, currency: cur, withTerms }), paper)
       .catch((e) => toast.error(e instanceof Error ? e.message : "Could not print"));
   };
 
@@ -896,16 +901,17 @@ export const ReceiptDialog = ({ sale, onClose }: { sale: any; onClose: () => voi
           {sale.order_type && sale.shop?.store_type === "cafe" && (
             <Button
               variant="outline"
-              onClick={() => void printThermalHtml(buildKitchenSlipHtml(sale, sale.shop?.name ?? "", fmtDateTime(sale.created_at)))}
+              onClick={() => void printRollSlip(buildKitchenSlipHtml(sale, sale.shop?.name ?? "", fmtDateTime(sale.created_at)))}
               className="w-full sm:w-auto sm:flex-1 border-gray-300 bg-white text-gray-900 hover:bg-gray-100 hover:text-gray-900"
             >
               <ChefHat className="size-4 mr-2" /> Kitchen slip
             </Button>
           )}
-          <Button variant="outline" onClick={print} className="w-full sm:w-auto sm:flex-1 border-gray-300 bg-white text-gray-900 hover:bg-gray-100 hover:text-gray-900">
+          <Button variant="outline" onClick={() => print()} className="w-full sm:w-auto sm:flex-1 border-gray-300 bg-white text-gray-900 hover:bg-gray-100 hover:text-gray-900">
             <Printer className="size-4 mr-2" /> Print
             {kbd("print")}
           </Button>
+          <OtherPaperButton kind="sale" onPrint={print} className="w-full sm:w-auto sm:flex-1 border-gray-300 bg-white text-gray-900 hover:bg-gray-100 hover:text-gray-900" />
           <Button onClick={onClose} className="w-full sm:w-auto sm:flex-1 bg-gradient-primary text-white border-0 hover:opacity-90">
             New sale
             <kbd className="ms-2 rounded border border-white/40 px-1 text-[10px] font-medium text-white/80">{shortcutLabel("newSale", isMac)}</kbd>

@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatMoney } from "@/lib/format";
 import { openWhatsApp } from "@/lib/whatsapp-open";
-import { printHtmlPage } from "@/components/ReturnReceiptDialog";
+import { OtherPaperButton } from "@/components/OtherPaperButton";
+import { printReceipt } from "@/lib/print-receipt";
+import type { ReceiptPaperSize } from "@/lib/receipt-paper";
 import {
   balanceAfterLine,
   buildPaymentReceiptHtml,
@@ -38,8 +40,10 @@ export function PaymentReceiptDialog({
 }) {
   const date = receipt ? fmtDateTime(receipt.created_at) : "";
 
-  const print = () => {
-    if (receipt && shop) printHtmlPage(buildPaymentReceiptHtml(receipt, shop, formatMoney, date));
+  const print = (paper?: ReceiptPaperSize) => {
+    if (!receipt || !shop) return;
+    void printReceipt("payment", buildPaymentReceiptHtml(receipt, shop, formatMoney, date), paper)
+      .catch((e) => toast.error(e instanceof Error ? e.message : "Could not print"));
   };
   const sendWhatsApp = () => {
     if (!receipt || !shop) return;
@@ -78,9 +82,10 @@ export function PaymentReceiptDialog({
               <MessageCircle className="size-4 mr-2" /> WhatsApp
             </Button>
           )}
-          <Button variant="outline" onClick={print} className="border-gray-300 bg-white text-gray-900 hover:bg-gray-100">
+          <Button variant="outline" onClick={() => print()} className="border-gray-300 bg-white text-gray-900 hover:bg-gray-100">
             <Printer className="size-4 mr-2" /> Print
           </Button>
+          <OtherPaperButton kind="payment" onPrint={print} className="border-gray-300 bg-white text-gray-900 hover:bg-gray-100" />
           <Button onClick={onClose}>Done</Button>
         </DialogFooter>
       </DialogContent>

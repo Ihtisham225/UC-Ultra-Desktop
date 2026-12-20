@@ -119,12 +119,16 @@ export function buildOrderSlipHtml(
   // With prices each item takes two lines — the name, then "qty × rate … amount" —
   // the way the sale receipt does: four columns on a 72mm roll run together.
   const items = withPrices
-    ? `<div>${s.lines
+    ? `<div class="roll-only">${s.lines
         .map(
           (l) => `<div class="it"><div class="l">${esc(l.name)}</div>` +
             `<div class="row s"><span>${esc(slipQty(l.quantity))}${l.unit ? ` ${esc(l.unit)}` : ""} × ${m(l.price)}</span><span class="v">${m(l.total)}</span></div></div>`,
         )
-        .join("")}</div>`
+        .join("")}</div>` +
+      // A4 has the width for a proper table (lib/receipt-paper shows this one there instead).
+      `<div class="a4-only"><table><thead><tr><th class="l">Item</th><th>Qty</th><th>Unit</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${s.lines
+        .map((l) => `<tr><td class="l">${esc(l.name)}</td><td>${esc(slipQty(l.quantity))}</td><td>${esc(l.unit ?? "")}</td><td>${m(l.price)}</td><td>${m(l.total)}</td></tr>`)
+        .join("")}</tbody></table></div>`
     : `<table><thead><tr><th class="l">Item</th><th>Qty</th><th>Unit</th></tr></thead><tbody>${s.lines
         .map((l) => `<tr><td class="l">${esc(l.name)}</td><td>${esc(slipQty(l.quantity))}</td><td>${esc(l.unit ?? "")}</td></tr>`)
         .join("")}</tbody></table>`;
@@ -164,6 +168,7 @@ export function buildOrderSlipHtml(
   .l { text-align: left; overflow-wrap: anywhere; }
   .it { padding: 2px 0; border-bottom: 1px dotted #000; }
   .it:last-child { border-bottom: 0; }
+  .a4-only { display: none; }
   .big { font-size: 16px; }
   .sig { display: flex; gap: 10px; margin-top: 26px; font-size: 11px; text-align: center; }
   .sig div { flex: 1; }
@@ -173,8 +178,9 @@ export function buildOrderSlipHtml(
   ${shop.address ? `<div class="c s">${esc(shop.address)}</div>` : ""}
   ${shop.phone ? `<div class="c s">${esc(shop.phone)}</div>` : ""}
   ${s.kind === "delivery" && shop.receipt_header ? `<div class="c s">${esc(shop.receipt_header)}</div>` : ""}
-  <div class="rule"></div>
+  <div class="rule head-rule"></div>
   <div class="c doc">${esc(w.title)}</div>
+  <div class="meta">
   ${row("No.", esc(s.number))}
   ${row("Date", esc(date))}
   ${s.bill_number ? row("Bill no.", esc(s.bill_number)) : ""}
@@ -182,11 +188,14 @@ export function buildOrderSlipHtml(
   ${s.party_phone ? row("Phone", esc(s.party_phone)) : ""}
   ${s.kind === "purchase" && s.expected_date ? row("Needed by", esc(s.expected_date)) : ""}
   ${transport}
-  <div class="rule"></div>
+  </div>
+  <div class="rule table-rule"></div>
   ${items}
-  <div class="rule"></div>
+  <div class="rule table-rule"></div>
+  <div class="sums">
   ${row("Items", `${s.lines.length} · Qty ${esc(slipQty(units))}`)}
   ${withPrices ? `<div class="row big"><span>Total (${esc(shop.currency)})</span><span class="v">${m(s.total)}</span></div>` : ""}
+  </div>
   ${s.notes ? `<div class="s" style="margin-top:6px">Note: ${esc(s.notes)}</div>` : ""}
   ${sign}
   ${s.kind === "delivery" && shop.receipt_footer ? `<div class="c s" style="margin-top:8px">${esc(shop.receipt_footer)}</div>` : ""}

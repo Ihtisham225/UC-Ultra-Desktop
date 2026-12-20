@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 // The paper lives beside the dialog, whose other imports reach the network and
 // the shop session. The paper needs none of them.
 vi.mock("@/lib/apiClient", () => ({ rpc: vi.fn() }));
-vi.mock("@/lib/printThermal", () => ({ printThermalHtml: vi.fn() }));
+vi.mock("@/lib/print-receipt", () => ({ printReceipt: vi.fn(), printRollSlip: vi.fn() }));
 vi.mock("@/contexts/ShopContext", () => ({ useShop: () => ({ currentShop: null }) }));
 vi.mock("react-router-dom", () => ({ Link: () => null }));
 

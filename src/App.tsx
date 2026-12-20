@@ -85,6 +85,8 @@ const Debts = lazy(() => import("./pages/Debts"));
 const Investors = lazy(() => import("./pages/Investors"));
 const Payroll = lazy(() => import("./pages/Payroll"));
 const PayrollPayslip = lazy(() => import("./pages/PayrollPayslip"));
+const MyEarnings = lazy(() => import("./pages/MyEarnings"));
+const MyPayslip = lazy(() => import("./pages/MyPayslip"));
 const PayrollEmployee = lazy(() => import("./pages/PayrollEmployee"));
 const Shelves = lazy(() => import("./pages/Shelves"));
 const Assets = lazy(() => import("./pages/Assets"));
@@ -227,6 +229,8 @@ const App = () => {
               <Route path="/debts" element={<SubShell><RequireRole roles={["owner", "manager"]}><Debts /></RequireRole></SubShell>} />
               <Route path="/cheques" element={<SubShell><RequireRole roles={["owner", "manager"]}><Cheques /></RequireRole></SubShell>} />
               <Route path="/investors" element={<SubShell><RequireRole roles={["owner", "manager"]}><Investors /></RequireRole></SubShell>} />
+              <Route path="/my-earnings" element={<SubShell><MyEarnings /></SubShell>} />
+              <Route path="/my-earnings/:id" element={<SubShell><MyPayslip /></SubShell>} />
               <Route path="/payroll" element={<SubShell><RequireRole roles={["owner", "manager"]}><Payroll /></RequireRole></SubShell>} />
               <Route path="/payroll/payslips/:id" element={<SubShell><RequireRole roles={["owner", "manager"]}><PayrollPayslip /></RequireRole></SubShell>} />
               <Route path="/payroll/employees/:id" element={<SubShell><RequireRole roles={["owner", "manager"]}><PayrollEmployee /></RequireRole></SubShell>} />

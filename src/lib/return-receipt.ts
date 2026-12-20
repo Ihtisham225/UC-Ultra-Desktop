@@ -199,15 +199,18 @@ export function buildReturnPrintHtml(r: ReturnSlip, money: Money, date: string):
   ${r.shop.address ? `<div class="c s">${esc(r.shop.address)}</div>` : ""}
   ${r.shop.phone ? `<div class="c s">${esc(r.shop.phone)}</div>` : ""}
   ${r.shop.receipt_header ? `<div class="c s">${esc(r.shop.receipt_header)}</div>` : ""}
-  <div class="rule"></div>
-  <div class="c">RETURN RECEIPT</div>
+  <div class="rule head-rule"></div>
+  <div class="c doc">RETURN RECEIPT</div>
+  <div class="meta">
   ${row("Return", esc(r.return_number ?? ""))}
   ${r.sale_receipt_number ? row("Against bill", esc(r.sale_receipt_number)) : ""}
   ${row("Date", esc(date))}
   ${slipCustomerRows(r).map((f) => row(f.label, esc(f.value))).join("")}
-  <div class="rule"></div>
+  </div>
+  <div class="rule table-rule"></div>
   <table><thead><tr><th>Description</th><th class="q">Qty</th><th class="a">Amt</th></tr></thead><tbody>${items}</tbody></table>
-  <div class="rule"></div>
+  <div class="rule table-rule"></div>
+  <div class="sums">
   ${r.deduction > 0 ? row("Items", m(r.items_total)) + row("Deduction", `-${m(r.deduction)}`) : ""}
   <div class="total"><span>REFUNDED</span><span>${m(r.total_refund)}</span></div>
   ${row("Via", esc(refundedVia(r)))}
@@ -220,8 +223,9 @@ export function buildReturnPrintHtml(r: ReturnSlip, money: Money, date: string):
     const owed = returnSlipBalance(r);
     return owed !== null ? `<div class="rule"></div>${row("Previous balance", m(owed))}` : "";
   })()}
+  </div>
   ${slipOptions(r).show_reason && r.reason ? `<div class="s">Reason: ${esc(r.reason)}</div>` : ""}
   ${slipOptions(r).show_notes && r.notes ? `<div class="s">Note: ${esc(r.notes)}</div>` : ""}
-  ${r.shop.receipt_footer ? `<div class="rule"></div><div class="c s">${esc(r.shop.receipt_footer)}</div>` : ""}
+  ${r.shop.receipt_footer ? `<div class="rule foot"></div><div class="c s">${esc(r.shop.receipt_footer)}</div>` : ""}
 </div><script>window.onload = function () { window.print(); };</script></body></html>`;
 }

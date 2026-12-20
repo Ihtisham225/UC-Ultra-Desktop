@@ -118,20 +118,24 @@ export function buildPaymentReceiptHtml(r: PaymentReceiptDto, shop: PaymentSlipS
   ${shop.address ? `<div class="c s">${esc(shop.address)}</div>` : ""}
   ${shop.phone ? `<div class="c s">${esc(shop.phone)}</div>` : ""}
   ${shop.receipt_header ? `<div class="c s">${esc(shop.receipt_header)}</div>` : ""}
-  <div class="rule"></div>
-  <div class="c">${esc(w.title)}</div>
+  <div class="rule head-rule"></div>
+  <div class="c doc">${esc(w.title)}</div>
+  <div class="meta">
   ${row("Receipt no.", esc(receiptNo(r)))}
   ${row("Date", esc(date))}
   ${row(w.party, esc(r.person_name))}
   ${o.show_phone && r.phone ? row("Phone", esc(r.phone)) : ""}
-  <div class="rule"></div>
+  </div>
+  <div class="rule table-rule"></div>
+  <div class="sums">
   ${o.show_balance ? row("Previous balance", m(r.balance_before)) : ""}
   ${row(r.direction === "i_owe" ? "Paid" : "Received", m(r.amount), "big")}
   ${r.discount > 0 ? row("Discount", m(r.discount)) : ""}
   ${r.method ? row("Via", esc(r.method)) : ""}
   ${o.show_balance ? `<div class="box">${row(after.label, m(after.amount), "big")}</div>` : ""}
+  </div>
   ${o.show_notes && r.notes ? `<div class="s" style="margin-top:6px">Note: ${esc(r.notes)}</div>` : ""}
-  <div class="rule"></div>
+  <div class="rule foot"></div>
   ${o.show_thanks && r.direction === "owed_to_me" ? `<div class="c s">Thank you for your payment.</div>` : ""}
   ${shop.receipt_footer ? `<div class="c s">${esc(shop.receipt_footer)}</div>` : ""}
 </div><script>window.onload = function () { window.print(); };</script></body></html>`;

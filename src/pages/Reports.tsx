@@ -58,7 +58,6 @@ import { ReceiptDialog } from "@/components/ReceiptDialog";
 import { PurchaseReceiptDialog } from "@/components/PurchaseReceiptDialog";
 import type { PurchaseSlip } from "@/lib/purchase-receipt";
 import type { StatementDebt, StatementPayment, StatementSide } from "@/lib/person-ledger";
-import { printThermalHtml } from "@/lib/printThermal";
 import { SummaryReport } from "@/components/reports/SummaryReport";
 import { BalanceSheetReport } from "@/components/reports/BalanceSheetReport";
 import { ProductFlowReport } from "@/components/reports/ProductFlowReport";
@@ -361,7 +360,7 @@ function EntryTab({ report: Report, range, formatMoney, cur }: { report: (p: Mor
         onOpenBill={(b) => void openBill(b)}
       />
       {openSale && <ReceiptDialog sale={openSale} onClose={() => setOpenSale(null)} />}
-      <PurchaseReceiptDialog slip={voucher} onClose={() => setVoucher(null)} print={printThermalHtml} />
+      <PurchaseReceiptDialog slip={voucher} onClose={() => setVoucher(null)} />
     </>
   );
 }

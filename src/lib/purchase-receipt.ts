@@ -147,15 +147,18 @@ export function buildPurchasePrintHtml(p: PurchaseSlip, money: Money, date: stri
   ${printHeadHtml(p.shop.name, (n) => `<div class="c t">${n}</div>`, { ownLogo: logo })}
   ${p.shop.address ? `<div class="c s">${esc(p.shop.address)}</div>` : ""}
   ${p.shop.phone ? `<div class="c s">${esc(p.shop.phone)}</div>` : ""}
-  <div class="rule"></div>
-  <div class="c">PURCHASE VOUCHER</div>
+  <div class="rule head-rule"></div>
+  <div class="c doc">PURCHASE VOUCHER</div>
+  <div class="meta">
   ${row("Voucher", esc(p.reference_number ?? ""))}
   ${row("Date", esc(date))}
   ${o.show_supplier && p.supplier ? row("Supplier", esc(p.supplier.name)) : ""}
   ${o.show_supplier && p.supplier?.phone ? row("Phone", esc(p.supplier.phone)) : ""}
-  <div class="rule"></div>
+  </div>
+  <div class="rule table-rule"></div>
   <table><thead><tr><th>Description</th><th class="q">Qty</th>${o.show_unit_cost ? `<th class="a">@</th>` : ""}<th class="a">Amt</th></tr></thead><tbody>${items}</tbody></table>
-  <div class="rule"></div>
+  <div class="rule table-rule"></div>
+  <div class="sums">
   ${row("Subtotal", m(p.subtotal))}
   ${o.show_expenses && p.expenses_total > 0 ? row("Expenses", m(p.expenses_total)) : ""}
   ${p.tax > 0 ? row("Tax", m(p.tax)) : ""}
@@ -166,9 +169,10 @@ export function buildPurchasePrintHtml(p: PurchaseSlip, money: Money, date: stri
       `${row("This bill (unpaid)", m(led.bill))}<div class="rule"></div>` +
       `${row(payableLine(led.after, true).label, m(payableLine(led.after, true).amount), "big")}`
     : unpaid > 0 ? row("Balance due", m(unpaid), "s") : ""}
+  </div>
   ${o.show_notes && p.notes ? `<div class="rule"></div><div class="s">Note: ${esc(p.notes)}</div>` : ""}
   ${o.show_signature ? `<div class="s" style="margin-top:18px">Received by ________________</div>` : ""}
-  ${p.shop.receipt_footer ? `<div class="rule"></div><div class="c s">${esc(p.shop.receipt_footer)}</div>` : ""}
+  ${p.shop.receipt_footer ? `<div class="rule foot"></div><div class="c s">${esc(p.shop.receipt_footer)}</div>` : ""}
   <div class="c s" style="margin-top:8px">** Goods received **</div>
 </div><script>window.onload = function () { window.print(); };</script></body></html>`;
 }
