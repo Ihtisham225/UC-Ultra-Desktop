@@ -33,7 +33,7 @@ export interface OrderSlipDto {
   lines: OrderSlipLine[];
   total: number;
   notes: string | null;
-  /** Purchase order: when the goods are wanted (yyyy-mm-dd). */
+  /** When the goods are wanted / go out (yyyy-mm-dd). */
   expected_date?: string | null;
   /** Delivery order: the bill it carries, and who is carrying it. */
   bill_number?: string | null;
@@ -83,6 +83,7 @@ export function buildOrderSlipMessage(
     if (s.bill_number) out.push(`Bill: ${s.bill_number}`);
     if (s.party_name) out.push(`Customer: ${s.party_name}${s.party_phone ? ` (${s.party_phone})` : ""}`);
     if (s.deliver_to) out.push(`Deliver to: ${s.deliver_to}`);
+    if (s.expected_date) out.push(`Deliver on: ${s.expected_date}`);
     if (s.vehicle_number) out.push(`Vehicle: ${s.vehicle_number}`);
     if (s.driver_name || s.driver_phone) out.push(`Driver: ${[s.driver_name, s.driver_phone].filter(Boolean).join(" · ")}`);
   }
@@ -131,6 +132,7 @@ export function buildOrderSlipHtml(
     s.kind === "delivery"
       ? [
           s.deliver_to ? row("Deliver to", esc(s.deliver_to)) : "",
+          s.expected_date ? row("Deliver on", esc(s.expected_date)) : "",
           s.vehicle_number ? row("Vehicle no.", esc(s.vehicle_number)) : "",
           s.driver_name ? row("Driver", esc(s.driver_name)) : "",
           s.driver_phone ? row("Driver phone", esc(s.driver_phone)) : "",

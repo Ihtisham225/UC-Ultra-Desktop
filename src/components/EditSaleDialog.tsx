@@ -11,6 +11,8 @@ import { toast } from "sonner";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { useShop } from "@/contexts/ShopContext";
 import { soldAs, formatUnitQty } from "@/lib/sale-units";
+import { commissionTerms, type CommissionTerms } from "@/lib/commission";
+import { SalesmanPicker } from "@/components/SalesmanPicker";
 import { CustomerPicker, type CustomerLite } from "@/components/CustomerPicker";
 import { loadAccountOptions } from "@/components/AccountPicker";
 import { VehicleFields, blankVehicle, vehicleDraftToInput, type VehicleDraft } from "@/components/VehicleFields";
@@ -83,6 +85,12 @@ export interface EditableSale {
   created_at?: string | null;
   /** How it was served (lib/order-types). Undefined = the caller doesn't know, so it isn't offered. */
   order_type?: string | null;
+  /** The salesman credited (a payroll employee). Undefined = the caller doesn't know, so it isn't offered. */
+  salesman_id?: string | null;
+  salesman_name?: string | null;
+  /** The commission on the bill. Undefined = not known, so it isn't shown. */
+  commission_type?: string | null;
+  commission_rate?: number | null;
   items: Array<{
     product_id: string | null;
     variant_id: string | null;
@@ -167,6 +175,8 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
       : []),
   ];
   const [orderType, setOrderType] = useState<string>(NO_TYPE);
+  const [salesmanId, setSalesmanId] = useState<string | null>(null);
+  const [commissionOverride, setCommissionOverride] = useState<CommissionTerms | undefined>(undefined);
   const [oil, setOil] = useState<VehicleDraft>(blankVehicle);
   const [oilId, setOilId] = useState<string | null>(null);
   const [oilLoaded, setOilLoaded] = useState(false);
@@ -198,6 +208,8 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
     setTaxRate(String(billTaxRate(sale, shopTaxRate)));
     setDay(dayOf(sale.created_at));
     setOrderType(sale.order_type ?? NO_TYPE);
+    setSalesmanId(sale.salesman_id ?? null);
+    setCommissionOverride(undefined);
     setMethod(sale.payment_method || "cash");
     setCustomer(
       sale.customer_id
@@ -382,6 +394,8 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
         ...(sale.order_type !== undefined && orderType !== (sale.order_type ?? NO_TYPE)
           ? { order_type: orderType === NO_TYPE ? null : orderType }
           : {}),
+        ...(sale.salesman_id !== undefined && salesmanId !== (sale.salesman_id ?? null) ? { salesman_id: salesmanId } : {}),
+        ...(salesmanId && commissionOverride ? { commission_override: commissionOverride } : {}),
       });
       if (!result.ok) return toast.error(result.error ?? "Could not update this bill");
 
@@ -580,6 +594,23 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
                 </SelectContent>
               </Select>
             </div>
+          )}
+          {sale && sale.salesman_id !== undefined && currentShop?.salesmen_enabled && (
+            <SalesmanPicker
+              value={salesmanId}
+              onChange={(id) => { setSalesmanId(id); setCommissionOverride(undefined); }}
+              commission={sale.commission_type === undefined ? undefined : {
+                base: round2(subtotal - discountValue),
+                currency: cur,
+                value: commissionOverride,
+                onChange: setCommissionOverride,
+                // The salesman already on the bill keeps the bill's terms, not today's.
+                saved: salesmanId === (sale.salesman_id ?? null) ? commissionTerms(sale.commission_type, sale.commission_rate) : null,
+              }}
+              current={sale.salesman_id ? { id: sale.salesman_id, name: sale.salesman_name ?? "Salesman" } : null}
+              triggerClassName="h-9"
+              labelClassName="text-xs"
+            />
           )}
         </div>
 

@@ -155,6 +155,8 @@ export interface DeviceShop {
   raw_materials_enabled?: boolean;
   /** Product form: selling price = latest purchase cost + markup %. */
   price_by_markup?: boolean;
+  /** Bills are credited to a salesman, who may earn commission (lib/commission). Missing = off. */
+  salesmen_enabled?: boolean;
   /** Products may carry a discounted price the till sells at (lib/discount). Missing = off. */
   discount_prices_enabled?: boolean;
   /** Products carry a photo or colour (Settings → Shop → Features). Missing = off. */

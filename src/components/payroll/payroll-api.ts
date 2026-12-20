@@ -14,10 +14,14 @@ import type {
   PayslipDetailDto,
   PayslipLineKind,
 } from "@/lib/payroll";
+import type { CommissionType } from "@/lib/commission";
 import type { SalaryPeriod } from "@/lib/salary-period";
 
+/** Commission counts a bill on the day it was made here, not in UTC. */
+const tz = () => new Date().getTimezoneOffset();
+
 export const payrollApi = {
-  overview: (on?: string) => rpc<PayrollOverviewDto>("getPayrollOverviewAction", on),
+  overview: (on?: string) => rpc<PayrollOverviewDto>("getPayrollOverviewAction", on, tz()),
   saveEmployee: (input: {
     id?: string | null;
     name: string;
@@ -27,14 +31,17 @@ export const payrollApi = {
     salary_period: SalaryPeriod;
     salary_period_days?: number | null;
     salary_anchor?: string | null;
+    is_salesman?: boolean;
+    commission_type?: CommissionType | null;
+    commission_rate?: number;
   }) => rpc<{ ok: true; id: string } | { ok: false; error: string }>("saveEmployeeAction", input),
   setEmployeeActive: (id: string, isActive: boolean) => rpc<PayrollResult>("setEmployeeActiveAction", id, isActive),
   employeeHistory: (id: string) => rpc<EmployeeHistoryDto | null>("getEmployeeHistoryAction", id),
   createAdvance: (input: { employee_id: string; date: string; amount: number; note?: string | null; account_id?: string | null }) =>
     rpc<PayrollResult>("createAdvanceAction", input),
   deletePayment: (id: string) => rpc<PayrollResult>("deletePayrollPaymentAction", id),
-  generate: (on?: string) => rpc<{ ok: true; created: number } | { ok: false; error: string }>("generatePayslipsAction", on),
-  payslip: (id: string) => rpc<PayslipDetailDto | null>("getPayslipAction", id),
+  generate: (on?: string) => rpc<{ ok: true; created: number } | { ok: false; error: string }>("generatePayslipsAction", on, tz()),
+  payslip: (id: string) => rpc<PayslipDetailDto | null>("getPayslipAction", id, tz()),
   saveDraft: (input: {
     id: string;
     unpaid_days: number;
@@ -44,7 +51,7 @@ export const payrollApi = {
   }) => rpc<PayrollResult>("savePayslipDraftAction", input),
   syncSalary: (id: string) => rpc<PayrollResult>("syncPayslipSalaryAction", id),
   // An array argument is still ONE parameter — passed as-is, not spread.
-  finalize: (ids: string[]) => rpc<PayrollResult>("finalizePayslipsAction", ids),
+  finalize: (ids: string[]) => rpc<PayrollResult>("finalizePayslipsAction", ids, tz()),
   pay: (input: { ids: string[]; date: string; account_id?: string | null }) => rpc<PayrollResult>("payPayslipsAction", input),
   undoPayment: (id: string) => rpc<PayrollResult>("undoPayslipPaymentAction", id),
   deletePayslip: (id: string) => rpc<PayrollResult>("deletePayslipAction", id),

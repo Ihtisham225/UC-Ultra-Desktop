@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * The payroll page, modelled on daily-cup: generate the period's payslips,
  * review and finalize them (figures lock), then pay. Each employee is paid on
@@ -29,6 +27,7 @@ import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { fmtDate } from "@/lib/date-format";
 import { PAYMENT_TYPE_LABELS, type EmployeeDto, type PayrollOverviewDto } from "@/lib/payroll";
 import { failure } from "@/lib/payroll";
+import { commissionLabel } from "@/lib/commission";
 import {
   SALARY_PERIOD_LABELS, periodFor, periodLabel, shiftPeriod, todayISO, type SalaryConfig,
 } from "@/lib/salary-period";
@@ -290,12 +289,18 @@ export function PayrollScreen({
                         ) : (
                           <span className="text-xs text-muted-foreground">
                             Not generated{r.pending_advances > 0 && ` · ${money(r.pending_advances)} advanced`}
+                            {(r.pending_commission ?? 0) > 0 && ` · ${money(r.pending_commission)} commission so far`}
                           </span>
                         )}
                       </TableCell>
                       {r.payslip ? (
                         <>
-                          <TableCell className="text-end tabular-nums">{money(r.payslip.gross_pay)}</TableCell>
+                          <TableCell className="text-end tabular-nums">
+                            {money(r.payslip.gross_pay)}
+                            {(r.payslip.commission ?? 0) > 0 && (
+                              <span className="block text-xs text-muted-foreground">{money(r.payslip.commission)} commission</span>
+                            )}
+                          </TableCell>
                           <TableCell className="text-end tabular-nums text-muted-foreground">
                             {r.payslip.total_deductions > 0 ? `−${money(r.payslip.total_deductions)}` : "—"}
                           </TableCell>
@@ -303,7 +308,7 @@ export function PayrollScreen({
                         </>
                       ) : (
                         <>
-                          <TableCell className="text-end tabular-nums text-muted-foreground">{money(r.employee.salary_amount)}</TableCell>
+                          <TableCell className="text-end tabular-nums text-muted-foreground">{money(r.employee.salary_amount + (r.pending_commission ?? 0))}</TableCell>
                           <TableCell className="text-end text-muted-foreground">—</TableCell>
                           <TableCell className="text-end text-muted-foreground">—</TableCell>
                         </>
@@ -400,6 +405,7 @@ export function PayrollScreen({
                       <TableCell className="font-medium">
                         {e.name}
                         {!e.is_active && <Badge variant="outline" className="ms-2 text-[10px]">archived</Badge>}
+                        {e.is_salesman && <Badge variant="secondary" className="ms-2 text-[10px]">Salesman</Badge>}
                         <span className="block text-xs font-normal text-muted-foreground">
                           {[e.phone, e.user_name ? `Login: ${e.user_name}` : null].filter(Boolean).join(" · ") || "—"}
                         </span>
@@ -407,7 +413,12 @@ export function PayrollScreen({
                       <TableCell className="text-sm">
                         {e.salary_period === "custom" ? `Every ${e.salary_period_days ?? 1} days` : SALARY_PERIOD_LABELS[e.salary_period]}
                       </TableCell>
-                      <TableCell className="text-end tabular-nums">{money(e.salary_amount)}</TableCell>
+                      <TableCell className="text-end tabular-nums">
+                        {money(e.salary_amount)}
+                        {e.is_salesman && e.commission_type && (
+                          <span className="block text-xs text-muted-foreground">+ {commissionLabel(e, money)}</span>
+                        )}
+                      </TableCell>
                       <TableCell className="text-end whitespace-nowrap">
                         <Button size="sm" variant="outline" onClick={() => onOpenEmployee(e.id)}>
                           <History className="size-3.5 me-1" /> History
