@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * The payroll dialogs: add/edit an employee, give an advance, pay payslips.
  * ⚠️ COPIED verbatim to the desktop app (`src/components/payroll/`).
@@ -14,10 +12,13 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AccountPicker } from "@/components/AccountPicker";
 import { DateInput } from "@/components/DateInput";
+import { Switch } from "@/components/ui/switch";
+import { useShop } from "@/contexts/ShopContext";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { cn } from "@/lib/utils";
 import { PAYSLIP_STATUS_LABELS, type EmployeeDto, type PayslipStatus } from "@/lib/payroll";
 import { failure } from "@/lib/payroll";
+import type { CommissionType } from "@/lib/commission";
 import { SALARY_PERIODS, SALARY_PERIOD_LABELS, salaryAmountLabel, todayISO, type SalaryPeriod } from "@/lib/salary-period";
 import { payrollApi } from "@/components/payroll/payroll-api";
 
@@ -74,7 +75,7 @@ export function EmployeeDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg max-h-[92vh] overflow-y-auto">
         {open && (
           <EmployeeForm
             employee={employee}
@@ -109,6 +110,12 @@ function EmployeeForm({
   const [period, setPeriod] = useState<SalaryPeriod>(employee?.salary_period ?? "monthly");
   const [days, setDays] = useState(employee?.salary_period_days ? String(employee.salary_period_days) : "30");
   const [anchor, setAnchor] = useState(employee?.salary_anchor ?? "");
+  // Salesmen are a store setting; without it these fields are neither shown nor sent.
+  const { currentShop } = useShop();
+  const salesmen = !!currentShop?.salesmen_enabled;
+  const [isSalesman, setIsSalesman] = useState(!!employee?.is_salesman);
+  const [commType, setCommType] = useState<CommissionType | "">(employee?.commission_type ?? "");
+  const [commRate, setCommRate] = useState(employee?.commission_rate ? String(employee.commission_rate) : "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -122,6 +129,11 @@ function EmployeeForm({
     const amt = Number(amount);
     if (name.trim().length < 2) return setError("Enter a name.");
     if (!Number.isFinite(amt) || amt < 0) return setError("Enter the wage (0 or more).");
+    const rate = Number(commRate);
+    if (salesmen && isSalesman && commType) {
+      if (!(rate > 0)) return setError(commType === "percent" ? "Enter the commission %." : "Enter the commission for each bill.");
+      if (commType === "percent" && rate > 100) return setError("Commission can't be more than 100%.");
+    }
     setSaving(true);
     setError(null);
     const res = await payrollApi
@@ -134,6 +146,9 @@ function EmployeeForm({
         salary_period: period,
         salary_period_days: period === "custom" ? Math.max(1, Math.floor(Number(days) || 1)) : null,
         salary_anchor: period === "daily" ? null : anchor || null,
+        ...(salesmen
+          ? { is_salesman: isSalesman, commission_type: isSalesman && commType ? commType : null, commission_rate: isSalesman && commType ? rate : 0 }
+          : {}),
       })
       .catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : "Failed to save" }));
     setSaving(false);
@@ -198,6 +213,46 @@ function EmployeeForm({
             <Label>Periods start on (optional)</Label>
             <DateInput value={anchor} onChange={(e) => setAnchor(e.target.value)} />
             {help && <p className="text-xs text-muted-foreground">{help}</p>}
+          </div>
+        )}
+        {salesmen && (
+          <div className="space-y-3 rounded-lg border p-3 sm:col-span-2">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <Label htmlFor="emp-salesman">Salesman</Label>
+                <p className="text-xs text-muted-foreground mt-0.5">Can be picked on a bill at the till.</p>
+              </div>
+              <Switch id="emp-salesman" checked={isSalesman} onCheckedChange={setIsSalesman} />
+            </div>
+            {isSalesman && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>Commission</Label>
+                  <Select value={commType || NONE} onValueChange={(v) => setCommType(v === NONE ? "" : (v as CommissionType))}>
+                    <SelectTrigger aria-label="Commission"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>No commission, wage only</SelectItem>
+                      <SelectItem value="percent">% of each bill</SelectItem>
+                      <SelectItem value="fixed">Fixed amount per bill</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {commType && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="emp-rate">{commType === "percent" ? "Commission %" : "Amount per bill"}</Label>
+                    <Input id="emp-rate" type="number" inputMode="decimal" min="0" max={commType === "percent" ? "100" : undefined} step="0.01"
+                      value={commRate} onChange={(e) => setCommRate(e.target.value)} />
+                  </div>
+                )}
+                {commType && (
+                  <p className="text-xs text-muted-foreground sm:col-span-2">
+                    Paid on top of the wage — leave the wage at 0 for commission only.
+                    {commType === "percent" ? " Worked out on the bill after discount, without tax." : ""} A new rate
+                    applies to new bills; bills already made keep theirs.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -80,6 +80,7 @@ interface Sale {
   id: string;
   receipt_number: string | null;
   customer_name?: string | null;
+  salesman_name?: string | null;
   total: number;
   payment_method: string;
   payments?: { account_name: string; amount: number }[];
@@ -233,7 +234,7 @@ export default function Sales() {
       return allSales.filter((s: any) =>
         String(s.receipt_number ?? "").toLowerCase().includes(bill) ||
         has(s.customer_name) || has(s.customer_phone) ||
-        has(s.patient_name) || has(s.patient_phone) || has(s.notes) ||
+        has(s.patient_name) || has(s.patient_phone) || has(s.notes) || has(s.salesman_name) ||
         (s.sale_items ?? []).some((i: any) => has(i.product_name)),
       );
     }
@@ -330,6 +331,10 @@ export default function Sales() {
         })),
       created_at: (sale as { created_at?: string | null }).created_at ?? null,
       order_type: (sale as { order_type?: string | null }).order_type ?? null,
+      salesman_id: (sale as { salesman_id?: string | null }).salesman_id ?? null,
+      salesman_name: sale.salesman_name ?? null,
+      commission_type: (sale as { commission_type?: string | null }).commission_type ?? null,
+      commission_rate: Number((sale as { commission_rate?: number | string | null }).commission_rate ?? 0),
       items: sale.sale_items.map((it) => ({
         product_id: (it as { product_id?: string | null }).product_id ?? null,
         variant_id: (it as { variant_id?: string | null }).variant_id ?? null,
@@ -421,6 +426,7 @@ export default function Sales() {
     downloadCsv(`sales-${new Date().toISOString().slice(0, 10)}`, rows, [
       { header: "Receipt", value: (r) => orderNumberLabel(r.receipt_number) },
       { header: "Customer", value: (r) => r.customer_name ?? "" },
+      ...(currentShop?.salesmen_enabled || rows.some((r) => r.salesman_name) ? [{ header: "Salesman", value: (r: Sale) => r.salesman_name ?? "" }] : []),
       { header: "Order type", value: (r) => orderTypeLabel(currentShop, r.order_type) },
       { header: "Oil change", value: (r) => (isOilChangeBill(r) ? "Yes" : "") },
       { header: "Paid", value: (r) => PAYMENT_LABELS[paymentStatus(r.total, r.amount_paid ?? 0)] },
@@ -609,6 +615,7 @@ export default function Sales() {
                         {s.payments?.length
                           ? s.payments.map((p) => `${p.account_name} ${formatMoney(p.amount, cur)}`).join(" · ")
                           : s.payment_method}
+                        {s.salesman_name && <> · Salesman: {s.salesman_name}</>}
                         {(s.balance_due ?? 0) > 0 && (
                           <span className="text-warning font-medium"> · {formatMoney(s.balance_due ?? 0, cur)} on ledger</span>
                         )}

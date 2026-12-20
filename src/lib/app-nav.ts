@@ -110,6 +110,7 @@ export function navPages(ctx: NavContext): NavPage[] {
     { to: "/oil-changes", label: "Oil Changes", icon: Car, section: "Selling", show: oil && v("vehicles"), keywords: ["visits", "service"] },
     { to: "/vehicles", label: "Vehicles", icon: CarFront, section: "Selling", show: oil && v("vehicles"), keywords: ["cars", "register", "plates"] },
     { to: "/sales", label: t("nav.sales"), icon: Receipt, section: "Selling", show: !craft && v("sales"), keywords: ["bills", "receipts", "orders"] },
+    { to: "/delivery-orders", label: "Delivery orders", icon: ClipboardCheck, section: "Selling", show: !craft && v("delivery_orders"), keywords: ["do", "gate pass", "truck", "dispatch", "order"] },
     { to: "/returns", label: t("nav.returns"), icon: Undo2, section: "Selling", show: !craft && v("returns"), keywords: ["refunds"] },
     { to: "/customers", label: t("nav.customers"), icon: Users, section: "Selling", show: !craft && v("customers") },
     // Craft shops sell to customers on a challan, not through the till, so
@@ -170,6 +171,7 @@ export function newActions(ctx: NavContext): NewAction[] {
     { id: "sale", label: "Sale", icon: ScanBarcode, to: "/pos", show: !craft && c("pos"), keywords: ["pos", "till", "bill"] },
     { id: "manual-sale", label: "Past sale (record)", icon: Receipt, to: "/sales", show: !craft && c("sales"), keywords: ["manual", "record"] },
     { id: "return", label: "Return", icon: Undo2, to: "/returns", show: !craft && c("returns"), keywords: ["refund", "sale return", "exchange"] },
+    { id: "delivery-order", label: "Delivery order", icon: ClipboardCheck, to: "/delivery-orders", show: !craft && c("delivery_orders"), keywords: ["do", "gate pass", "dispatch", "order"] },
     { id: "customer", label: "Customer", icon: Users, to: "/customers", show: c("customers") },
     { id: "vehicle", label: "Vehicle", icon: CarFront, to: "/vehicles", show: oil && c("vehicles"), keywords: ["car", "register"] },
     { id: "wastage", label: "Wastage / used in shop", icon: PackageMinus, to: "/write-offs", show: !!ctx.cafe && c("write_offs"), keywords: ["waste", "spilt", "write off"] },

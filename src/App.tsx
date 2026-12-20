@@ -15,6 +15,8 @@ import { RequireSubscription } from "@/components/RequireSubscription";
 import { RequireSuperAdmin } from "@/components/RequireSuperAdmin";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { setAccountOptionsLoader } from "@/components/AccountPicker";
+import { setSalesmenLoader } from "@/components/SalesmanPicker";
+import { loadSalesmen } from "@/lib/salesmenOptions";
 import { loadAccountOptionsLocalFirst, type LocalAccountRow } from "@/lib/accountOptions";
 import { getSession } from "@/lib/deviceSession";
 import { getAll } from "@/lib/localDb";
@@ -52,6 +54,7 @@ const Vehicles = lazy(() => import("./pages/Vehicles"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Staff = lazy(() => import("./pages/Staff"));
 const Purchases = lazy(() => import("./pages/Purchases"));
+const DeliveryOrders = lazy(() => import("./pages/DeliveryOrders"));
 const PurchaseOrders = lazy(() => import("./pages/PurchaseOrders"));
 const MaterialPurchases = lazy(() => import("./pages/MaterialPurchases"));
 const Daybook = lazy(() => import("./pages/Daybook"));
@@ -111,6 +114,8 @@ setAccountOptionsLoader(() =>
     remote: () => rpc("listAccountOptionsAction"),
   }),
 );
+
+setSalesmenLoader(loadSalesmen);
 
 const SubShell = ({ children }: { children: React.ReactNode }) => (
   <RequireAuth><RequireShop><RequireSubscription><AppLayout>{children}</AppLayout></RequireSubscription></RequireShop></RequireAuth>
@@ -214,6 +219,7 @@ const App = () => {
               <Route path="/production" element={<SubShell><RequireRole roles={["owner", "manager"]}><Production /></RequireRole></SubShell>} />
               <Route path="/raw-materials" element={<SubShell><RequireRole roles={["owner", "manager"]}><RawMaterials /></RequireRole></SubShell>} />
               <Route path="/write-offs" element={<SubShell><RequireRole roles={["owner", "manager"]}><WriteOffs /></RequireRole></SubShell>} />
+              <Route path="/delivery-orders" element={<SubShell><DeliveryOrders /></SubShell>} />
               <Route path="/sales" element={<SubShell><Sales /></SubShell>} />
               <Route path="/returns" element={<SubShell><Returns /></SubShell>} />
               <Route path="/returns/new" element={<SubShell><NewReturn /></SubShell>} />

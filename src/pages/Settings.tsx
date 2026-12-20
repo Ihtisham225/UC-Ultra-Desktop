@@ -107,6 +107,7 @@ export default function Settings() {
   const [chequeDays, setChequeDays] = useState("10");
   const [daybookOn, setDaybookOn] = useState(false);
   const [priceByMarkup, setPriceByMarkup] = useState(false);
+  const [salesmenOn, setSalesmenOn] = useState(false);
   const [discountPrices, setDiscountPrices] = useState(false);
   const [productLook, setProductLook] = useState(false);
   const [dateFormat, setDateFormat] = useState<string>(DEFAULT_DATE_FORMAT);
@@ -178,6 +179,7 @@ export default function Settings() {
       setChequeDays(String(currentShop.cheque_reminder_days ?? 10));
       setDaybookOn(!!currentShop.daybook_enabled);
       setPriceByMarkup(!!currentShop.price_by_markup);
+      setSalesmenOn(!!currentShop.salesmen_enabled);
       setDiscountPrices(!!currentShop.discount_prices_enabled);
       setProductLook(!!currentShop.product_look_enabled);
       setDateFormat(isDateFormat(currentShop.date_format) ? currentShop.date_format : DEFAULT_DATE_FORMAT);
@@ -296,6 +298,7 @@ export default function Settings() {
         cheque_reminder_days: Math.min(90, Math.max(0, parseInt(chequeDays, 10) || 0)),
         daybook_enabled: daybookOn,
         price_by_markup: priceByMarkup,
+        salesmen_enabled: salesmenOn,
         discount_prices_enabled: discountPrices,
         product_look_enabled: productLook,
         date_format: dateFormat,
@@ -857,6 +860,20 @@ export default function Settings() {
                       </p>
                     </div>
                     <Switch checked={daybookOn} onCheckedChange={setDaybookOn} disabled={!canEditShop} />
+                  </div>
+                )}
+                {storeType !== "handicraft" && (
+                  <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+                    <div>
+                      <Label>Salesmen</Label>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Credit each bill to a salesman. Tick &quot;Salesman&quot; on an employee in Payroll and
+                        choose how they earn: wage only, commission only, or both. Commission is added to
+                        their payslip by itself. Off: the till stops asking, and commission already earned
+                        is kept.
+                      </p>
+                    </div>
+                    <Switch checked={salesmenOn} onCheckedChange={setSalesmenOn} disabled={!canEditShop} aria-label="Salesmen" />
                   </div>
                 )}
                 {storeType !== "handicraft" && (

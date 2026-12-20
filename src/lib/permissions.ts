@@ -1,7 +1,7 @@
 // Per-shop module permissions definition (mirrors UHMS structure).
 export const MODULES = [
   // Selling
-  "pos","sales","returns","customers","online_orders","vehicles","lab",
+  "pos","sales","returns","customers","delivery_orders","online_orders","vehicles","lab",
   // Stock
   "products","categories","brands","inventory","shelves","production","write_offs",
   // Buying
@@ -33,6 +33,7 @@ export const MODULE_LABEL: Record<Module, string> = {
   lab: "Lab & Results",
   staff: "Staff & Roles",
   settings: "Settings",
+  delivery_orders: "Delivery orders",
   online_orders: "Online orders",
   vehicles: "Oil changes & vehicles",
   categories: "Categories",
@@ -77,7 +78,7 @@ const VIEW_ONLY = new Set<Module>(["profit", "reports", "activity"]);
 
 /** Heading a module sits under in the role editor. */
 export const MODULE_GROUP: Record<Module, string> = {
-  pos: "Selling", sales: "Selling", returns: "Selling", customers: "Selling", online_orders: "Selling", vehicles: "Selling", lab: "Selling",
+  pos: "Selling", sales: "Selling", returns: "Selling", customers: "Selling", delivery_orders: "Selling", online_orders: "Selling", vehicles: "Selling", lab: "Selling",
   products: "Stock", categories: "Stock", brands: "Stock", inventory: "Stock", shelves: "Stock", production: "Stock", write_offs: "Stock",
   purchases: "Buying", purchase_orders: "Buying", suppliers: "Buying", job_work: "Buying",
   expenses: "Money", debts: "Money", cheques: "Money", accounts: "Money", payroll: "Money", assets: "Money", investors: "Money", zakat: "Money", daybook: "Money",
@@ -104,7 +105,7 @@ export function moduleApplies(m: Module, f: ModuleFeatures): boolean {
     case "daybook": return !!f.craft || !!f.daybook;
     case "online_orders": return !!f.onlineStore && !f.craft;
     case "pos": case "sales": case "returns": case "products": case "categories": case "brands":
-    case "inventory": case "shelves": case "purchase_orders": return !f.craft;
+    case "inventory": case "shelves": case "purchase_orders": case "delivery_orders": return !f.craft;
     default: return true;
   }
 }
@@ -125,6 +126,7 @@ export const CASHIER_PERMISSIONS: string[] = [
   ...ACTIONS.map((a) => `online_orders:${a}`),
   "sales:view", "sales:create", "products:view", "customers:view", "customers:create",
   "vehicles:view", "vehicles:create",
+  "delivery_orders:view", "delivery_orders:create",
 ];
 
 /**

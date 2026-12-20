@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * One payslip: an editor while it is a draft (unpaid days, earnings,
  * deductions, which advances to deduct), and a locked, printable slip once it
@@ -205,11 +203,12 @@ function DraftEditor({
       computePayslip({
         basicSalary: slip.basic_salary,
         daysInPeriod: slip.days_in_period,
+        commission: slip.commission,
         unpaidDays: Number(unpaidDays) || 0,
         lines: lines.map((l) => ({ kind: l.kind, amount: Number(l.amount) || 0 })),
         advances: advanceTotal,
       }),
-    [slip.basic_salary, slip.days_in_period, unpaidDays, lines, advanceTotal],
+    [slip.basic_salary, slip.commission, slip.days_in_period, unpaidDays, lines, advanceTotal],
   );
 
   const touch = () => setDirty(true);
@@ -325,7 +324,11 @@ function DraftEditor({
           </div>
         </div>
 
-        <LineSection title="Earnings" hint="Added to pay" rows={earnings} suggestions={EARNING_SUGGESTIONS}
+        <CommissionBox slip={slip} money={money} />
+
+        <LineSection title="Earnings" hint="Added to pay" rows={earnings}
+          // Already worked out from the bills above — a second, typed one would pay it twice.
+          suggestions={slip.commission_bills || slip.commission ? EARNING_SUGGESTIONS.filter((s) => s !== "Commission") : EARNING_SUGGESTIONS}
           onAdd={(label) => addLine("earning", label)} onUpdate={updateLine} onRemove={removeLine} />
         <LineSection title="Deductions" hint="Taken off pay" rows={deductions} suggestions={DEDUCTION_SUGGESTIONS}
           onAdd={(label) => addLine("deduction", label)} onUpdate={updateLine} onRemove={removeLine} />
@@ -360,6 +363,7 @@ function DraftEditor({
       <Card className="h-fit p-5 space-y-3 text-sm lg:sticky lg:top-24">
         <h2 className="text-base font-semibold">Summary</h2>
         <Row label="Wage" value={money(slip.basic_salary)} />
+        {slip.commission > 0 && <Row label="Commission" value={`+${money(slip.commission)}`} />}
         {lines.filter((l) => l.kind === "earning" && Number(l.amount) > 0).map((l, i) => (
           <Row key={`e${i}`} label={l.label || "Earning"} value={`+${money(Number(l.amount))}`} />
         ))}
@@ -404,6 +408,54 @@ function DraftEditor({
           void saveAndFinalize();
         }}
       />
+    </div>
+  );
+}
+
+/** A salesman's commission on a draft: the figure, and the bills behind it. */
+function CommissionBox({ slip, money }: { slip: PayslipDetailDto; money: (n: number) => string }) {
+  const [open, setOpen] = useState(false);
+  const lines = slip.commission_lines ?? [];
+  if (!lines.length && !slip.commission && !slip.commission_carry) return null;
+  return (
+    <div className="space-y-2 rounded-lg border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-sm font-medium">Commission</p>
+          <p className="text-xs text-muted-foreground">
+            {slip.commission_bills} bill{slip.commission_bills === 1 ? "" : "s"} worth {money(slip.commission_sales)} in this
+            period. Kept up to date until you finalize.
+          </p>
+        </div>
+        <p className="text-lg font-semibold tabular-nums">{money(slip.commission)}</p>
+      </div>
+      {slip.commission_carry !== 0 && (
+        <p className="text-xs text-amber-700 dark:text-amber-400">
+          {slip.commission_carry > 0
+            ? `Includes ${money(slip.commission_carry)} from earlier bills that no payslip has paid yet.`
+            : `${money(-slip.commission_carry)} is held back: returns and changes to bills that were already paid, or bills covered by another payslip.`}
+        </p>
+      )}
+      {lines.length > 0 && (
+        <button type="button" className="text-xs underline text-muted-foreground" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? "Hide the bills" : "Show the bills"}
+        </button>
+      )}
+      {open && (
+        <div className="max-h-72 overflow-y-auto rounded-md border divide-y text-sm">
+          {lines.map((l) => (
+            <div key={l.sale_id} className="grid grid-cols-[6rem_minmax(0,1fr)_auto_auto] items-center gap-3 px-2 py-1.5 tabular-nums">
+              <span className="text-muted-foreground">{fmtDate(l.created_at)}</span>
+              <span className="truncate">
+                {l.receipt_number ?? "—"}{l.customer_name ? ` · ${l.customer_name}` : ""}
+                {l.returned && <span className="text-muted-foreground"> · returned</span>}
+              </span>
+              <span className="text-muted-foreground">{money(l.base)}</span>
+              <span className="w-24 text-end font-medium">{money(l.commission)}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -497,6 +549,12 @@ function PayslipView({ slip, shopName, currency }: { slip: PayslipDetailDto; sho
         <div className="grid grid-cols-1 gap-1 text-sm">
           <p className="text-xs font-medium uppercase text-muted-foreground">Earnings</p>
           <Row label="Wage" value={money(slip.basic_salary)} />
+          {slip.commission > 0 && (
+            <Row
+              label={`Commission${slip.commission_bills ? ` · ${slip.commission_bills} bill${slip.commission_bills === 1 ? "" : "s"}, ${money(slip.commission_sales)}` : ""}`}
+              value={money(slip.commission)}
+            />
+          )}
           {earnings.map((l) => <Row key={l.id} label={l.label} value={money(l.amount)} />)}
           <div className="border-t pt-1"><Row label="Gross pay" value={money(slip.gross_pay)} strong /></div>
         </div>

@@ -14,6 +14,7 @@ describe("every page has its own permission row", () => {
     expect(moduleForPath("/payroll")).toBe("payroll");
     expect(moduleForPath("/payroll/payslips/abc")).toBe("payroll");
     expect(moduleForPath("/purchase-orders")).toBe("purchase_orders");
+    expect(moduleForPath("/delivery-orders")).toBe("delivery_orders");
     expect(moduleForPath("/purchases")).toBe("purchases");
     expect(moduleForPath("/returns/new")).toBe("returns");
     expect(moduleForPath("/oil-changes")).toBe("vehicles");

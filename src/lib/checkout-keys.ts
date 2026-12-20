@@ -8,7 +8,7 @@
  * maintaining a list.
  *
  * The order the counter was promised:
- *   (order type · table, when the shop uses them) · 1 customer · 2 vehicle (oil shops) · 3 discount · 4 amount · 5 account · 6 notes
+ *   (order type · table, when the shop uses them) · 1 customer · (salesman) · 2 vehicle (oil shops) · 3 discount · 4 amount · 5 account · 6 notes
  * Enter on the notes places the order.
  *
  * A step marked `data-checkout-picker` is a dropdown: arriving at it OPENS it,
@@ -24,6 +24,8 @@ export const STEP = {
   orderType: 0.5,
   table: 0.6,
   customer: 1,
+  /** Stores with salesmen switched on (components/SalesmanPicker). */
+  salesman: 1.5,
   vehicle: 2,
   discount: 3,
   amount: 4,

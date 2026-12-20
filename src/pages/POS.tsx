@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { salesTax, taxRateOf } from "@/lib/sales-tax";
 import { DateInput } from "@/components/DateInput";
 import { posCostBasis, posCostLabel, posCosts } from "@/lib/pos-cost";
@@ -39,6 +40,9 @@ import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { CustomerPicker, type CustomerLite } from "@/components/CustomerPicker";
+import type { CommissionTerms } from "@/lib/commission";
+import { SalesmanPicker, useSalesmen } from "@/components/SalesmanPicker";
+import type { DeliveryOrderRowDto } from "@/lib/delivery-orders";
 import { PatientPicker, type PatientLite } from "@/components/PatientPicker";
 import { LabTokenDialog, type LabTokenOrder } from "@/components/LabTokenDialog";
 import { rpc } from "@/lib/apiClient";
@@ -217,6 +221,12 @@ interface HeldCart {
   tax_rate?: string | null;
   vehicle: VehicleDraft;
   picked_vehicle: VehicleLite | null;
+  /** undefined = nobody chose, so the till's own default applies. */
+  salesman_id?: string | null;
+  /** Commission typed for this bill, when not the salesman's usual. */
+  commission_override?: CommissionTerms;
+  /** The delivery order this bill is being made from. */
+  delivery_order?: { id: string; number: string } | null;
 }
 
 
@@ -322,6 +332,17 @@ export default function POS() {
    *  doesn't. Tapping the chosen one again clears it: an ordinary counter sale. */
   const [orderType, setOrderType] = useState<string | null>(() => defaultTillOrderType(currentShop));
   const [tableLabel, setTableLabel] = useState("");
+  /** Who the bill is credited to: undefined until someone chooses, which means
+   *  the salesman signed in at this till, if they are one. */
+  const salesmen = useSalesmen(!!currentShop?.salesmen_enabled, currentShop?.id);
+  const [salesmanPick, setSalesmanPick] = useState<string | null | undefined>(undefined);
+  const salesmanId = salesmanPick === undefined
+    ? salesmen.find((s) => s.user_id && s.user_id === user?.id)?.id ?? null
+    : salesmanPick;
+  /** Commission typed for this bill only; undefined = the salesman's own. */
+  const [commissionOverride, setCommissionOverride] = useState<CommissionTerms | undefined>(undefined);
+  /** "Convert to bill" on a delivery order: Charge closes it along with the bill. */
+  const [deliveryOrder, setDeliveryOrder] = useState<{ id: string; number: string } | null>(null);
   const isMac = useIsMac();
   /**
    * Per person (Settings → Appearance): finish the sale on the screen, in three
@@ -875,6 +896,8 @@ export default function POS() {
     // blank until the terminal syncs, which is the honest answer.
     const receiptNumber: string | null = null;
     const saleId = uuid();
+    const billSalesman = salesmen.find((s) => s.id === salesmanId);
+    const billTerms = billSalesman ? commissionOverride ?? billSalesman : null;
     const saleRecord: Record<string, unknown> = {
       id: saleId,
       shop_id: currentShop.id,
@@ -896,6 +919,20 @@ export default function POS() {
       // Plain columns, so they ride the bill row to the server offline too.
       order_type: chosenType,
       table_label: chosenType === "dine_in" ? tableLabel.trim() || null : null,
+      // The server stamps the name and commission terms from the employee.
+      ...(currentShop.salesmen_enabled
+        ? {
+            salesman_id: salesmanId,
+            salesman_name: billSalesman?.name ?? null,
+            // Until the server's copy comes back, so Edit bill can show it.
+            commission_type: billTerms?.commission_type ?? null,
+            commission_rate: billTerms?.commission_type ? billTerms.commission_rate : null,
+            // Not a column: typed for this bill, the push takes it over the employee's own.
+            ...(salesmanId && commissionOverride ? { commission_override: commissionOverride } : {}),
+          }
+        : {}),
+      // Not a column: the push closes the delivery order with it.
+      ...(deliveryOrder ? { delivery_order_id: deliveryOrder.id } : {}),
       updated_at: now,
       created_at: now,
     };
@@ -1164,6 +1201,7 @@ export default function POS() {
     setDueDate("");
     setTableLabel("");
     setReturnOpen({}); setReturnDraft({});
+    setSalesmanPick(undefined); setCommissionOverride(undefined); setDeliveryOrder(null);
     if (heldId) {
       if (heldNotClosed) toast.warning(`"${heldLabel}" is still under Open bills — discard it there once this till is online.`, { duration: 10000 });
       setHeldId(null); setHeldLabel(""); refreshHeld();
@@ -1201,6 +1239,8 @@ export default function POS() {
     // Clearing the till while an open bill is on it only puts it down — the
     // bill stays saved under Open bills. Discarding it is done from that list.
     if (heldId) { setHeldId(null); setHeldLabel(""); }
+    // The delivery order stays open on its page; what is rung up next isn't it.
+    setDeliveryOrder(null);
     focusSoon(SEARCH);
   };
 
@@ -1260,6 +1300,9 @@ export default function POS() {
       tax_rate: taxInput,
       vehicle,
       picked_vehicle: pickedVehicle,
+      salesman_id: salesmanPick,
+      commission_override: commissionOverride,
+      delivery_order: deliveryOrder,
     };
     setHolding(true);
     try {
@@ -1281,6 +1324,7 @@ export default function POS() {
       setTendersTouched(false);
       setTenders((prev) => (prev.length > 0 ? [{ ...prev[0], amount: "" }] : prev));
       setHeldId(null); setHeldLabel("");
+      setSalesmanPick(undefined); setCommissionOverride(undefined); setDeliveryOrder(null);
       refreshHeld();
       focusSoon(SEARCH);
     } finally {
@@ -1323,11 +1367,75 @@ export default function POS() {
     setPickedVehicle(c.picked_vehicle ?? null);
     setKnownVehicle(null);
     setTendersTouched(false);
+    setSalesmanPick(c.salesman_id);
+    setCommissionOverride(c.commission_override);
+    setDeliveryOrder(c.delivery_order ?? null);
     setHeldId(bill.id);
     setHeldLabel(bill.label);
     setOpenBillsOpen(false);
     focusSoon(SEARCH);
   };
+
+  /** "Convert to bill" on the Delivery orders page: fill the till from the order. */
+  const openDeliveryOrder = async (id: string) => {
+    const o = await rpc<DeliveryOrderRowDto | null>("getDeliveryOrderAction", id).catch(() => null);
+    if (!o) return toast.error("Could not open the delivery order. Check the connection.");
+    if (o.status !== "open") return toast.error(`${o.number} is already ${o.status}`);
+    const missing: string[] = [];
+    const short: string[] = [];
+    const lines = o.items.flatMap((i): CartItem[] => {
+      const p = products.find((x) => x.id === i.product_id);
+      const v = i.variant_id ? p?.variants?.find((x) => x.id === i.variant_id) : null;
+      if (!p || (i.variant_id && !v)) { missing.push(i.product_name); return []; }
+      const factor = i.unit_factor ?? 1;
+      const stock = Number(v ? v.stock : p.stock) || 0;
+      if (!p.is_service && i.quantity * factor > stock) short.push(i.product_name);
+      const src = (v ?? p) as { imei1?: string | null; imei2?: string | null };
+      return [{
+        key: v?.id ?? p.id,
+        product_id: p.id,
+        variant_id: v?.id ?? null,
+        product_name: i.product_name,
+        // As agreed on the order, not today's price.
+        unit_price: i.unit_price,
+        quantity: i.quantity,
+        stock,
+        imei1: imeiOnProduct ? (src.imei1 ?? undefined) : undefined,
+        imei2: imeiOnProduct ? (src.imei2 ?? undefined) : undefined,
+        is_service: p.is_service,
+        is_lab_test: isLabTest(p),
+        tracks_imei: p.tracks_imei !== false,
+        base_unit: p.unit ?? null,
+        units: p.units ?? [],
+        unit_label: factor !== 1 ? i.unit : null,
+        unit_factor: factor,
+        base_price: i.unit_price / factor,
+        list_price: (v ? v.list_price : p.list_price) ?? null,
+      }];
+    });
+    setCart(lines);
+    if (o.customer_id) setCustomer({ id: o.customer_id, name: o.customer_name ?? "Customer", phone: o.customer_phone });
+    setNotes([o.number, o.customer_id ? null : [o.customer_name, o.customer_phone].filter(Boolean).join(" "), o.notes].filter(Boolean).join(" · ").slice(0, 500));
+    if (o.salesman_id) { setSalesmanPick(o.salesman_id); setCommissionOverride(undefined); }
+    setDeliveryOrder({ id: o.id, number: o.number });
+    if (missing.length) toast.error(`No longer sold, so left off the bill: ${missing.join(", ")}`, { duration: 10000 });
+    if (short.length) {
+      const text = `Not enough stock for: ${short.join(", ")}`;
+      if (allowNegativeStock) toast.warning(text);
+      else toast.error(`${text}. Lower the quantity before charging.`, { duration: 10000 });
+    }
+    focusSoon(SEARCH);
+  };
+  // ⚠️ HashRouter: the query lives in the router, not in window.location.search.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const fromDo = searchParams.get("from_do");
+  const productsReady = products.length > 0;
+  useEffect(() => {
+    if (!fromDo || !productsReady) return;
+    setSearchParams((p) => { p.delete("from_do"); return p; }, { replace: true });
+    void openDeliveryOrder(fromDo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the till first has its products
+  }, [fromDo, productsReady]);
 
   const discardHeldBill = async (b: HeldBillSummary) => {
     const ok = await confirm({
@@ -1934,6 +2042,22 @@ export default function POS() {
                   ? <PatientPicker value={patient} onChange={setPatient} step={STEP.customer} onPicked={() => advancePastPicker(STEP.customer)} />
                   : <CustomerPicker value={customer} onChange={setCustomer} step={STEP.customer} onPicked={() => advancePastPicker(STEP.customer)} />}
 
+                {currentShop?.salesmen_enabled && (
+                  <SalesmanPicker
+                    value={salesmanId}
+                    onChange={(id) => { setSalesmanPick(id); setCommissionOverride(undefined); }}
+                    commission={{
+                      base: round2Top(subtotal - discount),
+                      currency: currentShop.currency,
+                      value: commissionOverride,
+                      onChange: setCommissionOverride,
+                    }}
+                    options={salesmen}
+                    step={STEP.salesman}
+                    onAdvance={() => advanceFromStep(STEP.salesman)}
+                  />
+                )}
+
                 {showVehicle && (
                   <div className="rounded-lg border p-3 space-y-3">
                     <div className="flex items-center gap-2">
@@ -2241,6 +2365,10 @@ export default function POS() {
         {heldId ? (
           <span className="truncate" title="Open bill — Charge closes it, Hold keeps it open">
             Open bill: <span className="text-primary">{heldLabel}</span>
+          </span>
+        ) : deliveryOrder ? (
+          <span className="truncate" title="Charging this bill closes the delivery order">
+            From <span className="text-primary">{deliveryOrder.number}</span>
           </span>
         ) : t("pos.cart")}
       </div>
