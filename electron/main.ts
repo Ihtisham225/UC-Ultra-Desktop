@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import fs from 'node:fs'
 import { autoUpdater } from 'electron-updater'
+import { rollPage } from './roll-page'
 
 const require = createRequire(import.meta.url)
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -139,6 +140,41 @@ ipcMain.handle('print-receipt', async (_event, html: string, printerName?: strin
       })
     })
   })
+})
+
+/**
+ * A receipt straight to the printer the shop chose (Settings → Receipt →
+ * Printer), with no print window.
+ *
+ * ⚠️ The page size is always given. Electron falls back to A4 when it isn't,
+ * and a silent job never asks the printer for its own paper, so a roll would
+ * feed a 297mm sheet per bill. A roll's page is as long as the slip itself.
+ */
+ipcMain.handle('print-slip', async (_event, html: string, printerName: string, paper: 'roll' | 'a4') => {
+  const htmlFile = path.join(app.getPath('temp'), `ucultra-slip-${Date.now()}.html`)
+  const win = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: false, contextIsolation: true } })
+  try {
+    const printers = await win.webContents.getPrintersAsync()
+    if (!printers.some((p) => p.name === printerName)) return { success: false, reason: 'printer-missing' }
+    await fs.promises.writeFile(htmlFile, html, 'utf8')
+    await win.loadFile(htmlFile)
+    const options: Electron.WebContentsPrintOptions = { silent: true, printBackground: true, deviceName: printerName }
+    if (paper === 'a4') {
+      options.pageSize = 'A4'
+    } else {
+      const px: number = await win.webContents.executeJavaScript('Math.ceil(document.body.getBoundingClientRect().height)')
+      options.margins = { marginType: 'none' }
+      options.pageSize = rollPage(px)
+    }
+    return await new Promise<{ success: boolean; reason?: string }>((resolve) => {
+      win.webContents.print(options, (success, reason) => resolve(success ? { success: true } : { success: false, reason }))
+    })
+  } catch (e) {
+    return { success: false, reason: e instanceof Error ? e.message : String(e) }
+  } finally {
+    win.destroy()
+    fs.promises.unlink(htmlFile).catch(() => {})
+  }
 })
 
 /**

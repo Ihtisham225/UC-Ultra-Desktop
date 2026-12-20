@@ -3,8 +3,7 @@
  * WhatsApp (to the supplier) like the sale and return slips (Ctrl/Cmd+P,
  * Alt+W). What it prints follows Settings → Receipt → Purchase receipt.
  *
- * ⚠️ COPIED VERBATIM to the desktop app. The desktop passes its own `print`
- * (the main-process thermal path); the web prints through a hidden frame.
+ * ⚠️ COPIED VERBATIM to the desktop app; `lib/print-receipt` is what differs.
  */
 import { useEffect } from "react";
 import { toast } from "sonner";
@@ -13,7 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { formatAmount, formatMoney } from "@/lib/format";
 import { openWhatsApp } from "@/lib/whatsapp-open";
-import { printHtmlPage } from "@/components/ReturnReceiptDialog";
+import { OtherPaperButton } from "@/components/OtherPaperButton";
+import { printReceipt } from "@/lib/print-receipt";
+import type { ReceiptPaperSize } from "@/lib/receipt-paper";
 import { matchPosShortcut } from "@/lib/pos-shortcuts";
 import { fmtDateTime } from "@/lib/date-format";
 import {
@@ -31,17 +32,14 @@ import { PrintShopHeading } from "@/components/PrintShopHeading";
 export function PurchaseReceiptDialog({
   slip,
   onClose,
-  print: printHtml,
 }: {
   slip: PurchaseSlip | null;
   onClose: () => void;
-  /** How this app prints a slip's HTML. Default: a hidden frame. */
-  print?: (html: string) => void | Promise<void>;
 }) {
-  const print = () => {
+  const print = (paper?: ReceiptPaperSize) => {
     if (!slip) return;
     const html = buildPurchasePrintHtml(slip, formatMoney, fmtDateTime(slip.created_at));
-    void Promise.resolve((printHtml ?? printHtmlPage)(html))
+    void printReceipt("purchase", html, paper)
       .catch((e) => toast.error(e instanceof Error ? e.message : "Could not print"));
   };
   const sendWhatsApp = () => {
@@ -76,7 +74,7 @@ export function PurchaseReceiptDialog({
         <div className="px-4 pt-5 pb-3 flex justify-center flex-1 min-h-0 overflow-y-auto">
           {slip && <PurchaseSlipPaper slip={slip} />}
         </div>
-        <div className="flex gap-2 p-4 border-t border-gray-200 bg-gray-50 shrink-0">
+        <div className="flex flex-wrap gap-2 p-4 border-t border-gray-200 bg-gray-50 shrink-0">
           <Button variant="outline" className="flex-1 border-gray-300 bg-white text-gray-900 hover:bg-gray-100 hover:text-gray-900" onClick={onClose}>
             Close
           </Button>
@@ -85,7 +83,8 @@ export function PurchaseReceiptDialog({
               <MessageCircle className="size-4 mr-2" /> WhatsApp
             </Button>
           )}
-          <Button className="flex-1 bg-gradient-primary text-white border-0 hover:opacity-90" onClick={print}>
+          <OtherPaperButton kind="purchase" onPrint={print} className="flex-1 border-gray-300 bg-white text-gray-900 hover:bg-gray-100 hover:text-gray-900" />
+          <Button className="flex-1 bg-gradient-primary text-white border-0 hover:opacity-90" onClick={() => print()}>
             <Printer className="size-4 mr-2" /> Print
           </Button>
         </div>

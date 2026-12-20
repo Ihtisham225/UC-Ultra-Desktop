@@ -10,7 +10,6 @@ import { useShop } from "@/contexts/ShopContext";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { rpc } from "@/lib/apiClient";
 import { printDocumentA4 } from "@/lib/printA4";
-import { printThermalHtml } from "@/lib/printThermal";
 
 /** What getPersonLedgerAction answers (loose shape: strict is off here). */
 interface LedgerResult {
@@ -86,7 +85,7 @@ export default function Accounts() {
         onOpenBill={(b) => void openBill(b)}
       />
       {openSale && <ReceiptDialog sale={openSale} onClose={() => setOpenSale(null)} />}
-      <PurchaseReceiptDialog slip={voucher} onClose={() => setVoucher(null)} print={printThermalHtml} />
+      <PurchaseReceiptDialog slip={voucher} onClose={() => setVoucher(null)} />
     </>
   );
 }

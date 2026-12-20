@@ -43,6 +43,8 @@ export function PayslipScreen({
   canManage: canManageProp,
   onBack,
   onPrint,
+  load: loadSlip = payrollApi.payslip,
+  backLabel = "Back to payroll",
 }: {
   id: string;
   shopName: string;
@@ -53,6 +55,9 @@ export function PayslipScreen({
   onBack: () => void;
   /** Print the slip — the browser's print on the web, an A4 PDF on the desktop. */
   onPrint: () => void;
+  /** Where the slip comes from; My earnings passes the person's own. Must be stable. */
+  load?: (id: string) => Promise<PayslipDetailDto | null>;
+  backLabel?: string;
 }) {
   const isOwner = role === "owner";
   const canManage = canManageProp ?? (role === "owner" || role === "manager");
@@ -63,12 +68,12 @@ export function PayslipScreen({
 
   const load = useCallback(async () => {
     try {
-      setSlip(await payrollApi.payslip(id));
+      setSlip(await loadSlip(id));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't load the payslip");
       setSlip(null);
     }
-  }, [id]);
+  }, [id, loadSlip]);
 
   useEffect(() => {
     void load();
@@ -89,7 +94,7 @@ export function PayslipScreen({
   if (slip === null) {
     return (
       <div className="space-y-4">
-        <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="size-4 me-1" /> Back to payroll</Button>
+        <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="size-4 me-1" /> {backLabel}</Button>
         <p className="py-12 text-center text-sm text-muted-foreground">That payslip no longer exists.</p>
       </div>
     );
@@ -98,7 +103,7 @@ export function PayslipScreen({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="size-4 me-1" /> Back to payroll</Button>
+        <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="size-4 me-1" /> {backLabel}</Button>
         <div className="flex flex-wrap gap-2">
           {slip.status === "finalized" && canManage && (
             <>

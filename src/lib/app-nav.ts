@@ -69,6 +69,8 @@ export interface NavContext {
   daybookEnabled?: boolean;
   /** The shop has an online store on Zapzetta (Sell online). */
   onlineStore?: boolean;
+  /** This login belongs to someone on the payroll here. */
+  myEarnings?: boolean;
   perms: {
     canManageProducts: boolean;
     canManagePurchases: boolean;
@@ -85,6 +87,8 @@ export function navPages(ctx: NavContext): NavPage[] {
   const v = (m: string) => ctx.hasPerm(m, "view");
   const pages: (NavPage & { show: boolean })[] = [
     { to: "/dashboard", label: t("nav.dashboard"), icon: LayoutDashboard, section: "Overview", show: true, keywords: ["home"] },
+    // About the person signed in, so it follows their login, not their role.
+    { to: "/my-earnings", label: "My earnings", icon: HandCoins, section: "Overview", show: !!ctx.myEarnings, keywords: ["salary", "commission", "payslip", "wage", "my pay"] },
     // The shawl trade's daily book: every movement is written here as it
     // happens, then raised as a real record at the end of the day. It sits
     // first because it is the screen they are on all day.

@@ -7,7 +7,9 @@ import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatMoney } from "@/lib/format";
 import { openWhatsApp } from "@/lib/whatsapp-open";
-import { printHtmlPage } from "@/components/ReturnReceiptDialog";
+import { OtherPaperButton } from "@/components/OtherPaperButton";
+import { printReceipt } from "@/lib/print-receipt";
+import type { ReceiptPaperSize } from "@/lib/receipt-paper";
 import { buildOrderSlipHtml, buildOrderSlipMessage, orderSlipTitle, slipQty, type OrderSlipDto, type OrderSlipShop } from "@/lib/order-slip";
 import { matchPosShortcut } from "@/lib/pos-shortcuts";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
@@ -53,8 +55,10 @@ export function OrderSlipDialog({
 
   // "Needed by" is stored as yyyy-mm-dd; print it the way the shop writes dates.
   const out = slip && slip.expected_date ? { ...slip, expected_date: fmtDate(slip.expected_date) } : slip;
-  const print = () => {
-    if (out && shop) printHtmlPage(buildOrderSlipHtml(out, shop, formatMoney, date, withPrices));
+  const print = (paper?: ReceiptPaperSize) => {
+    if (!out || !shop) return;
+    void printReceipt("order", buildOrderSlipHtml(out, shop, formatMoney, date, withPrices), paper)
+      .catch((e) => toast.error(e instanceof Error ? e.message : "Could not print"));
   };
   const send = (phone: string | null | undefined, who: string) => {
     if (!slip || !shop) return;
@@ -144,9 +148,10 @@ export function OrderSlipDialog({
               <MessageCircle className="size-4 mr-2" /> WhatsApp {kind === "purchase" ? "supplier" : "customer"}
             </Button>
           )}
-          <Button variant="outline" onClick={print} className="border-gray-300 bg-white text-gray-900 hover:bg-gray-100">
+          <Button variant="outline" onClick={() => print()} className="border-gray-300 bg-white text-gray-900 hover:bg-gray-100">
             <Printer className="size-4 mr-2" /> Print
           </Button>
+          <OtherPaperButton kind="order" onPrint={print} className="border-gray-300 bg-white text-gray-900 hover:bg-gray-100" />
           <Button onClick={onClose}>Done</Button>
         </DialogFooter>
       </DialogContent>

@@ -157,6 +157,10 @@ export interface DeviceShop {
   price_by_markup?: boolean;
   /** Bills are credited to a salesman, who may earn commission (lib/commission). Missing = off. */
   salesmen_enabled?: boolean;
+  /** Order numbers were set for good (Settings → Shop → Numbering). */
+  receipt_numbering_locked?: boolean;
+  /** This login belongs to someone on the payroll here: show "My earnings". */
+  my_earnings?: boolean;
   /** Products may carry a discounted price the till sells at (lib/discount). Missing = off. */
   discount_prices_enabled?: boolean;
   /** Products carry a photo or colour (Settings → Shop → Features). Missing = off. */

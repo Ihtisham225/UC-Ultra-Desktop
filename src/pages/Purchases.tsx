@@ -6,7 +6,6 @@ import { useSearchParams } from "react-router-dom";
 import { useLandingParams } from "@/hooks/useLandingParams";
 import type { PurchaseOrderDto } from "@/lib/purchase-orders";
 import { rpc, uploadInvoiceImage, uploadCnicImage } from "@/lib/apiClient";
-import { printThermalHtml } from "@/lib/printThermal";
 import type { PurchaseSlip } from "@/lib/purchase-receipt";
 import { useShop } from "@/contexts/ShopContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -1983,7 +1982,7 @@ export default function Purchases() {
         />
       )}
 
-      <PurchaseReceiptDialog slip={printPurchase} onClose={() => setPrintPurchase(null)} print={printThermalHtml} />
+      <PurchaseReceiptDialog slip={printPurchase} onClose={() => setPrintPurchase(null)} />
 
       {variantPicker && (
         <VariantPickerDialog

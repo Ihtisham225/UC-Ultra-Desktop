@@ -47,7 +47,6 @@ import { AccountPicker } from "@/components/AccountPicker";
 import { PaymentReceiptDialog } from "@/components/PaymentReceiptDialog";
 import { PurchaseReceiptDialog } from "@/components/PurchaseReceiptDialog";
 import type { PurchaseSlip } from "@/lib/purchase-receipt";
-import { printThermalHtml } from "@/lib/printThermal";
 import { PersonLedgerDialog } from "@/components/PersonLedgerDialog";
 import { EditLedgerEntryDialog, type EditableLedgerEntry, type LedgerEntryEdit } from "@/components/EditLedgerEntryDialog";
 import type { PaymentReceiptDto } from "@/lib/payment-receipt";
@@ -1928,7 +1927,7 @@ export default function Debts() {
         onOpenBill={(b) => void openBill(b)}
       />
 
-      <PurchaseReceiptDialog slip={voucher} onClose={() => setVoucher(null)} print={printThermalHtml} />
+      <PurchaseReceiptDialog slip={voucher} onClose={() => setVoucher(null)} />
 
       <QuickCollectDialog
         open={collectOpen}

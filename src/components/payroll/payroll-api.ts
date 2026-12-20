@@ -9,6 +9,7 @@
 import { rpc } from "@/lib/apiClient";
 import type {
   EmployeeHistoryDto,
+  MyEarningsDto,
   PayrollOverviewDto,
   PayrollResult,
   PayslipDetailDto,
@@ -55,4 +56,10 @@ export const payrollApi = {
   pay: (input: { ids: string[]; date: string; account_id?: string | null }) => rpc<PayrollResult>("payPayslipsAction", input),
   undoPayment: (id: string) => rpc<PayrollResult>("undoPayslipPaymentAction", id),
   deletePayslip: (id: string) => rpc<PayrollResult>("deletePayslipAction", id),
+  /** The signed-in person's own pay (lib/payroll MyEarningsDto). */
+  myEarnings: (on?: string) => rpc<MyEarningsDto | null>("getMyEarningsAction", on, tz()),
+  myPayslip: (id: string) => rpc<PayslipDetailDto | null>("getMyPayslipAction", id, tz()),
+  loginRoles: () => rpc<{ id: string; name: string }[]>("listStaffRoleOptionsAction"),
+  createLogin: (input: { full_name: string; role_id: string; employee_id?: string | null }) =>
+    rpc<{ ok: true; username: string; temp_password: string } | { ok: false; error: string }>("createStaffAction", input),
 };

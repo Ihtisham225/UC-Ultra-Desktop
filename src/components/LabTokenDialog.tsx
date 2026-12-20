@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
 import { toast } from "sonner";
 import { useShop } from "@/contexts/ShopContext";
-import { printThermalHtml } from "@/lib/printThermal";
+import { printRollSlip } from "@/lib/print-receipt";
 import { fmtDateTime } from "@/lib/date-format";
 import { PrintShopHeading } from "@/components/PrintShopHeading";
 import { printHeadHtml } from "@/lib/print-header";
@@ -78,7 +78,7 @@ export function LabTokenDialog({ orders, onClose }: { orders: LabTokenOrder[] | 
   if (!orders || orders.length === 0) return null;
 
   const print = () => {
-    void printThermalHtml(buildTokenPrintHtml(orders, {
+    void printRollSlip(buildTokenPrintHtml(orders, {
       name: currentShop?.name, address: currentShop?.address, phone: currentShop?.phone,
     })).catch((e) => toast.error(e instanceof Error ? e.message : "Could not print"));
   };

@@ -48,6 +48,8 @@ import { PartyFieldsEditor, PartyFieldsReceiptSwitches } from "@/components/Part
 import { ReturnReceiptSettings } from "@/components/ReturnReceiptSettings";
 import { ReceiptSlipSettings } from "@/components/ReceiptSlipSettings";
 import { normalizeReceiptSlips, type ReceiptSlipOptions } from "@/lib/receipt-slips";
+import { ReceiptPrinterSettings } from "@/components/settings/ReceiptPrinterSettings";
+import { OrderNumberSettings } from "@/components/settings/OrderNumberSettings";
 import { PrintHeaderSettings } from "@/components/PrintHeaderSettings";
 import { printHeaderIsSet } from "@/lib/print-header";
 import { POS_COST_OPTIONS, posCostBasis, type PosCostBasis } from "@/lib/pos-cost";
@@ -71,6 +73,16 @@ const branchApi: BranchToolsApi = {
   },
   importFromBranch: (input) => rpc("importFromBranchAction", input),
 };
+
+/**
+ * A "next number" box, sent only when it was edited (undefined = leave it).
+ * The counter keeps moving while this page is open, so sending the loaded
+ * figure back would hand out numbers already used since.
+ */
+function movedNumber(typed: string, loaded: number | null | undefined): number | null | undefined {
+  const n = typed.trim() === "" ? null : parseInt(typed, 10) || null;
+  return n === (loaded ?? null) ? undefined : n;
+}
 
 export default function Settings() {
   usePageMeta({ title: "Shop Settings — UCU", description: "Configure your shop name, logo, currency, tax and receipt details.", path: "/settings" });
@@ -118,8 +130,6 @@ export default function Settings() {
   const [costBasis, setCostBasis] = useState<PosCostBasis>("average");
   // Custom order numbering. A blank next-number keeps the automatic code, so
   // shops that never configure this are untouched.
-  const [receiptPrefix, setReceiptPrefix] = useState("");
-  const [receiptNext, setReceiptNext] = useState("");
   const [returnPrefix, setReturnPrefix] = useState("RET-");
   const [returnNext, setReturnNext] = useState("");
   const [supReturnPrefix, setSupReturnPrefix] = useState("SRET-");
@@ -187,8 +197,6 @@ export default function Settings() {
       setDateRangeStart(defaultRangeOf(currentShop.default_date_range));
       setShowCostInPos(!!currentShop.show_cost_in_pos);
       setCostBasis(posCostBasis(currentShop.pos_cost_basis));
-      setReceiptPrefix(currentShop.receipt_prefix ?? "");
-      setReceiptNext(currentShop.receipt_next_number == null ? "" : String(currentShop.receipt_next_number));
       // Null means "never set", which prints the default prefix — show it.
       setReturnPrefix(currentShop.return_prefix ?? "RET-");
       setReturnNext(currentShop.return_next_number == null ? "" : String(currentShop.return_next_number));
@@ -280,19 +288,17 @@ export default function Settings() {
         ...(typesForForm ? { order_types: serializeOrderTypes(typesForForm) } : {}),
         show_cost_in_pos: showCostInPos,
         pos_cost_basis: costBasis,
-        receipt_prefix: receiptPrefix.trim() || null,
-        receipt_next_number: receiptNext.trim() === "" ? null : (parseInt(receiptNext, 10) || null),
         // Kept as typed: "" is a deliberate bare number, unlike order numbers.
         return_prefix: returnPrefix.trim(),
-        return_next_number: returnNext.trim() === "" ? null : (parseInt(returnNext, 10) || null),
+        return_next_number: movedNumber(returnNext, currentShop.return_next_number),
         supplier_return_prefix: supReturnPrefix.trim(),
-        supplier_return_next_number: supReturnNext.trim() === "" ? null : (parseInt(supReturnNext, 10) || null),
+        supplier_return_next_number: movedNumber(supReturnNext, currentShop.supplier_return_next_number),
         payment_receipt_prefix: payReceiptPrefix.trim(),
         purchase_order_prefix: poNumPrefix.trim(),
         delivery_order_prefix: doNumPrefix.trim(),
-        payment_receipt_next_number: payReceiptNext.trim() === "" ? null : (parseInt(payReceiptNext, 10) || null),
-        purchase_order_next_number: poNumNext.trim() === "" ? null : (parseInt(poNumNext, 10) || null),
-        delivery_order_next_number: doNumNext.trim() === "" ? null : (parseInt(doNumNext, 10) || null),
+        payment_receipt_next_number: movedNumber(payReceiptNext, currentShop.payment_receipt_next_number),
+        purchase_order_next_number: movedNumber(poNumNext, currentShop.purchase_order_next_number),
+        delivery_order_next_number: movedNumber(doNumNext, currentShop.delivery_order_next_number),
         imei_capture_mode: imeiMode,
         cheques_enabled: chequesOn,
         cheque_reminder_days: Math.min(90, Math.max(0, parseInt(chequeDays, 10) || 0)),
@@ -946,44 +952,18 @@ export default function Settings() {
             </TabsContent>
             <TabsContent value="numbering" className="mt-0">
               <Card className="shadow-card p-6 space-y-5">
-                <div className="rounded-lg border p-3 space-y-3">
-                  <div>
-                    <Label>Order numbers</Label>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Bills count up from the next number — set it to carry on from where
-                      your old book stopped. The prefix is optional, so leaving it empty
-                      gives plain numbers like 200, 201, 202.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3 max-w-md">
-                    <div className="space-y-1.5">
-                      <Label className="text-xs">Prefix (optional)</Label>
-                      <Input
-                        value={receiptPrefix}
-                        onChange={(e) => setReceiptPrefix(e.target.value)}
-                        placeholder="none"
-                        disabled={!canEditShop}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-xs">Next number</Label>
-                      <Input
-                        type="number"
-                        min="1"
-                        step="1"
-                        inputMode="numeric"
-                        value={receiptNext}
-                        onChange={(e) => setReceiptNext(e.target.value)}
-                        placeholder="1"
-                        disabled={!canEditShop}
-                      />
-                    </div>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Next bill will be{" "}
-                    <b>{`${receiptPrefix.trim()}${parseInt(receiptNext, 10) || 1}`}</b>.
-                  </p>
-                </div>
+                {currentShop && (
+                  <OrderNumberSettings
+                    key={`${currentShop.id}:${currentShop.receipt_prefix ?? ""}:${currentShop.receipt_next_number ?? ""}:${currentShop.receipt_numbering_locked}`}
+                    shop={currentShop}
+                    onSave={async (input) => {
+                      const res = await rpc<{ ok: boolean; error?: string }>("lockOrderNumbersAction", input);
+                      if (res.ok) await refresh();
+                      return res;
+                    }}
+                    disabled={!canEditShop}
+                  />
+                )}
 
                 <div className="rounded-lg border p-3 space-y-3">
                   <div>
@@ -1078,6 +1058,7 @@ export default function Settings() {
               <TabsTrigger value="return">Return receipt</TabsTrigger>
               <TabsTrigger value="other">Purchase &amp; payment</TabsTrigger>
               <TabsTrigger value="all">All prints</TabsTrigger>
+              <TabsTrigger value="printer">Printer</TabsTrigger>
             </TabsList>
             <TabsContent value="sale" className="mt-0">
               <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] items-start">
@@ -1197,6 +1178,9 @@ export default function Settings() {
                 />
               </TabsContent>
             )}
+            <TabsContent value="printer" className="mt-0">
+              <ReceiptPrinterSettings shopName={currentShop?.name ?? ""} />
+            </TabsContent>
             {currentShop && (
               <TabsContent value="all" className="mt-0">
                 <PrintHeaderSettings

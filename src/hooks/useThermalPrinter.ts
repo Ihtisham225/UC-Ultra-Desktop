@@ -19,6 +19,7 @@ declare global {
   interface Window {
     electronAPI?: {
       getPrinters: () => Promise<PrinterInfo[]>
+      printSlip?: (html: string, printerName: string, paper: 'roll' | 'a4') => Promise<{ success: boolean; reason?: string }>
       printReceipt: (html: string, printerName?: string, silent?: boolean) => Promise<void>
       printCurrentPageA4?: (name?: string) => Promise<{ success: boolean; path?: string; reason?: string }>
       printDocumentA4?: (html: string, name?: string) => Promise<{ success: boolean; path?: string; reason?: string }>

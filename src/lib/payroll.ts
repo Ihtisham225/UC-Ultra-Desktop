@@ -202,6 +202,40 @@ export interface EmployeeHistoryDto {
   payments: Array<PayrollPaymentDto & { payslip_label: string | null }>;
 }
 
+/**
+ * "My earnings": what one person on the payroll sees about THEMSELVES, for the
+ * pay period containing `on`. Never anyone else's record.
+ */
+export interface MyEarningsDto {
+  employee: EmployeeDto;
+  on: string;
+  /** Any day in the period before / after, for the arrows. */
+  prev_on: string;
+  next_on: string;
+  period_start: string;
+  period_end: string;
+  period_label: string;
+  /** What the period comes to: its payslip's figures, or what one made now would say. */
+  wage: number;
+  commission: number;
+  extra_earnings: number;
+  deductions: number;
+  advances: number;
+  net_pay: number;
+  /** Null = no payslip yet, so the figures above are an estimate. */
+  payslip_status: PayslipStatus | null;
+  /** The bills behind this period's commission, newest first. */
+  commission_lines: CommissionLine[];
+  /** Commission on bills made today, and everything earned that no PAID payslip carries. */
+  commission_today: number;
+  commission_unpaid: number;
+  /** Finalized payslips waiting to be paid out. */
+  awaiting_pay: number;
+  /** Locked payslips only: a draft is still being worked on. */
+  payslips: PayslipSummaryDto[];
+  payments: EmployeeHistoryDto["payments"];
+}
+
 export type PayrollResult = { ok: true } | { ok: false; error: string };
 
 /**

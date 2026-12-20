@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/AuthContext";
-import { printHtmlPage } from "@/components/ReturnReceiptDialog";
+import { printHtmlPage } from "@/lib/print-receipt";
 import { whatsappHref, type SupportContact } from "@/lib/support-contact";
 import { MAX_PAUSE_DAYS, PAUSE_DAYS_PER_YEAR, REFUND_WINDOW_DAYS, STATUS_LABEL, daysLeft, type BillingPeriod } from "@/lib/billing-rules";
 import { PAYMENT_KIND_LABEL, buildSubscriptionReceiptHtml } from "@/lib/subscription-receipt";
