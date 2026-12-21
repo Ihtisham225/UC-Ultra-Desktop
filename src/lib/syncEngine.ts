@@ -27,7 +27,10 @@ import {
   setLastPulledAt,
   hasLocalShopRows,
   notifyChange,
+  getById,
+  deleteLocal,
 } from './localDb'
+import { LINE_PARENTS, orphanedLines } from './unsentLines'
 
 // ─── Pull ───────────────────────────────────────────────────────────────────
 
@@ -190,6 +193,27 @@ export async function pushAll() {
     const qid = qidByKey.get(`${r.table}:${r.recordId}`)
     if (qid) await removeFromQueue(qid)
     pushedDuringPull.add(`${r.table}:${r.recordId}`)
+  }
+
+  // A purchase's (or return's) lines refused because the purchase is gone —
+  // deleted while they were still waiting to upload. If this till no longer
+  // holds the purchase either, they can never land: drop them, or they are
+  // re-sent and refused on every upload for good (lib/unsentLines).
+  const refused = results.filter((r) => r.status === 'parent-missing' && LINE_PARENTS[r.table])
+  if (refused.length > 0) {
+    const remaining = await getAllQueued()
+    const held = new Set<string>()
+    for (const r of refused) {
+      const op = queue.find((q) => q.table === r.table && q.recordId === r.recordId)
+      const link = LINE_PARENTS[r.table]
+      const parentId = String(op?.payload?.[link.fk] ?? '')
+      if (parentId && (await getById(link.parent, parentId))) held.add(`${link.parent}:${parentId}`)
+    }
+    for (const op of orphanedLines(refused, remaining, (t, id) => held.has(`${t}:${id}`))) {
+      await removeFromQueue(op.qid)
+      await deleteLocal(op.table, op.recordId, false)
+      notifyChange(op.table)
+    }
   }
 
   // Apply any server-newer rows the push returned (LWW conflicts).

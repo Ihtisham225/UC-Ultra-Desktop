@@ -44,7 +44,8 @@ import { createLocalParty } from "@/lib/localParty";
 import { isOnline, withinDeadline } from "@/lib/connectivity";
 import { useLocalStore } from "@/hooks/useLocalStore";
 import { useDaybookHandoff } from "@/hooks/useDaybookHandoff";
-import { upsertLocal, notifyChange } from "@/lib/localDb";
+import { upsertLocal, notifyChange, getAllQueued, removeFromQueue, deleteLocal } from "@/lib/localDb";
+import { unsentLines } from "@/lib/unsentLines";
 import { generateSku, generateBarcode } from "@/lib/sku";
 import { v4 as uuid } from "uuid";
 import { ProductFormFields, type ProductFormValue } from "@/components/ProductFormFields";
@@ -320,7 +321,24 @@ export default function Purchases() {
   // The purchase voucher (lib/purchase-receipt), resolved on the server so it
   // carries the shop's slip settings and the supplier's balance at the time.
   const [printPurchase, setPrintPurchase] = useState<PurchaseSlip | null>(null);
+  /**
+   * ⚠️ The voucher, the details and Edit all read the purchase from the
+   * SERVER. One entered on this till whose lines haven't uploaded yet would
+   * show there with no products (Tech Town Swat printed an empty voucher,
+   * opened Edit on an empty form, and deleted the purchase). Upload first,
+   * and if its lines are still here, say so rather than show it empty.
+   */
+  const linesReachedServer = async (purchaseId: string): Promise<boolean> => {
+    if (unsentLines(await getAllQueued(), "purchase_items", purchaseId).length === 0) return true;
+    await withinDeadline(pushNow().catch(() => {}), 15_000);
+    if (unsentLines(await getAllQueued(), "purchase_items", purchaseId).length === 0) return true;
+    toast.error(
+      "This purchase's products are still uploading from this terminal. They are saved here and will appear as soon as they arrive — try again in a moment.",
+    );
+    return false;
+  };
   const openVoucher = async (id: string) => {
+    if (!(await linesReachedServer(id))) return;
     const slip = await rpc<PurchaseSlip | null>("getPurchaseReceiptAction", id).catch(() => null);
     if (!slip) return toast.error("Could not load this purchase");
     setPrintPurchase(slip);
@@ -380,6 +398,7 @@ export default function Purchases() {
 
   const openDetails = async (id: string) => {
     try {
+      if (!(await linesReachedServer(id))) return;
       const data = await rpc<any>("getPurchaseDetailAction", id);
       if (data) {
         setDetailsItemSearch("");
@@ -403,6 +422,7 @@ export default function Purchases() {
     try {
       // It may have been entered on this till and still be uploading.
       await withinDeadline(pushNow().catch(() => {}), 15_000);
+      if (!(await linesReachedServer(purchaseId))) return;
       data = await rpc<any>("getPurchaseDetailAction", purchaseId);
     } catch (e) {
       return toast.error(e instanceof Error ? e.message : t("purchases.failed"));
@@ -461,6 +481,13 @@ export default function Purchases() {
       await withinDeadline(pushNow().catch(() => {}), 15_000);
       const res = await rpc<{ ok: boolean; error?: string }>("deletePurchaseAction", id);
       if (!res.ok) return toast.error(res.error ?? t("purchases.failed"));
+      // Lines still waiting to upload belong to a purchase that no longer
+      // exists — the server would refuse them on every upload from now on.
+      for (const q of unsentLines(await getAllQueued(), "purchase_items", id)) {
+        await removeFromQueue(q.qid);
+        await deleteLocal(q.table, q.recordId, false);
+      }
+      notifyChange("purchase_items");
     } catch (e) {
       return toast.error(e instanceof Error ? e.message : t("purchases.failed"));
     }
