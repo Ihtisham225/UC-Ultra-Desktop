@@ -76,3 +76,32 @@ describe("areas", () => {
     expect(locationMatches({ address: "Main Bazaar", city: "Mingora" }, "bazaar")).toBe(true);
   });
 });
+
+describe("tax on the whole purchase bill", () => {
+  it("is a % of goods + the lines' tax, as the supplier's invoice adds it", async () => {
+    const { billTaxAmount, billTaxBase } = await import("@/lib/purchase-tax");
+    // MAL invoice: 317,506.49 after the line taxes, income tax 0.10%.
+    expect(billTaxAmount(billTaxBase([{ goods: 269073.3, tax: 48433.19 }]), 0.1)).toBe(317.51);
+  });
+  it("spreads over the lines by value, the cents on the last", async () => {
+    const { spreadBillTax } = await import("@/lib/purchase-tax");
+    expect(spreadBillTax([{ goods: 100, tax: 0 }, { goods: 200, tax: 0 }], 10)).toEqual([3.33, 6.67]);
+    expect(spreadBillTax([{ goods: 100, tax: 0 }], 0)).toEqual([0]);
+  });
+  it("prints as its own line beside the lines' tax", async () => {
+    const { purchaseTaxRows } = await import("@/lib/purchase-receipt");
+    expect(purchaseTaxRows({ tax: 120, bill_tax_label: "Income tax", bill_tax_rate: 0.1, bill_tax_amount: 20 }))
+      .toEqual([{ label: "Tax", amount: 100 }, { label: "Income tax 0.1%", amount: 20 }]);
+  });
+});
+
+describe("numbering locks", () => {
+  it("reads the stored locks, order numbers from their own column", async () => {
+    const { lockedMap } = await import("@/lib/numbering-locks");
+    const m = lockedMap(null, { return: "2026-12-21", bogus: "x", receipt: "y" });
+    expect(m.return).toBe(true);
+    expect(m.receipt).toBe(false);
+    expect(m.delivery_order).toBe(false);
+    expect(lockedMap(new Date(), null).receipt).toBe(true);
+  });
+});

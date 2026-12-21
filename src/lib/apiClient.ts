@@ -159,6 +159,8 @@ export interface DeviceShop {
   salesmen_enabled?: boolean;
   /** Order numbers were set for good (Settings → Shop → Numbering). */
   receipt_numbering_locked?: boolean;
+  /** Every numbered sequence's lock (lib/numbering-locks). Older servers send none. */
+  numbering_locked?: Record<import("@/lib/numbering-locks").LockableSequence, boolean>;
   /** This login belongs to someone on the payroll here: show "My earnings". */
   my_earnings?: boolean;
   /** Products may carry a discounted price the till sells at (lib/discount). Missing = off. */

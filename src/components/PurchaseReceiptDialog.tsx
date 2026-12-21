@@ -26,6 +26,7 @@ import {
   purchaseSlipOptions,
   purchaseUnpaid,
   type PurchaseSlip,
+  purchaseTaxRows,
 } from "@/lib/purchase-receipt";
 import { PrintShopHeading } from "@/components/PrintShopHeading";
 
@@ -151,7 +152,7 @@ export function PurchaseSlipPaper({ slip }: { slip: PurchaseSlip }) {
       <div className="space-y-0.5 text-[11px]">
         {row("Subtotal", formatMoney(slip.subtotal, cur))}
         {o.show_expenses && slip.expenses_total > 0 && row("Expenses", formatMoney(slip.expenses_total, cur))}
-        {slip.tax > 0 && row("Tax", formatMoney(slip.tax, cur))}
+        {purchaseTaxRows(slip).map((t) => <div key={t.label}>{row(t.label, formatMoney(t.amount, cur))}</div>)}
         {row("TOTAL", formatMoney(slip.total, cur), "text-[13px] font-bold border-t border-black mt-1 pt-1")}
         {row(`Paid${slip.account_name ? ` (${slip.account_name})` : ""}`, formatMoney(slip.paid, cur))}
         {led ? (

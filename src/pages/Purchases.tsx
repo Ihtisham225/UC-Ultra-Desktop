@@ -6,7 +6,7 @@ import { useSearchParams } from "react-router-dom";
 import { useLandingParams } from "@/hooks/useLandingParams";
 import type { PurchaseOrderDto } from "@/lib/purchase-orders";
 import { rpc, uploadInvoiceImage, uploadCnicImage } from "@/lib/apiClient";
-import type { PurchaseSlip } from "@/lib/purchase-receipt";
+import { purchaseTaxRows, type PurchaseSlip } from "@/lib/purchase-receipt";
 import { useShop } from "@/contexts/ShopContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -55,7 +55,7 @@ import { DateInput } from "@/components/DateInput";
 import { NewRawMaterialDialog, type NewRawMaterial } from "@/components/NewRawMaterialDialog";
 import { usesRawMaterials } from "@/lib/cafe";
 import { lineGoodsTotal, quantityForLineTotal } from "@/lib/purchase-line";
-import { goodsFromLineTotal, purchaseLineTax, purchaseTotals, splitCharges } from "@/lib/purchase-tax";
+import { billTaxAmount, billTaxBase, goodsFromLineTotal, purchaseLineTax, purchaseTotals, spreadBillTax, splitCharges } from "@/lib/purchase-tax";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
 
 interface Supplier { id: string; party_number?: number | null; name: string; phone: string | null; }
@@ -421,6 +421,8 @@ export default function Purchases() {
         : "",
     );
     setNotes((data as any).notes ?? "");
+    setBillTaxLabel((data as any).bill_tax_label || "Income tax");
+    setBillTaxRate((data as any).bill_tax_rate && Number((data as any).bill_tax_amount) > 0 ? String(Number((data as any).bill_tax_rate)) : "");
     setSavedAt((data as any).created_at ?? null);
     setPurchaseDay((data as any).created_at ? localDay(new Date((data as any).created_at)) : localDay(new Date()));
     setInvestorId((data as any).investor_id ?? "");
@@ -496,7 +498,13 @@ export default function Purchases() {
   const subtotal = useMemo(() => lines.reduce((a, l) => a + goodsOfLine(l), 0), [lines]);
   const expensesTotal = useMemo(() => lines.reduce((a, l) => a + (l.expense_amount ?? 0), 0), [lines]);
   const taxTotal = useMemo(() => Math.round(lines.reduce((a, l) => a + taxOfLine(l), 0) * 100) / 100, [lines]);
-  const purchaseTotal = subtotal + taxTotal + expensesTotal;
+  /** Tax on the whole bill (lib/purchase-tax): on goods + the lines' tax, as the supplier's invoice adds it. */
+  const [billTaxLabel, setBillTaxLabel] = useState("Income tax");
+  const [billTaxRate, setBillTaxRate] = useState("");
+  const billTaxParts = useMemo(() => lines.map((l) => ({ goods: goodsOfLine(l), tax: taxOfLine(l) })), [lines]);
+  const billTaxRateNum = Math.min(100, Math.max(0, parseFloat(billTaxRate) || 0));
+  const billTax = billTaxAmount(billTaxBase(billTaxParts), billTaxRateNum);
+  const purchaseTotal = Math.round((subtotal + taxTotal + expensesTotal + billTax) * 100) / 100;
   const shopTaxRate = Number(currentShop?.purchase_tax_rate ?? 0) || null;
   /** Shops that don't use purchase tax never see the column. */
   const showTax = shopTaxRate !== null || lines.some((l) => (l.tax_rate ?? 0) > 0);
@@ -770,6 +778,7 @@ export default function Purchases() {
     setAmountPaid("");
     setDueDate("");
     setSharedExpense("");
+    setBillTaxLabel("Income tax"); setBillTaxRate("");
     setSavedAt(null);
     setPurchaseDay(localDay(new Date()));
     setInvoiceImageUrl(null);
@@ -820,6 +829,7 @@ export default function Purchases() {
     setBusy(true);
 
     const walkin = sourceType === "walkin";
+    const billShares = spreadBillTax(billTaxParts, billTax);
     const input = {
       supplier_id: walkin ? null : supplierId || null,
       investor_id: investorsEnabled ? investorId || null : null,
@@ -830,22 +840,27 @@ export default function Purchases() {
       account_id: purchaseAccountId,
       purchased_at: purchaseInstant(purchaseDay, savedAt),
       notes: notes || null,
+      bill_tax_label: billTax > 0 ? billTaxLabel.trim() || "Tax" : null,
+      bill_tax_rate: billTax > 0 ? billTaxRateNum : null,
+      bill_tax_amount: billTax,
       invoice_image_url: invoiceImageUrl,
       seller_name: walkin ? sellerName.trim() : null,
       seller_phone: walkin ? sellerPhone.trim() || null : null,
       seller_cnic: walkin ? sellerCnic.trim() || null : null,
       seller_cnic_front_url: walkin ? cnicFrontUrl : null,
       seller_cnic_back_url: walkin ? cnicBackUrl : null,
-      items: lines.map((l) => ({
+      // The bill's tax is spread over the lines, inside their tax and expenses,
+      // so landed cost counts it (lib/purchase-tax).
+      items: lines.map((l, i) => ({
         product_id: l.product_id || null,
         variant_id: l.variant_id || null,
         product_name: l.product_name,
         unit_cost: l.unit_cost ?? 0,
         quantity: l.quantity as number,
         // Tax rides inside the expenses, where every cost figure reads it.
-        expense_amount: Math.round(((l.expense_amount ?? 0) + taxOfLine(l)) * 100) / 100,
+        expense_amount: Math.round(((l.expense_amount ?? 0) + taxOfLine(l) + billShares[i]) * 100) / 100,
         tax_rate: l.tax_rate ?? 0,
-        tax_amount: taxOfLine(l),
+        tax_amount: Math.round((taxOfLine(l) + billShares[i]) * 100) / 100,
         line_total: l.goods_total ?? null,
       })),
     };
@@ -902,6 +917,9 @@ export default function Purchases() {
           payment_method: input.payment_method,
           account_id: input.account_id,
           notes: input.notes,
+          bill_tax_label: input.bill_tax_label,
+          bill_tax_rate: input.bill_tax_rate,
+          bill_tax_amount: input.bill_tax_amount,
           invoice_image_url: input.invoice_image_url,
           seller_name: input.seller_name,
           seller_phone: input.seller_phone,
@@ -1592,6 +1610,29 @@ export default function Purchases() {
                       <span className="text-muted-foreground">{t("purchases.expenses", { defaultValue: "Expenses" })}</span>
                       <span className="tabular-nums">{formatMoney(expensesTotal, cur)}</span>
                     </div>
+                    {/* Tax on the whole bill, as the supplier's invoice adds it under
+                        the line totals ("Income tax 0.10%"). */}
+                    <div className="flex items-center justify-between gap-2 py-0.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Input
+                          className="h-7 w-32 text-xs"
+                          value={billTaxLabel}
+                          maxLength={40}
+                          onChange={(e) => setBillTaxLabel(e.target.value)}
+                          aria-label="Name of the tax on the whole bill"
+                          placeholder="Tax on the bill"
+                        />
+                        <Input
+                          className="h-7 w-20 text-xs"
+                          type="number" inputMode="decimal" step="0.01" min="0" max="100" placeholder="0"
+                          value={billTaxRate}
+                          onChange={(e) => setBillTaxRate(e.target.value)}
+                          aria-label="Tax on the whole bill, %"
+                        />
+                        <span className="text-xs text-muted-foreground">% of the bill</span>
+                      </div>
+                      <span className="tabular-nums">{formatMoney(billTax, cur)}</span>
+                    </div>
                     <div className="flex justify-between gap-4 text-lg font-bold text-primary pt-1 border-t">
                       <span>{t("common.total")}</span>
                       <span className="tabular-nums">{formatMoney(purchaseTotal, cur)}</span>
@@ -1910,7 +1951,9 @@ export default function Purchases() {
             { label: t("common.items"), value: details.purchase_items?.length ?? 0 },
             { label: t("common.subtotal"), value: formatMoney(Number(details.subtotal), cur) },
             { label: t("purchases.expenses", { defaultValue: "Expenses" }), value: formatMoney(Number(details.expenses_total ?? 0), cur) },
-            { label: t("common.tax"), value: formatMoney(Number(details.tax), cur) },
+            ...(purchaseTaxRows({ ...details, tax: Number(details.tax) }).length
+              ? purchaseTaxRows({ ...details, tax: Number(details.tax) }).map((r) => ({ label: r.label === "Tax" ? t("common.tax") : r.label, value: formatMoney(r.amount, cur) }))
+              : [{ label: t("common.tax"), value: formatMoney(0, cur) }]),
             { label: t("common.total"), value: <span className="font-bold">{formatMoney(Number(details.total), cur)}</span> },
             { label: t("common.paid"), value: formatMoney(Number(details.paid_amount), cur) },
             {

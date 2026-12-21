@@ -49,7 +49,8 @@ import { ReturnReceiptSettings } from "@/components/ReturnReceiptSettings";
 import { ReceiptSlipSettings } from "@/components/ReceiptSlipSettings";
 import { normalizeReceiptSlips, type ReceiptSlipOptions } from "@/lib/receipt-slips";
 import { ReceiptPrinterSettings } from "@/components/settings/ReceiptPrinterSettings";
-import { OrderNumberSettings } from "@/components/settings/OrderNumberSettings";
+import { NumberingSettings, type NumberingApi } from "@/components/settings/NumberingSettings";
+import type { SequenceState } from "@/lib/numbering-locks";
 import { PrintHeaderSettings } from "@/components/PrintHeaderSettings";
 import { printHeaderIsSet } from "@/lib/print-header";
 import { POS_COST_OPTIONS, posCostBasis, type PosCostBasis } from "@/lib/pos-cost";
@@ -74,15 +75,11 @@ const branchApi: BranchToolsApi = {
   importFromBranch: (input) => rpc("importFromBranchAction", input),
 };
 
-/**
- * A "next number" box, sent only when it was edited (undefined = leave it).
- * The counter keeps moving while this page is open, so sending the loaded
- * figure back would hand out numbers already used since.
- */
-function movedNumber(typed: string, loaded: number | null | undefined): number | null | undefined {
-  const n = typed.trim() === "" ? null : parseInt(typed, 10) || null;
-  return n === (loaded ?? null) ? undefined : n;
-}
+/** Settings → Numbering, over the server (sequences are counted there, never on a till). */
+const numberingApi: NumberingApi = {
+  load: () => rpc<SequenceState[]>("getNumberingStateAction"),
+  lock: (seq, input) => rpc<{ ok: boolean; error?: string }>("lockNumberingAction", seq, input),
+};
 
 export default function Settings() {
   usePageMeta({ title: "Shop Settings — UCU", description: "Configure your shop name, logo, currency, tax and receipt details.", path: "/settings" });
@@ -128,18 +125,6 @@ export default function Settings() {
   const [dateRangeStart, setDateRangeStart] = useState<DefaultRange | null>(null);
   const [showCostInPos, setShowCostInPos] = useState(false);
   const [costBasis, setCostBasis] = useState<PosCostBasis>("average");
-  // Custom order numbering. A blank next-number keeps the automatic code, so
-  // shops that never configure this are untouched.
-  const [returnPrefix, setReturnPrefix] = useState("RET-");
-  const [returnNext, setReturnNext] = useState("");
-  const [supReturnPrefix, setSupReturnPrefix] = useState("SRET-");
-  const [supReturnNext, setSupReturnNext] = useState("");
-  const [payReceiptPrefix, setPayReceiptPrefix] = useState("PR-");
-  const [poNumPrefix, setPoNumPrefix] = useState("PO-");
-  const [doNumPrefix, setDoNumPrefix] = useState("DO-");
-  const [payReceiptNext, setPayReceiptNext] = useState("");
-  const [poNumNext, setPoNumNext] = useState("");
-  const [doNumNext, setDoNumNext] = useState("");
   const [labTests, setLabTests] = useState(false);
   const [imeiMode, setImeiMode] = useState<"sale" | "product">("sale");
   const [showCustomer, setShowCustomer] = useState(false);
@@ -197,25 +182,6 @@ export default function Settings() {
       setDateRangeStart(defaultRangeOf(currentShop.default_date_range));
       setShowCostInPos(!!currentShop.show_cost_in_pos);
       setCostBasis(posCostBasis(currentShop.pos_cost_basis));
-      // Null means "never set", which prints the default prefix — show it.
-      setReturnPrefix(currentShop.return_prefix ?? "RET-");
-      setReturnNext(currentShop.return_next_number == null ? "" : String(currentShop.return_next_number));
-      setSupReturnPrefix(currentShop.supplier_return_prefix ?? "SRET-");
-      setSupReturnNext(
-        currentShop.supplier_return_next_number == null ? "" : String(currentShop.supplier_return_next_number),
-      );
-      setPayReceiptPrefix(currentShop.payment_receipt_prefix ?? "PR-");
-      setPoNumPrefix(currentShop.purchase_order_prefix ?? "PO-");
-      setDoNumPrefix(currentShop.delivery_order_prefix ?? "DO-");
-      setPayReceiptNext(
-        currentShop.payment_receipt_next_number == null ? "" : String(currentShop.payment_receipt_next_number),
-      );
-      setPoNumNext(
-        currentShop.purchase_order_next_number == null ? "" : String(currentShop.purchase_order_next_number),
-      );
-      setDoNumNext(
-        currentShop.delivery_order_next_number == null ? "" : String(currentShop.delivery_order_next_number),
-      );
       setImeiMode((currentShop.imei_capture_mode as "sale" | "product") ?? "sale");
       setShowCustomer(currentShop.show_customer_on_receipt ?? false);
       setShowImei(currentShop.show_imei_on_receipt ?? false);
@@ -288,17 +254,7 @@ export default function Settings() {
         ...(typesForForm ? { order_types: serializeOrderTypes(typesForForm) } : {}),
         show_cost_in_pos: showCostInPos,
         pos_cost_basis: costBasis,
-        // Kept as typed: "" is a deliberate bare number, unlike order numbers.
-        return_prefix: returnPrefix.trim(),
-        return_next_number: movedNumber(returnNext, currentShop.return_next_number),
-        supplier_return_prefix: supReturnPrefix.trim(),
-        supplier_return_next_number: movedNumber(supReturnNext, currentShop.supplier_return_next_number),
-        payment_receipt_prefix: payReceiptPrefix.trim(),
-        purchase_order_prefix: poNumPrefix.trim(),
-        delivery_order_prefix: doNumPrefix.trim(),
-        payment_receipt_next_number: movedNumber(payReceiptNext, currentShop.payment_receipt_next_number),
-        purchase_order_next_number: movedNumber(poNumNext, currentShop.purchase_order_next_number),
-        delivery_order_next_number: movedNumber(doNumNext, currentShop.delivery_order_next_number),
+        // Numbering is set and locked one sequence at a time (NumberingSettings).
         imei_capture_mode: imeiMode,
         cheques_enabled: chequesOn,
         cheque_reminder_days: Math.min(90, Math.max(0, parseInt(chequeDays, 10) || 0)),
@@ -953,66 +909,8 @@ export default function Settings() {
             <TabsContent value="numbering" className="mt-0">
               <Card className="shadow-card p-6 space-y-5">
                 {currentShop && (
-                  <OrderNumberSettings
-                    key={`${currentShop.id}:${currentShop.receipt_prefix ?? ""}:${currentShop.receipt_next_number ?? ""}:${currentShop.receipt_numbering_locked}`}
-                    shop={currentShop}
-                    onSave={async (input) => {
-                      const res = await rpc<{ ok: boolean; error?: string }>("lockOrderNumbersAction", input);
-                      if (res.ok) await refresh();
-                      return res;
-                    }}
-                    disabled={!canEditShop}
-                  />
+                  <NumberingSettings key={currentShop.id} api={numberingApi} disabled={!canEditShop} />
                 )}
-
-                <div className="rounded-lg border p-3 space-y-3">
-                  <div>
-                    <Label>Return, receipt &amp; order numbers</Label>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Returns and ledger payment receipts each count up on their own sequence, so a
-                      slip is never mistaken for a bill. Clear a prefix for plain numbers.
-                    </p>
-                  </div>
-                  {([
-                    ["Customer returns", returnPrefix, setReturnPrefix, returnNext, setReturnNext],
-                    ["Supplier returns", supReturnPrefix, setSupReturnPrefix, supReturnNext, setSupReturnNext],
-                    ["Ledger payment receipts", payReceiptPrefix, setPayReceiptPrefix, payReceiptNext, setPayReceiptNext],
-                    ["Purchase orders", poNumPrefix, setPoNumPrefix, poNumNext, setPoNumNext],
-                    ["Delivery orders", doNumPrefix, setDoNumPrefix, doNumNext, setDoNumNext],
-                  ] as const).map(([label, prefix, setPrefix, next, setNext]) => (
-                    <div key={label} className="space-y-1.5">
-                      <div className="text-xs font-medium">{label}</div>
-                      <div className="grid grid-cols-2 gap-3 max-w-md">
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">Prefix (optional)</Label>
-                          <Input
-                            value={prefix}
-                            onChange={(e) => setPrefix(e.target.value)}
-                            placeholder="none"
-                            maxLength={12}
-                            disabled={!canEditShop}
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">Next number</Label>
-                          <Input
-                            type="number"
-                            min="1"
-                            step="1"
-                            inputMode="numeric"
-                            value={next}
-                            onChange={(e) => setNext(e.target.value)}
-                            placeholder="1"
-                            disabled={!canEditShop}
-                          />
-                        </div>
-                      </div>
-                      <p className="text-[11px] text-muted-foreground">
-                        Next one will be <b>{`${prefix.trim()}${parseInt(next, 10) || 1}`}</b>.
-                      </p>
-                    </div>
-                  ))}
-                </div>
               </Card>
             </TabsContent>
             <TabsContent value="fields" className="mt-0">
