@@ -9,6 +9,16 @@
 import { normalizePurchaseSlipOptions, type PurchaseSlipOptions } from "@/lib/receipt-slips";
 import { printHeadHtml } from "./print-header";
 
+/** The tax rows a slip prints: the lines' own tax, then the bill's ("Income tax 0.1%"). */
+export function purchaseTaxRows(p: Pick<PurchaseSlip, "tax" | "bill_tax_label" | "bill_tax_rate" | "bill_tax_amount">): { label: string; amount: number }[] {
+  const bill = Math.max(0, Number(p.bill_tax_amount ?? 0));
+  const lineTax = Math.round((p.tax - bill) * 100) / 100;
+  const out: { label: string; amount: number }[] = [];
+  if (lineTax > 0) out.push({ label: "Tax", amount: lineTax });
+  if (bill > 0) out.push({ label: `${p.bill_tax_label || "Tax"}${p.bill_tax_rate ? ` ${Number(p.bill_tax_rate)}%` : ""}`, amount: bill });
+  return out;
+}
+
 export interface PurchaseSlip {
   reference_number: string | null;
   created_at: string;
@@ -17,6 +27,10 @@ export interface PurchaseSlip {
   items: { product_name: string; quantity: number; unit_cost: number; line_total: number; expense_amount?: number }[];
   subtotal: number;
   tax: number;
+  /** Tax on the whole bill, already inside `tax` (lib/purchase-tax). Older servers send none. */
+  bill_tax_label?: string | null;
+  bill_tax_rate?: number | null;
+  bill_tax_amount?: number | null;
   expenses_total: number;
   total: number;
   paid: number;
@@ -95,7 +109,7 @@ export function buildPurchaseMessage(p: PurchaseSlip, money: Money, date: string
   }
   out.push("");
   if (o.show_expenses && p.expenses_total > 0) out.push(`Expenses: ${m(p.expenses_total)}`);
-  if (p.tax > 0) out.push(`Tax: ${m(p.tax)}`);
+  for (const t of purchaseTaxRows(p)) out.push(`${t.label}: ${m(t.amount)}`);
   out.push(`*Total: ${m(p.total)}*`, `Paid: ${m(p.paid)}`);
   const led = purchaseSlipLedger(p);
   if (led) {
@@ -161,7 +175,7 @@ export function buildPurchasePrintHtml(p: PurchaseSlip, money: Money, date: stri
   <div class="sums">
   ${row("Subtotal", m(p.subtotal))}
   ${o.show_expenses && p.expenses_total > 0 ? row("Expenses", m(p.expenses_total)) : ""}
-  ${p.tax > 0 ? row("Tax", m(p.tax)) : ""}
+  ${purchaseTaxRows(p).map((t) => row(t.label, m(t.amount))).join("")}
   ${row("TOTAL", m(p.total), "big")}
   ${row(`Paid${p.account_name ? ` (${p.account_name})` : ""}`, m(p.paid), "s")}
   ${led
