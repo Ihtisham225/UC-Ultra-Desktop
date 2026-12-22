@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Store, Plus, ArrowRight, Lock, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/Logo";
+import { STORE_TYPES, type StoreType } from "@/lib/store-types";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "AED", "SAR", "KWD", "BHD", "OMR", "QAR", "JOD", "EGP", "INR", "PKR", "NGN", "KES", "ZAR", "BRL", "MXN"];
 
@@ -22,6 +23,8 @@ export default function Onboarding() {
   const [params] = useSearchParams();
   const [busy, setBusy] = useState(false);
   const [currency, setCurrency] = useState("USD");
+  // Starts empty: a guess left standing would set the store up as the wrong business.
+  const [storeType, setStoreType] = useState<StoreType | "">("");
   const [showCreate, setShowCreate] = useState(false);
 
   const hasShops = shops.length > 0;
@@ -51,6 +54,7 @@ export default function Onboarding() {
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!user) return;
+    if (!storeType) return toast.error(t("onboarding.businessTypeRequired"));
     const fd = new FormData(e.currentTarget);
     setBusy(true);
     let shopId: string;
@@ -58,6 +62,7 @@ export default function Onboarding() {
       const res = await rpc<{ ok: boolean; shopId?: string; error?: string }>("createShopAction", {
         name: String(fd.get("name")),
         currency,
+        storeType,
         taxRate: parseFloat(String(fd.get("tax") || "0")),
         receiptFooter: String(fd.get("footer") || ""),
       });
@@ -159,7 +164,7 @@ export default function Onboarding() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label>{t("onboarding.currency")}</Label>
                 <Select value={currency} onValueChange={setCurrency}>
@@ -169,15 +174,28 @@ export default function Onboarding() {
                   </SelectContent>
                 </Select>
               </div>
+              <div className="space-y-1.5 min-w-0">
+                <Label htmlFor="businessType">{t("onboarding.businessType")}</Label>
+                <Select value={storeType} onValueChange={(v) => setStoreType(v as StoreType)}>
+                  <SelectTrigger id="businessType"><SelectValue placeholder={t("onboarding.businessTypePlaceholder")} /></SelectTrigger>
+                  <SelectContent>
+                    {STORE_TYPES.map((v) => (
+                      <SelectItem key={v} value={v}>{t(`onboarding.storeTypes.${v}`)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="tax">{t("onboarding.taxRate")}</Label>
                 <Input id="tax" name="tax" type="number" step="0.01" min="0" defaultValue="0" />
               </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="footer">{t("onboarding.receiptFooter")}</Label>
-              <Input id="footer" name="footer" placeholder={t("onboarding.receiptFooterPlaceholder")} />
+              <div className="space-y-1.5">
+                <Label htmlFor="footer">{t("onboarding.receiptFooter")}</Label>
+                <Input id="footer" name="footer" placeholder={t("onboarding.receiptFooterPlaceholder")} />
+              </div>
             </div>
 
             <div className="flex gap-2">

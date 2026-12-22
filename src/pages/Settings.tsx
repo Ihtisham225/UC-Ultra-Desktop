@@ -1,3 +1,4 @@
+import { STORE_TYPES, STORE_TYPE_LABELS } from "@/lib/store-types";
 import { normalizeTables } from "@/lib/cafe-order";
 import { orderTypeSettings, serializeOrderTypes, type OrderTypeSetting } from "@/lib/order-types";
 import { OrderTypesSettings } from "@/components/settings/OrderTypesSettings";
@@ -638,17 +639,7 @@ export default function Settings() {
                   >
                     <SelectTrigger className="max-w-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="phone">Phone Shop</SelectItem>
-                      <SelectItem value="computer">Computer Shop</SelectItem>
-                      <SelectItem value="pharmacy">Pharmacy</SelectItem>
-                      <SelectItem value="supermarket">Supermarket / Mart</SelectItem>
-                      <SelectItem value="industry">Industry</SelectItem>
-                      <SelectItem value="wholesale">Whole Sale</SelectItem>
-                      <SelectItem value="accessories">Accessories</SelectItem>
-                      <SelectItem value="handicraft">Handicraft / Shawls</SelectItem>
-                      <SelectItem value="oil">Oil Change / Lubricants</SelectItem>
-                      <SelectItem value="cafe">Cafe, Restaurant and Fast Food</SelectItem>
-                      <SelectItem value="other">Other</SelectItem>
+                      {STORE_TYPES.map((v) => <SelectItem key={v} value={v}>{STORE_TYPE_LABELS[v]}</SelectItem>)}
                     </SelectContent>
                   </Select>
                   <p className="text-[11px] text-muted-foreground">Tailors the app to your business — e.g. a Phone Shop can capture IMEI numbers.</p>
