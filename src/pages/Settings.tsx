@@ -132,6 +132,7 @@ export default function Settings() {
   const [showPrevBalance, setShowPrevBalance] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
   const [showLogo, setShowLogo] = useState(false);
+  const [showShelf, setShowShelf] = useState(false);
   const [returnReceipt, setReturnReceipt] = useState<ReturnReceiptOptions>(() => normalizeReturnReceiptOptions(null));
   const [receiptSlips, setReceiptSlips] = useState<ReceiptSlipOptions>(() => normalizeReceiptSlips(null));
   /** The shop's own customer / supplier fields — Shop tab edits them, Receipt tab picks the printed ones. */
@@ -188,6 +189,7 @@ export default function Settings() {
       setShowPrevBalance(currentShop.show_previous_balance_on_receipt ?? false);
       setShowNotes(currentShop.show_notes_on_receipt ?? false);
       setShowLogo(currentShop.show_logo_on_receipt ?? false);
+      setShowShelf(currentShop.show_shelf_on_receipt ?? false);
       setReturnReceipt(currentShop.return_receipt ?? normalizeReturnReceiptOptions(null, currentShop.show_previous_balance_on_receipt));
       setReceiptSlips(currentShop.receipt_slips ?? normalizeReceiptSlips(null));
       setPartyFields(currentShop.party_fields ?? []);
@@ -297,8 +299,9 @@ export default function Settings() {
     show_previous_balance_on_receipt: showPrevBalance,
     show_notes_on_receipt: showNotes,
     show_logo_on_receipt: showLogo,
+    show_shelf_on_receipt: showShelf,
     party_fields: partyFields,
-  }), [header, footer, terms, printTerms, showTax, showCustomer, showImei, showPrevBalance, showNotes, showLogo, partyFields]);
+  }), [header, footer, terms, printTerms, showTax, showCustomer, showImei, showPrevBalance, showNotes, showLogo, showShelf, partyFields]);
 
   /** Server-side, like every shop setting; the terminal's copy follows on refresh. */
   const savePartyFieldsRemote = async (fields: PartyField[]) =>
@@ -352,7 +355,7 @@ export default function Settings() {
       const res = await rpc<{ ok: boolean; error?: string }>("updateReceiptAction", {
         header: header || null, footer: footer || null, show_tax_line: showTax,
         show_customer_on_receipt: showCustomer, show_imei_on_receipt: showImei,
-        show_previous_balance_on_receipt: showPrevBalance, show_notes_on_receipt: showNotes, show_logo_on_receipt: showLogo,
+        show_previous_balance_on_receipt: showPrevBalance, show_notes_on_receipt: showNotes, show_logo_on_receipt: showLogo, show_shelf_on_receipt: showShelf,
         receipt_terms: terms || null, print_terms_by_default: printTerms,
       });
       if (!res.ok) return toast.error(res.error ?? "Failed");
@@ -1009,6 +1012,17 @@ export default function Settings() {
                   </div>
                   <Switch checked={showNotes} onCheckedChange={setShowNotes} disabled={!canEditShop} />
                 </div>
+                {!isHandicraft(currentShop) && (
+                  <div className="flex items-center justify-between gap-4 py-2">
+                    <div>
+                      <Label>Print shelf &amp; rack</Label>
+                      <p className="text-xs text-muted-foreground">
+                        Print where each item is kept under its line. Set the places under Shelves &amp; racks.
+                      </p>
+                    </div>
+                    <Switch checked={showShelf} onCheckedChange={setShowShelf} disabled={!canEditShop} />
+                  </div>
+                )}
                 <PartyFieldsReceiptSwitches fields={partyFields} onChange={setPartyFields} disabled={!canEditShop} />
                 {/* Terms print at the foot of every receipt. Free text, any
                     language — shops write these in Urdu, Pashto or English. */}

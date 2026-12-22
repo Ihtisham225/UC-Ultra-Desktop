@@ -9,7 +9,7 @@ vi.mock("@/lib/print-receipt", () => ({ printReceipt: vi.fn(), printRollSlip: vi
 vi.mock("@/contexts/ShopContext", () => ({ useShop: () => ({ currentShop: null }) }));
 vi.mock("react-router-dom", () => ({ Link: () => null }));
 
-import { ReceiptPaper } from "@/components/ReceiptDialog";
+import { ReceiptPaper, buildReceiptPrintHtml } from "@/components/ReceiptDialog";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
 
 /**
@@ -101,6 +101,24 @@ describe("ReceiptPaper", () => {
   it("skips a blank note rather than printing an empty 'Note:' line", () => {
     render(<ReceiptPaper sale={sale({ show_notes_on_receipt: true }, { notes: "   " })} customer={customer} withTerms={false} />);
     expect(text()).not.toContain("Note:");
+  });
+});
+
+describe("shelf & rack", () => {
+  const items = [
+    { product_name: "Oil filter", quantity: 1, unit_price: 4000, line_total: 4000, unit_label: "pcs", shelf: "Rack A › Shelf 2" },
+    { product_name: "Loose bolt", quantity: 1, unit_price: 0, line_total: 0, unit_label: "pcs", shelf: null },
+  ];
+  it("prints under the item only when the shop asks, on screen and on paper alike", () => {
+    for (const on of [true, false]) {
+      const s = sale({ show_shelf_on_receipt: on }, { items });
+      render(<ReceiptPaper sale={s} customer={null} withTerms={false} />);
+      const html = buildReceiptPrintHtml({ sale: s, customer: null, currency: "PKR", withTerms: false });
+      // One line for the item that has a place, none for the one that doesn't.
+      expect(text().split("Shelf: ").length - 1).toBe(on ? 1 : 0);
+      expect(html.split("Shelf: ").length - 1).toBe(on ? 1 : 0);
+      if (on) expect(html).toContain("Shelf: Rack A › Shelf 2");
+    }
   });
 });
 
