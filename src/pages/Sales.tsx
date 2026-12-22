@@ -30,7 +30,9 @@ import { usePageMeta } from "@/hooks/usePageMeta";
 import { useLocalStore } from "@/hooks/useLocalStore";
 import { deleteLocal, notifyChange } from "@/lib/localDb";
 import { voidSaleLocally } from "@/lib/voidSaleLocal";
-import { syncNow } from "@/lib/syncEngine";
+import { pushNow, syncNow } from "@/lib/syncEngine";
+import { isOnline, withinDeadline } from "@/lib/connectivity";
+import type { ManualSaleProduct } from "@/lib/manual-sale";
 import { DeliveryOrderDialog, type DeliveryOrderInput, type DeliveryOrderRow, type DeliveryOrdersApi } from "@/components/DeliveryOrderDialog";
 import type { OrderSlipDto } from "@/lib/order-slip";
 import { ManualSaleDialog, type ManualSaleApi } from "@/components/ManualSaleDialog";
@@ -104,11 +106,19 @@ interface Sale {
  */
 const manualSaleApi: ManualSaleApi = {
   products: async () => {
-    const rows = await rpc<Array<{ id: string; name: string; price: number; barcode: string | null }>>("loadPosProductsAction");
-    return rows.map((p) => ({ id: p.id, name: p.name, price: Number(p.price), barcode: p.barcode }));
+    const rows = await rpc<ManualSaleProduct[]>("loadPosProductsAction");
+    return rows.map((p) => ({ id: p.id, name: p.name, price: Number(p.price), barcode: p.barcode, variants: p.variants }));
   },
   accounts: () => rpc("listAccountOptionsAction"),
-  submit: (input) => rpc("completeSaleAction", input),
+  submit: async (input) => {
+    if (!isOnline()) return { ok: false, error: "Recording an older sale needs a connection. Try again when you're online." };
+    // A customer or car added a moment ago may still be only on this till.
+    await withinDeadline(pushNow().catch(() => { /* the server says so if it's missing */ }), 8000);
+    return rpc("completeSaleAction", input);
+  },
+  lastVisit: async (id) =>
+    (await rpc<{ last_visit: { visitor_name: string | null; phone: string | null } | null } | null>("vehicleDetailsAction", id))?.last_visit ?? null,
+  saveVehicle: (input) => rpc("saveOilChangeAction", input),
 };
 
 /**
