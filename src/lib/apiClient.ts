@@ -145,6 +145,7 @@ export interface DeviceShop {
   show_notes_on_receipt?: boolean;
   /** Print the logo at the top of the receipt. */
   show_logo_on_receipt?: boolean;
+  show_shelf_on_receipt?: boolean;
   /** Cafe shops: tables offered for dine-in at checkout (lib/cafe-order). */
   cafe_tables?: string[];
   /** The till's order types and their labels, every store type (lib/order-types). */

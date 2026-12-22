@@ -21,6 +21,7 @@ export interface ReceiptPreviewSettings {
   show_previous_balance_on_receipt: boolean;
   show_notes_on_receipt: boolean;
   show_logo_on_receipt?: boolean;
+  show_shelf_on_receipt?: boolean;
   /** The shop's own customer fields, with their on-receipt switches as set now. */
   party_fields?: PartyField[];
 }
@@ -43,8 +44,8 @@ export function ReceiptPreview({ shop, settings }: { shop: DeviceShop; settings:
 
     const items = oilShop
       ? [
-          { product_name: "Castrol GTX 20W50", quantity: 4, unit_price: 850, line_total: 3400, unit_label: "LIT" },
-          { product_name: "Oil filter", quantity: 1, unit_price: 600, line_total: 600, unit_label: "PCS" },
+          { product_name: "Castrol GTX 20W50", quantity: 4, unit_price: 850, line_total: 3400, unit_label: "LIT", shelf: "Rack A › Shelf 2" },
+          { product_name: "Oil filter", quantity: 1, unit_price: 600, line_total: 600, unit_label: "PCS", shelf: "Rack B › Shelf 1" },
         ]
       : [
           {
@@ -53,9 +54,10 @@ export function ReceiptPreview({ shop, settings }: { shop: DeviceShop; settings:
             unit_price: 3400,
             line_total: 3400,
             unit_label: "pcs",
+            shelf: "Rack A › Shelf 2",
             imei1: phoneShop ? "356789012345678" : null,
           },
-          { product_name: "Screen protector", quantity: 1, unit_price: 600, line_total: 600, unit_label: "pcs" },
+          { product_name: "Screen protector", quantity: 1, unit_price: 600, line_total: 600, unit_label: "pcs", shelf: "Rack B › Shelf 1" },
         ];
 
     const subtotal = items.reduce((a, i) => a + i.line_total, 0);

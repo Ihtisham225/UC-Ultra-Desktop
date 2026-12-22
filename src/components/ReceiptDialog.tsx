@@ -10,6 +10,7 @@ import { formatMoney, formatAmount, orderNumberLabel } from "@/lib/format";
 import { soldAs, formatUnitQty } from "@/lib/sale-units";
 import { rpc } from "@/lib/apiClient";
 import { getById } from "@/lib/localDb";
+import { withLocalShelves } from "@/lib/receiptShelves";
 import { buildReceiptMessage } from "@/lib/whatsapp-receipt";
 import { openWhatsApp } from "@/lib/whatsapp-open";
 import { toast } from "sonner";
@@ -45,6 +46,10 @@ const discountRow = (item: any, currency: string): string => {
   if (!d) return "";
   return `<tr class="sub"><td colspan="5">Was <s>${escapeHtml(formatAmount(d.originalUnitPrice, currency))}</s> &middot; <b>${escapeHtml(offLabel(d.pct))}</b></td></tr>`;
 };
+
+/** Where the item is kept, when Settings → Receipt says to print it. */
+const shelfFor = (sale: { shop?: { show_shelf_on_receipt?: boolean } | null }, item: { shelf?: string | null }): string | null =>
+  sale.shop?.show_shelf_on_receipt && item.shelf ? item.shelf : null;
 
 const withLineBreaks = (value?: string | null) => escapeHtml(value ?? "").replace(/\n/g, "<br />");
 
@@ -176,6 +181,8 @@ export const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: {
                   .map((v: string) => `<tr class="sub"><td colspan="5">IMEI ${escapeHtml(v)}</td></tr>`)
                   .join("")
               : "";
+            const shelf = shelfFor(sale, item);
+            const shelfRow = shelf ? `<tr class="sub"><td colspan="5">Shelf: ${escapeHtml(shelf)}</td></tr>` : "";
             return `
               <tr>
                 <td class="d">${escapeHtml(item.product_name ?? "")}</td>
@@ -185,7 +192,8 @@ export const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: {
                 <td class="a">${escapeHtml(formatAmount(item.line_total, currency))}</td>
               </tr>
               ${discountRow(item, currency)}
-              ${imeis}`;
+              ${imeis}
+              ${shelfRow}`;
           })
           .join("")}
     </tbody>
@@ -616,6 +624,9 @@ export const ReceiptPaper = ({
                 {imeis.map((v: string, k: number) => (
                   <tr key={k}><td colSpan={5} className="pb-0.5 text-[10px]">IMEI {v}</td></tr>
                 ))}
+                {shelfFor(sale, it) && (
+                  <tr><td colSpan={5} className="pb-0.5 text-[10px]">Shelf: {shelfFor(sale, it)}</td></tr>
+                )}
               </Fragment>
             );
           })}
@@ -736,7 +747,19 @@ export const ReceiptPaper = ({
   );
 };
 
-export const ReceiptDialog = ({ sale, onClose }: { sale: any; onClose: () => void }) => {
+export const ReceiptDialog = ({ sale: given, onClose }: { sale: any; onClose: () => void }) => {
+  // Where each item is kept, looked up in the till's own store (lib/receiptShelves).
+  const [placedItems, setPlacedItems] = useState<{ from: any[]; items: any[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const from = given.items;
+    if (!from) return;
+    void withLocalShelves<any>(given.shop, from).then((items) => {
+      if (live && items !== from) setPlacedItems({ from, items });
+    });
+    return () => { live = false; };
+  }, [given.items, given.shop]);
+  const sale = placedItems && placedItems.from === given.items ? { ...given, items: placedItems.items } : given;
   const cur = sale.shop?.currency ?? "USD";
   const { currentShop } = useShop();
   const isPro = planAccess(currentShop).active;
@@ -762,7 +785,9 @@ export const ReceiptDialog = ({ sale, onClose }: { sale: any; onClose: () => voi
 
   /** On this computer's usual paper, or on `paper` for this once. */
   const print = (paper?: ReceiptPaperSize) => {
-    void printReceipt("sale", buildReceiptPrintHtml({ sale, customer, currency: cur, withTerms }), paper)
+    // Printed the instant the slip opens, the shelves may not be in yet: wait for them.
+    void withLocalShelves<any>(sale.shop, sale.items ?? [])
+      .then((items) => printReceipt("sale", buildReceiptPrintHtml({ sale: { ...sale, items }, customer, currency: cur, withTerms }), paper))
       .catch((e) => toast.error(e instanceof Error ? e.message : "Could not print"));
   };
 
