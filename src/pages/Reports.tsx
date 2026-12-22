@@ -27,6 +27,8 @@ import { downloadCsv, CsvColumn } from "@/lib/csv";
 import { format, subDays, startOfDay, endOfDay } from "date-fns";
 import { isHandicraft } from "@/lib/handicraft";
 import CraftReports from "@/components/CraftReports";
+import { isHospital } from "@/lib/hospital";
+import HospitalReports from "./HospitalReports";
 import { groupLedgers } from "@/lib/ledger-groups";
 import { derivePaidAmount } from "@/lib/ledger";
 import { productMovement, movementTotals, type MovementRow } from "@/lib/product-movement";
@@ -96,6 +98,9 @@ export default function Reports() {
   // Sales, stock and tax reports mean nothing to a handicraft shop; it gets
   // purchases, job work and party balances instead.
   if (isHandicraft(currentShop)) return <CraftReports />;
+  // A hospital rings up nothing either: its reports are cases, procedures,
+  // consumables and tests, over the same stored case lines the dashboard reads.
+  if (isHospital(currentShop)) return <HospitalReports />;
 
   return (
     <div className="max-w-7xl mx-auto space-y-5">

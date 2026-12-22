@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useShop } from "@/contexts/ShopContext";
 import { usePermissions } from "@/hooks/usePermissions";
 import { isHandicraft } from "@/lib/handicraft";
+import { isHospital } from "@/lib/hospital";
 import { isOil } from "@/lib/oil";
 import { isLabEnabled } from "@/lib/lab";
 import { navPages, newActions, type NavContext } from "@/lib/app-nav";
@@ -24,6 +25,9 @@ export function useAppNav() {
       craft: isHandicraft(currentShop),
       oil: isOil(currentShop),
       cafe: isCafe(currentShop),
+      hospital: isHospital(currentShop),
+      trackLots: !!currentShop?.track_lots,
+      attendanceEnabled: !!currentShop?.attendance_enabled,
       rawMaterials: usesRawMaterials(currentShop),
       lab: isLabEnabled(currentShop),
       role,

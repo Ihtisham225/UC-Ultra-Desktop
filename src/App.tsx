@@ -46,7 +46,16 @@ const Sales = lazy(() => import("./pages/Sales"));
 const Returns = lazy(() => import("./pages/Returns"));
 const NewReturn = lazy(() => import("./pages/NewReturn"));
 const Customers = lazy(() => import("./pages/CustomersRouter"));
-const Patients = lazy(() => import("./pages/Patients"));
+const PatientsRouter = lazy(() => import("./pages/PatientsRouter"));
+// Hospital shops. Server-side over RPC with no offline store, like the craft
+// screens — a hospital runs on a desk with a line, not a market stall.
+const Procedures = lazy(() => import("./pages/Procedures"));
+const Discharges = lazy(() => import("./pages/Discharges"));
+const InventoryHealth = lazy(() => import("./pages/InventoryHealth"));
+// HR, behind Settings → Attendance. Every store type, not just hospitals.
+const Attendance = lazy(() => import("./pages/Attendance"));
+const Rosters = lazy(() => import("./pages/Rosters"));
+const Leaves = lazy(() => import("./pages/Leaves"));
 const OilChanges = lazy(() => import("./pages/OilChanges"));
 const Vehicles = lazy(() => import("./pages/Vehicles"));
 const Settings = lazy(() => import("./pages/Settings"));
@@ -239,7 +248,15 @@ const App = () => {
               <Route path="/analytics" element={<SubShell><RequireRole roles={["owner", "manager"]}><Analytics /></RequireRole></SubShell>} />
               <Route path="/reports" element={<SubShell><RequireRole roles={["owner", "manager"]}><Reports /></RequireRole></SubShell>} />
               <Route path="/inventory" element={<SubShell><RequireRole roles={["owner", "manager"]}><Inventory /></RequireRole></SubShell>} />
-              <Route path="/patients" element={<SubShell><Patients /></SubShell>} />
+              <Route path="/patients" element={<SubShell><PatientsRouter /></SubShell>} />
+              <Route path="/procedures" element={<SubShell><RequireRole roles={["owner", "manager"]}><Procedures /></RequireRole></SubShell>} />
+              <Route path="/discharges" element={<SubShell><Discharges /></SubShell>} />
+              <Route path="/inventory-health" element={<SubShell><RequireRole roles={["owner", "manager"]}><InventoryHealth /></RequireRole></SubShell>} />
+              {/* ⚠️ Attendance takes no role: staff check themselves in, and
+                  gating it would lock out the people being registered. */}
+              <Route path="/attendance" element={<SubShell><Attendance /></SubShell>} />
+              <Route path="/rosters" element={<SubShell><RequireRole roles={["owner", "manager"]}><Rosters /></RequireRole></SubShell>} />
+              <Route path="/leaves" element={<SubShell><Leaves /></SubShell>} />
               <Route path="/oil-changes" element={<SubShell><OilChanges /></SubShell>} />
               <Route path="/vehicles" element={<SubShell><Vehicles /></SubShell>} />
               <Route path="/accounts" element={<SubShell><Accounts /></SubShell>} />
