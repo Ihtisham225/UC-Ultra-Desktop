@@ -23,6 +23,9 @@ import { useState } from "react";
 import { rpc } from "@/lib/apiClient";
 import { isHandicraft } from "@/lib/handicraft";
 import HandicraftDashboard from "@/components/HandicraftDashboard";
+import { isHospital } from "@/lib/hospital";
+import HospitalDashboard, { type RevealResult } from "@/components/HospitalDashboard";
+import type { HospitalDashboard as HospitalStats } from "@/lib/hospital-dashboard";
 import type { CraftDashboard } from "@/lib/handicraftTypes";
 import { DueChequesCard } from "@/components/DueChequesCard";
 import type { ChequeDto } from "@/lib/cheques";
@@ -60,11 +63,26 @@ export default function Dashboard() {
     return () => { cancelled = true; };
   }, [craft, currentShop]);
 
+  // A hospital records a discharge instead of a sale, and none of the case
+  // register is kept on this machine — so, like the craft shop above, its
+  // figures come from the server.
+  const hospital = isHospital(currentShop);
+  const [hospitalStats, setHospitalStats] = useState<HospitalStats | null>(null);
+  const [hospitalError, setHospitalError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!hospital || !currentShop) return;
+    let cancelled = false;
+    rpc<HospitalStats>("loadHospitalDashboardAction")
+      .then((d) => { if (!cancelled) { setHospitalStats(d); setHospitalError(null); } })
+      .catch((e) => { if (!cancelled) setHospitalError(e instanceof Error ? e.message : "Failed to load"); });
+    return () => { cancelled = true; };
+  }, [hospital, currentShop]);
+
   // Cheques falling due within the shop's reminder window. Cheques live on the
   // server, so offline the card simply doesn't show.
   const [dueCheques, setDueCheques] = useState<ChequeDto[]>([]);
   useEffect(() => {
-    if (!currentShop?.cheques_enabled || craft) { setDueCheques([]); return; }
+    if (!currentShop?.cheques_enabled || craft || hospital) { setDueCheques([]); return; }
     let cancelled = false;
     rpc<ChequeDto[]>("dueChequesAction")
       .then((d) => { if (!cancelled) setDueCheques(d ?? []); })
@@ -234,6 +252,33 @@ export default function Dashboard() {
       return <div className="p-12 text-center text-muted-foreground">Loading…</div>;
     }
     return <HandicraftDashboard stats={craftStats} />;
+  }
+
+  if (hospital) {
+    if (hospitalError) {
+      return (
+        <div className="max-w-2xl mx-auto p-12 text-center space-y-2">
+          <p className="text-muted-foreground">{hospitalError}</p>
+          <p className="text-sm text-muted-foreground">
+            The case register needs an internet connection — it isn&apos;t kept on this machine.
+          </p>
+        </div>
+      );
+    }
+    if (!hospitalStats) {
+      return <div className="p-12 text-center text-muted-foreground">Loading…</div>;
+    }
+    return (
+      <HospitalDashboard
+        stats={hospitalStats}
+        Link={({ href, ...rest }) => <Link to={href} {...rest} />}
+        // ⚠️ Variadic rpc — the token and the key are two arguments, never an
+        // array. The server checks the code and re-applies the "Profit & cost"
+        // permission, so a correct code opens only what is this person's to
+        // hide.
+        reveal={(token, key) => rpc<RevealResult>("revealHospitalDashboardAction", token, key)}
+      />
+    );
   }
 
   return (

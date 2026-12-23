@@ -21,6 +21,7 @@ import { RolePermissionGrid } from "@/components/RolePermissionGrid";
 import { isOil } from "@/lib/oil";
 import { isCafe } from "@/lib/cafe";
 import { isHandicraft } from "@/lib/handicraft";
+import { isHospital } from "@/lib/hospital";
 import { useAddNew } from "@/hooks/useAddNew";
 
 type Member = { user_id: string; role: "owner" | "manager" | "cashier"; disabled: boolean; display_name: string | null };
@@ -37,6 +38,7 @@ export default function Staff() {
     lab: !!currentShop?.lab_tests_enabled, investors: !!currentShop?.investors_enabled,
     cheques: !!currentShop?.cheques_enabled, daybook: !!currentShop?.daybook_enabled,
     onlineStore: !!currentShop?.online_store,
+    hospital: isHospital(currentShop), attendance: !!currentShop?.attendance_enabled,
   };
   const { confirm, dialog: confirmDialog } = useConfirm();
 

@@ -138,6 +138,23 @@ export interface DeviceShop {
   investor_default_commission?: number;
   investor_deduct_expenses?: boolean;
   store_type?: string;
+  /**
+   * Hospital shops (lib/hospital). A hospital bills on a discharge rather than
+   * at a till, so these ride the session the same way every other shop column
+   * does;  alone is what decides, the rest are its settings.
+   */
+  /** Settings → Track lots: the lot ledger, and so Inventory Health. */
+  track_lots?: boolean;
+  /** Days before an expiry counts as "near" on Inventory Health. */
+  expiry_warning_days?: number | null;
+  /** Settings → Attendance: rosters, attendance and leaves. Every store type. */
+  attendance_enabled?: boolean;
+  /** The shop's own zone, so a shift is judged against its day (lib/shifts). */
+  timezone?: string | null;
+  /** The three shifts' hours and the grace minutes (lib/shifts shiftTimesOf). */
+  shift_times?: unknown;
+  /** What a hospital prints at the foot of its own papers (lib/print-notes). */
+  print_notes?: unknown;
   imei_capture_mode?: "sale" | "product";
   show_customer_on_receipt?: boolean;
   show_imei_on_receipt?: boolean;

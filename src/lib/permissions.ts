@@ -8,6 +8,10 @@ export const MODULES = [
   "purchases","purchase_orders","suppliers","job_work",
   // Money
   "expenses","debts","cheques","accounts","payroll","assets","investors","zakat","daybook",
+  // Hospital
+  "patients","procedures","discharge",
+  // Attendance & leave
+  "attendance","rosters","leaves",
   // Overview
   "analytics","reports","profit","activity",
   // Store
@@ -31,6 +35,12 @@ export const MODULE_LABEL: Record<Module, string> = {
   accounts: "Money accounts",
   profit: "Profit & cost",
   lab: "Lab & Results",
+  patients: "Patients",
+  procedures: "Procedures",
+  discharge: "Discharges",
+  attendance: "Attendance",
+  rosters: "Rosters",
+  leaves: "Leaves",
   staff: "Staff & Roles",
   settings: "Settings",
   delivery_orders: "Delivery orders",
@@ -82,6 +92,8 @@ export const MODULE_GROUP: Record<Module, string> = {
   products: "Stock", categories: "Stock", brands: "Stock", inventory: "Stock", shelves: "Stock", production: "Stock", write_offs: "Stock",
   purchases: "Buying", purchase_orders: "Buying", suppliers: "Buying", job_work: "Buying",
   expenses: "Money", debts: "Money", cheques: "Money", accounts: "Money", payroll: "Money", assets: "Money", investors: "Money", zakat: "Money", daybook: "Money",
+  patients: "Hospital", procedures: "Hospital", discharge: "Hospital",
+  attendance: "Staff time", rosters: "Staff time", leaves: "Staff time",
   analytics: "Overview", reports: "Overview", profit: "Overview", activity: "Overview",
   staff: "Store", settings: "Store",
 };
@@ -92,11 +104,21 @@ export const MODULE_GROUP: Record<Module, string> = {
  */
 export interface ModuleFeatures {
   oil?: boolean; cafe?: boolean; craft?: boolean; lab?: boolean;
+  /** store_type "hospital" — the patient, procedure and discharge pages. */
+  hospital?: boolean;
+  /** Settings → Attendance — the register, rosters and leave. */
+  attendance?: boolean;
   investors?: boolean; cheques?: boolean; daybook?: boolean; onlineStore?: boolean;
 }
 export function moduleApplies(m: Module, f: ModuleFeatures): boolean {
   switch (m) {
     case "vehicles": return !!f.oil;
+    // ⚠️ Patients belong to a lab OR a hospital; the other two are a
+    // hospital's alone. Deciding this by store type keeps a pharmacy's
+    // role editor free of rows it has no page for.
+    case "patients": return !!f.lab || !!f.hospital;
+    case "procedures": case "discharge": return !!f.hospital;
+    case "attendance": case "rosters": case "leaves": return !!f.attendance;
     case "production": case "write_offs": return !!f.cafe;
     case "job_work": return !!f.craft;
     case "lab": return !!f.lab;
@@ -113,6 +135,12 @@ export function moduleApplies(m: Module, f: ModuleFeatures): boolean {
 /** What a module's View cell really means, where it isn't a page. */
 export const MODULE_HINT: Partial<Record<Module, string>> = {
   profit: "See gross profit on the dashboard and each product's cost at the till",
+  patients: "Hospital stores: the patient register, with its doctors and areas",
+  procedures: "Hospital stores: what the hospital does and what each one uses",
+  discharge: "Hospital stores: the case sheet raised when a patient leaves",
+  attendance: "Who was in, and when they arrived and left",
+  rosters: "Who is on which shift",
+  leaves: "Leave requests and the kinds of leave",
 };
 
 /** Every "module:action" pair that exists — what the system Manager role is seeded with. */
