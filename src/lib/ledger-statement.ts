@@ -70,7 +70,7 @@ const amt = (n: number) =>
 
 function statementBody(ledger: StatementLedger, currency: string): string {
   const owedToUs = ledger.direction === "owed_to_me";
-  // ⚠️ The SAME history the Ledger's details dialog shows (personLedgerLog):
+  // ⚠️ The person's whole history (personLedgerLog):
   // every bill on the day it was raised, then each "added" entry and payment,
   // balance carried down the page from zero. The sheet used to open with one
   // "total billed" lump and list only payments, so a customer holding the

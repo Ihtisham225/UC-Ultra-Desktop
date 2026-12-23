@@ -29,6 +29,7 @@ import {
   openingBefore,
   type StatementDebt,
   type StatementKind,
+  type StatementLine,
   type StatementPayment,
   type StatementSide,
 } from "@/lib/person-ledger";
@@ -41,6 +42,84 @@ const KIND_BADGE: Record<StatementKind, { label: string; cls: string }> = {
   payment: { label: "Payment", cls: "border-emerald-500/40 text-emerald-700 dark:text-emerald-300" },
   credit: { label: "Credit", cls: "border-violet-500/40 text-violet-700 dark:text-violet-300" },
 };
+
+/**
+ * The entries themselves, one line each with the balance after it. Shared with
+ * the Details dialog (LedgerDetails), so the two can never list a person's
+ * account differently. Pass the lines newest first.
+ */
+export function StatementTable({
+  lines,
+  side,
+  currency,
+  onOpenBill,
+}: {
+  lines: StatementLine[];
+  side: StatementSide;
+  currency: string;
+  onOpenBill?: (bill: { sale_id: string | null; purchase_id: string | null }) => void;
+}) {
+  const m = (n: number) => formatMoney(n, currency);
+  const { chargeHead, paidHead } = statementHeads(side);
+  return (
+    <Table>
+      <TableHeader className="sticky top-0 bg-background z-10">
+        <TableRow>
+          <TableHead className="w-12">#</TableHead>
+          <TableHead className="w-28">Date</TableHead>
+          <TableHead>Detail</TableHead>
+          <TableHead>Account</TableHead>
+          <TableHead className="text-right">{chargeHead}</TableHead>
+          <TableHead className="text-right">{paidHead}</TableHead>
+          <TableHead className="text-right">Balance</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {lines.map((l, i) => (
+          <TableRow key={l.key}>
+            <TableCell className="text-muted-foreground tabular-nums">{lines.length - i}</TableCell>
+            <TableCell className="whitespace-nowrap">{fmtDate(l.date)}</TableCell>
+            <TableCell>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <Badge variant="outline" className={"text-[10px] " + KIND_BADGE[l.kind].cls}>{KIND_BADGE[l.kind].label}</Badge>
+                {onOpenBill && (l.sale_id || l.purchase_id) ? (
+                  <button
+                    type="button"
+                    className="font-medium text-primary underline-offset-2 hover:underline text-left"
+                    title={l.sale_id ? "Open this bill" : "Open this purchase"}
+                    onClick={() => onOpenBill({ sale_id: l.sale_id ?? null, purchase_id: l.purchase_id ?? null })}
+                  >
+                    {l.title}
+                  </button>
+                ) : (
+                  <span className="font-medium">{l.title}</span>
+                )}
+              </div>
+              {l.detail && <div className="text-xs text-muted-foreground mt-0.5">{l.detail}</div>}
+            </TableCell>
+            <TableCell className="text-sm whitespace-nowrap">
+              {l.account ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Wallet className="size-3.5 text-muted-foreground" /> {l.account}
+                </span>
+              ) : (
+                <span className="text-muted-foreground" title="No money moved through an account">—</span>
+              )}
+            </TableCell>
+            <TableCell className="text-right tabular-nums whitespace-nowrap">{l.charge > 0 ? m(l.charge) : "—"}</TableCell>
+            <TableCell className="text-right tabular-nums whitespace-nowrap text-success">{l.paid > 0 ? m(l.paid) : "—"}</TableCell>
+            <TableCell className="text-right tabular-nums whitespace-nowrap font-medium">{m(l.balance)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+const statementHeads = (side: StatementSide) => ({
+  chargeHead: side === "payable" ? "Bought / owed" : "Charged",
+  paidHead: side === "payable" ? "Paid to them" : "Received",
+});
 
 export function PersonLedgerDialog({
   open,
@@ -95,8 +174,7 @@ export function PersonLedgerDialog({
   });
 
   const owesWord = balanceWords(st.balance, st.side);
-  const chargeHead = st.side === "payable" ? "Bought / owed" : "Charged";
-  const paidHead = st.side === "payable" ? "Paid to them" : "Received";
+  const { chargeHead, paidHead } = statementHeads(st.side);
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -183,57 +261,7 @@ export function PersonLedgerDialog({
               {st.lines.length === 0 ? "Nothing on this ledger yet." : "No entries match."}
             </p>
           ) : (
-            <Table>
-              <TableHeader className="sticky top-0 bg-background z-10">
-                <TableRow>
-                  <TableHead className="w-12">#</TableHead>
-                  <TableHead className="w-28">Date</TableHead>
-                  <TableHead>Detail</TableHead>
-                  <TableHead>Account</TableHead>
-                  <TableHead className="text-right">{chargeHead}</TableHead>
-                  <TableHead className="text-right">{paidHead}</TableHead>
-                  <TableHead className="text-right">Balance</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {shown.map((l, i) => (
-                  <TableRow key={l.key}>
-                    <TableCell className="text-muted-foreground tabular-nums">{shown.length - i}</TableCell>
-                    <TableCell className="whitespace-nowrap">{fmtDate(l.date)}</TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <Badge variant="outline" className={"text-[10px] " + KIND_BADGE[l.kind].cls}>{KIND_BADGE[l.kind].label}</Badge>
-                        {onOpenBill && (l.sale_id || l.purchase_id) ? (
-                          <button
-                            type="button"
-                            className="font-medium text-primary underline-offset-2 hover:underline text-left"
-                            title={l.sale_id ? "Open this bill" : "Open this purchase"}
-                            onClick={() => onOpenBill({ sale_id: l.sale_id ?? null, purchase_id: l.purchase_id ?? null })}
-                          >
-                            {l.title}
-                          </button>
-                        ) : (
-                          <span className="font-medium">{l.title}</span>
-                        )}
-                      </div>
-                      {l.detail && <div className="text-xs text-muted-foreground mt-0.5">{l.detail}</div>}
-                    </TableCell>
-                    <TableCell className="text-sm whitespace-nowrap">
-                      {l.account ? (
-                        <span className="inline-flex items-center gap-1.5">
-                          <Wallet className="size-3.5 text-muted-foreground" /> {l.account}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground" title="No money moved through an account">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums whitespace-nowrap">{l.charge > 0 ? m(l.charge) : "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums whitespace-nowrap text-success">{l.paid > 0 ? m(l.paid) : "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums whitespace-nowrap font-medium">{m(l.balance)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <StatementTable lines={shown} side={st.side} currency={currency} onOpenBill={onOpenBill} />
           )}
         </div>
       </DialogContent>
