@@ -9,6 +9,10 @@ import { toast } from "sonner";
 import { useConfirm } from "@/components/ConfirmDialog";
 import type { RegisterApi, RegisterEntryDto } from "@/lib/patients-register";
 
+/** The error of a failed result. Read loosely: the desktop compiles with
+ *  strict off, where TypeScript won't narrow the ok/error union. */
+const failure = (r: { ok: boolean }) => (r as { error?: string }).error ?? "Something went wrong";
+
 /**
  * A list of names the patient form picks from — doctors, areas. Both registers
  * behave the same, so they share one screen: add at the top, archive instead of
@@ -58,7 +62,7 @@ export function NameRegister({
     setBusy(true);
     const res = await api.save({ name });
     setBusy(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     setDraft("");
     toast.success("Added");
     load();
@@ -69,14 +73,14 @@ export function NameRegister({
     const name = editName.trim();
     if (!name) return toast.error("Name is required");
     const res = await api.save({ id: editing.id, name });
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     setEditing(null);
     load();
   };
 
   const archive = async (e: RegisterEntryDto) => {
     const res = await api.setArchived(e.id, !e.is_archived);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     load();
   };
 
@@ -89,7 +93,7 @@ export function NameRegister({
     if (!ok) return;
     const res = await api.remove(e.id);
     // The server refuses a name patients are filed under and says to archive it.
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     toast.success("Deleted");
     load();
   };

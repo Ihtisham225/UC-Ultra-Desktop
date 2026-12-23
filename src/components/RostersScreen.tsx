@@ -18,6 +18,10 @@ import { fmtDate, dateFormatOf } from "@/lib/date-format";
 import { SHIFT_LABEL, SHIFT_TYPES, type ShiftType } from "@/lib/shifts";
 import type { RosterWeek, RostersApi } from "@/lib/rosters";
 
+/** The error of a failed result. Read loosely: the desktop compiles with
+ *  strict off, where TypeScript won't narrow the ok/error union. */
+const failure = (r: { ok: boolean }) => (r as { error?: string }).error ?? "Something went wrong";
+
 /** Monday of the week a day falls in, counted in plain days. */
 function weekStart(day: string): string {
   const [y, m, d] = day.split("-").map(Number);
@@ -91,7 +95,7 @@ export function RostersScreen({ api }: { api: RostersApi }) {
       shift_type: shift,
     });
     setBusy(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     setAdding(null);
     load();
   };
@@ -100,7 +104,7 @@ export function RostersScreen({ api }: { api: RostersApi }) {
     setBusy(true);
     const res = await api.remove(id);
     setBusy(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     load();
   };
 
@@ -113,7 +117,7 @@ export function RostersScreen({ api }: { api: RostersApi }) {
       shift_type: fill.shift,
     });
     setBusy(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     toast.success(
       res.added
         ? `Rostered ${res.added} shift${res.added === 1 ? "" : "s"}${res.skipped ? `, ${res.skipped} already set` : ""}`

@@ -31,6 +31,10 @@ import type {
 } from "@/lib/discharges";
 import { DischargeFormDialog } from "@/components/DischargeFormDialog";
 
+/** The error of a failed result. Read loosely: the desktop compiles with
+ *  strict off, where TypeScript won't narrow the ok/error union. */
+const failure = (r: { ok: boolean }) => (r as { error?: string }).error ?? "Something went wrong";
+
 /**
  * The hospital's case sheets.
  *
@@ -95,7 +99,7 @@ export function DischargesScreen({ api }: { api: DischargesApi }) {
     const res = await api.save(input);
     setBusy(false);
     if (!res.ok) {
-      toast.error(res.error);
+      toast.error(failure(res));
       return false;
     }
     toast.success(input.id ? "Discharge updated" : `Discharge ${res.number ?? ""} recorded`.trim());
@@ -109,7 +113,7 @@ export function DischargesScreen({ api }: { api: DischargesApi }) {
     if (!confirmDelete) return;
     const res = await api.remove(confirmDelete.id);
     setConfirmDelete(null);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     toast.success("Discharge deleted and its stock put back");
     await load();
   };

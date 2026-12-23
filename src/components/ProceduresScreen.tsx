@@ -17,6 +17,10 @@ import { isHospital } from "@/lib/hospital";
 
 import type { ProcedureDto, ProceduresApi } from "@/lib/procedures";
 
+/** The error of a failed result. Read loosely: the desktop compiles with
+ *  strict off, where TypeScript won't narrow the ok/error union. */
+const failure = (r: { ok: boolean }) => (r as { error?: string }).error ?? "Something went wrong";
+
 interface BundleLine { product_id: string; quantity: string }
 interface Draft { id?: string; name: string; cost: string; lines: BundleLine[] }
 
@@ -110,7 +114,7 @@ export function ProceduresScreen({ api }: { api: ProceduresApi }) {
         cost,
         products: lines.map((l) => ({ product_id: l.product_id, quantity: parseFloat(l.quantity) })),
       });
-      if (!res.ok) return toast.error(res.error);
+      if (!res.ok) return toast.error(failure(res));
       toast.success("Saved");
       setDraft(null);
       load();
@@ -121,7 +125,7 @@ export function ProceduresScreen({ api }: { api: ProceduresApi }) {
 
   const archive = async (p: ProcedureDto) => {
     const res = await api.setArchived(p.id, !p.is_archived);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     load();
   };
 
@@ -134,7 +138,7 @@ export function ProceduresScreen({ api }: { api: ProceduresApi }) {
     if (!ok) return;
     const res = await api.remove(p.id);
     // Refused once it has been billed — the message says to archive instead.
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     toast.success("Deleted");
     load();
   };

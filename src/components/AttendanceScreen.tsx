@@ -25,6 +25,15 @@ import { fmtDate, dateFormatOf } from "@/lib/date-format";
 import { SHIFT_LABEL, SHIFT_TYPES, formatMinutes, type ShiftType } from "@/lib/shifts";
 import type { AttendanceApi, AttendanceDaySheet, MyAttendance } from "@/lib/attendance";
 
+/** The error of a failed result. Read loosely: the desktop compiles with
+ *  strict off, where TypeScript won't narrow the ok/error union. */
+const failure = (r: { ok: boolean }) => (r as { error?: string }).error ?? "Something went wrong";
+
+/** The shift detail a refusal carries when the person may go ahead anyway.
+ *  Read loosely for the same reason as `failure`. */
+const confirmable = <T,>(r: { ok: boolean }, key: "confirm_late" | "confirm_early") =>
+  (r as Record<string, unknown>)[key] as T | undefined;
+
 const todayISO = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -105,8 +114,9 @@ export function AttendanceScreen({ api }: { api: AttendanceApi }) {
     const res = await api.checkIn({ acknowledge_late: acknowledge });
     setBusy(false);
     if (!res.ok) {
-      if (res.confirm_late) return setConfirmLate(res.confirm_late);
-      return toast.error(res.error);
+      const late = confirmable<{ minutes_late: number; shift_start: string }>(res, "confirm_late");
+      if (late) return setConfirmLate(late);
+      return toast.error(failure(res));
     }
     setConfirmLate(null);
     toast.success(res.late ? `Checked in — ${formatMinutes(res.minutes_late)} late` : "Checked in");
@@ -118,8 +128,9 @@ export function AttendanceScreen({ api }: { api: AttendanceApi }) {
     const res = await api.checkOut({ acknowledge_early: acknowledge });
     setBusy(false);
     if (!res.ok) {
-      if (res.confirm_early) return setConfirmEarly(res.confirm_early);
-      return toast.error(res.error);
+      const early = confirmable<{ minutes_early: number; shift_end: string }>(res, "confirm_early");
+      if (early) return setConfirmEarly(early);
+      return toast.error(failure(res));
     }
     setConfirmEarly(null);
     toast.success(
@@ -145,7 +156,7 @@ export function AttendanceScreen({ api }: { api: AttendanceApi }) {
       notes: edit.notes,
     });
     setBusy(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     toast.success(`Saved ${edit.name}'s day`);
     setEdit(null);
     load();
@@ -156,7 +167,7 @@ export function AttendanceScreen({ api }: { api: AttendanceApi }) {
     setBusy(true);
     const res = await api.remove(removing.id);
     setBusy(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     toast.success("Record removed");
     setRemoving(null);
     load();
@@ -166,7 +177,7 @@ export function AttendanceScreen({ api }: { api: AttendanceApi }) {
     setBusy(true);
     const res = await api.save({ employee_id: employeeId, day, status });
     setBusy(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     toast.success(`${name} marked ${status}`);
     load();
   };

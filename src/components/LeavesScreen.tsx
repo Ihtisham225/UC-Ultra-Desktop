@@ -25,6 +25,10 @@ import { fmtDate, dateFormatOf } from "@/lib/date-format";
 import { countLeaveDays, LEAVE_STATUS_LABEL, type LeaveStatus } from "@/lib/leaves";
 import type { LeaveBalanceRow, LeaveDto, LeaveTypeDto, LeavesApi } from "@/lib/leaves";
 
+/** The error of a failed result. Read loosely: the desktop compiles with
+ *  strict off, where TypeScript won't narrow the ok/error union. */
+const failure = (r: { ok: boolean }) => (r as { error?: string }).error ?? "Something went wrong";
+
 const todayISO = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -111,7 +115,7 @@ export function LeavesScreen({ api }: { api: LeavesApi }) {
       reason: form.reason,
     });
     setBusy(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     toast.success(`Leave saved — ${res.total_days} day${res.total_days === 1 ? "" : "s"}`);
     setForm(null);
     load();
@@ -121,7 +125,7 @@ export function LeavesScreen({ api }: { api: LeavesApi }) {
     setBusy(true);
     const res = await api.review(id, next);
     setBusy(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     toast.success(LEAVE_STATUS_LABEL[next]);
     load();
   };
@@ -131,7 +135,7 @@ export function LeavesScreen({ api }: { api: LeavesApi }) {
     setBusy(true);
     const res = await api.remove(removing.id);
     setBusy(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     toast.success("Leave removed");
     setRemoving(null);
     load();
@@ -147,7 +151,7 @@ export function LeavesScreen({ api }: { api: LeavesApi }) {
       is_paid: typeForm.is_paid,
     });
     setBusy(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     toast.success("Leave type saved");
     setTypeForm(null);
     load();
@@ -159,7 +163,7 @@ export function LeavesScreen({ api }: { api: LeavesApi }) {
     setBusy(false);
     if (!res.ok) {
       // Refused because leave was taken under it — archiving is the way out.
-      toast.error(res.error);
+      toast.error(failure(res));
       return;
     }
     toast.success(`${t.name} deleted`);
@@ -170,7 +174,7 @@ export function LeavesScreen({ api }: { api: LeavesApi }) {
     setBusy(true);
     const res = await api.setTypeArchived(t.id, !t.is_archived);
     setBusy(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     load();
   };
 
