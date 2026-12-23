@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AlertTriangle, ClipboardPlus, HeartPulse, Plus, Stethoscope, Users } from "lucide-react";
 import { useShop } from "@/contexts/ShopContext";
+import { usePermissions } from "@/hooks/usePermissions";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { dateFormatOf, fmtDate } from "@/lib/date-format";
 import type { HospitalDashboard as Stats } from "@/lib/hospital-dashboard";
@@ -17,10 +18,18 @@ import TodayClock from "@/components/TodayClock";
  * ⚠️ Every money figure here comes from the same stored case lines the reports
  * read (`computeHospitalPnl`), so a tile and a report cannot disagree.
  *
+ * ⚠️⚠️ **What the hospital MAKES is left out of `stats` entirely for someone
+ * without "Profit & cost"** (every such field is `number | null` — see
+ * lib/hospital-dashboard). This file must then draw nothing in its place: no
+ * zero, no dash where a figure would be, and no row at all. The gate is on the
+ * server, so hiding is all there is left to do here — but a `?? 0` anywhere
+ * below would put "0" on screen and read as a hospital that earned nothing.
+ *
  * ⚠️ COPIED verbatim to the desktop; each app passes its own `Link`.
  */
 export default function HospitalDashboard({ stats, Link }: { stats: Stats; Link: ScreenLink }) {
   const { currentShop } = useShop();
+  const perms = usePermissions();
   const formatMoney = useFormatMoney();
   const currency = currentShop?.currency ?? "PKR";
   const pct = (v: number) => `${v.toFixed(1)}%`;
@@ -59,13 +68,15 @@ export default function HospitalDashboard({ stats, Link }: { stats: Stats; Link:
           <div className="text-2xl font-bold mt-1">{formatMoney(stats.today_procedures, currency)}</div>
           <div className="text-[11px] text-muted-foreground mt-0.5">before anything paid out</div>
         </Card>
-        <Card className="shadow-card p-4">
-          <div className="text-xs text-muted-foreground">Net kept today</div>
-          <div className={`text-2xl font-bold mt-1 ${stats.today_net < 0 ? "text-destructive" : ""}`}>
-            {formatMoney(stats.today_net, currency)}
-          </div>
-          <div className="text-[11px] text-muted-foreground mt-0.5">after goods, tests and charges</div>
-        </Card>
+        {stats.today_net !== null && (
+          <Card className="shadow-card p-4">
+            <div className="text-xs text-muted-foreground">Net kept today</div>
+            <div className={`text-2xl font-bold mt-1 ${stats.today_net < 0 ? "text-destructive" : ""}`}>
+              {formatMoney(stats.today_net, currency)}
+            </div>
+            <div className="text-[11px] text-muted-foreground mt-0.5">after goods, tests and charges</div>
+          </Card>
+        )}
         <Card className="shadow-card p-4">
           <div className="text-xs text-muted-foreground">Patients on the register</div>
           <div className="text-2xl font-bold mt-1">{stats.patients_total}</div>
@@ -77,28 +88,43 @@ export default function HospitalDashboard({ stats, Link }: { stats: Stats; Link:
       <Card className="shadow-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 className="font-semibold">{stats.month_label}</h2>
-          <Badge variant={stats.month_net < 0 ? "destructive" : "secondary"}>
-            {stats.month_cases} case{stats.month_cases === 1 ? "" : "s"} · {pct(stats.month_margin)} margin
+          <Badge variant={(stats.month_net ?? 0) < 0 ? "destructive" : "secondary"}>
+            {stats.month_cases} case{stats.month_cases === 1 ? "" : "s"}
+            {stats.month_margin !== null && <> · {pct(stats.month_margin)} margin</>}
           </Badge>
         </div>
         <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3 text-sm tabular-nums">
           <Row label="Procedures earned" value={formatMoney(stats.month_procedures, currency)} strong />
-          <Row label="Goods used (at cost)" value={`− ${formatMoney(stats.month_consumables, currency)}`} muted />
-          <Row label="Tests" value={`− ${formatMoney(stats.month_tests, currency)}`} muted />
-          <Row label="Charges paid out" value={`− ${formatMoney(stats.month_charges, currency)}`} muted />
-          <Row
-            label="Net from cases"
-            value={formatMoney(stats.month_net, currency)}
-            strong
-            danger={stats.month_net < 0}
-          />
-          <Row label="Purchases this month" value={formatMoney(stats.month_purchases, currency)} muted />
-          <Row label="Expenses this month" value={formatMoney(stats.month_expenses, currency)} muted />
+          {stats.month_consumables !== null && (
+            <Row label="Goods used (at cost)" value={`− ${formatMoney(stats.month_consumables, currency)}`} muted />
+          )}
+          {stats.month_tests !== null && (
+            <Row label="Tests" value={`− ${formatMoney(stats.month_tests, currency)}`} muted />
+          )}
+          {stats.month_charges !== null && (
+            <Row label="Charges paid out" value={`− ${formatMoney(stats.month_charges, currency)}`} muted />
+          )}
+          {stats.month_net !== null && (
+            <Row
+              label="Net from cases"
+              value={formatMoney(stats.month_net, currency)}
+              strong
+              danger={stats.month_net < 0}
+            />
+          )}
+          {perms.canManagePurchases && (
+            <Row label="Purchases this month" value={formatMoney(stats.month_purchases, currency)} muted />
+          )}
+          {perms.canManageExpenses && (
+            <Row label="Expenses this month" value={formatMoney(stats.month_expenses, currency)} muted />
+          )}
         </div>
-        <p className="text-[11px] text-muted-foreground mt-4">
-          Net from cases is before the hospital&apos;s own expenses and salaries — Reports → Statement puts
-          those below it.
-        </p>
+        {stats.month_net !== null && (
+          <p className="text-[11px] text-muted-foreground mt-4">
+            Net from cases is before the hospital&apos;s own expenses and salaries — Reports → Statement puts
+            those below it.
+          </p>
+        )}
       </Card>
 
       {/* ---- what needs attention ---- */}
@@ -179,9 +205,11 @@ export default function HospitalDashboard({ stats, Link }: { stats: Stats; Link:
                       {r.procedure} · {fmtDate(r.discharged_at, dateFormatOf(currentShop?.date_format))}
                     </span>
                   </span>
-                  <span className={`tabular-nums font-medium ${r.net < 0 ? "text-destructive" : ""}`}>
-                    {formatMoney(r.net, currency)}
-                  </span>
+                  {r.net !== null && (
+                    <span className={`tabular-nums font-medium ${r.net < 0 ? "text-destructive" : ""}`}>
+                      {formatMoney(r.net, currency)}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

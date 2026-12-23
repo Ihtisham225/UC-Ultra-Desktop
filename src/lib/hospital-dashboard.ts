@@ -5,6 +5,15 @@
  * is `server-only` (it reaches for prisma), so a terminal could not hold these
  * types if they lived there. COPIED verbatim to the desktop; keep the two in
  * step, since the terminal asks the same action for them.
+ *
+ * ⚠️⚠️ **A money field typed `number | null` is null when this person may not
+ * see what the hospital makes** (`lib/profit-visibility::canSeeProfit`: owner,
+ * manager, or the "Profit & cost" permission). The figure is left out on the
+ * SERVER, so it is not in the response at all — a front-desk account can admit
+ * a patient and print a discharge without reading the hospital's margin. Null
+ * rather than 0, so a hidden figure is an absent tile and never a tile saying
+ * the hospital earned nothing. Anything added here that reveals profit must be
+ * gated the same way.
  */
 
 export interface TopProcedure {
@@ -18,16 +27,22 @@ export interface HospitalDashboard {
   /** Today, in the hospital's own day. */
   today_cases: number;
   today_procedures: number;
-  today_net: number;
+  /** Null when this person may not see profit — see the note above. */
+  today_net: number | null;
   today_patients: number;
   /** This calendar month. */
   month_cases: number;
   month_procedures: number;
-  month_consumables: number;
-  month_tests: number;
-  month_charges: number;
-  month_net: number;
-  month_margin: number;
+  /**
+   * ⚠️ The three costs are gated with the net, not separately. Net is
+   * procedures − consumables − tests − charges, so leaving the costs visible
+   * while hiding the net hides nothing: anyone can do the subtraction.
+   */
+  month_consumables: number | null;
+  month_tests: number | null;
+  month_charges: number | null;
+  month_net: number | null;
+  month_margin: number | null;
   month_purchases: number;
   month_expenses: number;
   month_label: string;
@@ -43,6 +58,7 @@ export interface HospitalDashboard {
     patient_name: string;
     discharged_at: string;
     procedure: string;
-    net: number;
+    /** Null when this person may not see profit. */
+    net: number | null;
   }[];
 }
