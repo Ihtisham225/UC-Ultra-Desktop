@@ -209,8 +209,51 @@ export function navPages(ctx: NavContext): NavPage[] {
     { to: "/settings", label: t("nav.settings"), icon: Settings, section: "Store", show: true, keywords: ["preferences", "receipt", "shop"] },
     { to: "/support", label: t("nav.support"), icon: LifeBuoy, section: "Store", show: true, keywords: ["help", "contact"] },
   ];
-  return pages.filter((p) => p.show);
+  const shown = pages.filter((p) => p.show);
+  return ctx.hospital ? shown.filter((p) => HOSPITAL_PAGES.has(p.to)) : shown;
 }
+
+/**
+ * The only pages a hospital's menu offers.
+ *
+ * ⚠️ An ALLOWLIST, not a pile of `!ctx.hospital` tests, and that is the point:
+ * a page added to this app later must be put here on purpose before a hospital
+ * sees it. The scattered-negation version silently grew a hospital's menu every
+ * time anyone shipped anything, which is how a cardiac centre ended up offered
+ * Zakat, Assets and Delivery orders.
+ *
+ * The set is UHMS's own menu, which is what these hospitals have always had and
+ * asked to keep. The mapping is not one to one, because this app folds some of
+ * UHMS's registers into other pages: its Doctors and Addresses live inside
+ * /patients, its Companies are /suppliers, its Salaries are /payroll, and its
+ * Tickets are deliberately gone (docs/hospital-migration.md, Phase 11).
+ *
+ * ⚠️ Hiding a page is not the same as closing it. The permission system still
+ * decides who may OPEN one — route-permissions.ts guards a typed address — so
+ * this governs what is offered, not what is allowed. A hospital that wants its
+ * khata or its money accounts back should have them put here rather than being
+ * told to type the address.
+ */
+const HOSPITAL_PAGES = new Set([
+  "/dashboard",
+  "/patients",        // + UHMS's Doctors and Addresses registers
+  "/procedures",
+  "/discharges",
+  "/products",
+  "/purchases",
+  "/suppliers",       // UHMS's Companies
+  "/expenses",
+  "/payroll",         // UHMS's Salaries
+  "/rosters",
+  "/attendance",
+  "/leaves",
+  "/analytics",
+  "/reports",
+  "/inventory-health",
+  "/staff",
+  "/settings",
+  "/support",
+]);
 
 /**
  * Everything the Add new popup offers. Each `id` must be registered with
@@ -267,5 +310,10 @@ export function newActions(ctx: NavContext): NewAction[] {
     { id: "staff", label: "Staff member", icon: UserPlus, to: "/staff", show: c("staff"), keywords: ["user", "employee", "cashier"] },
     { id: "role", label: "Staff role", icon: KeyRound, to: "/staff", show: c("staff"), keywords: ["permissions"] },
   ];
-  return actions.filter((a) => a.show);
+  const offered = actions.filter((a) => a.show);
+  // ⚠️ The same allowlist, so Add new cannot offer what the menu hides. An
+  // action that opens a page a hospital has no menu entry for is a dead end
+  // dressed up as a shortcut — it was offering a cardiac centre a delivery
+  // order and a money account.
+  return ctx.hospital ? offered.filter((a) => HOSPITAL_PAGES.has(a.to)) : offered;
 }
