@@ -52,6 +52,18 @@ export interface HospitalDashboard {
   expired_lots: number;
   low_stock: number;
   top_procedures: TopProcedure[];
+  /**
+   * Privacy items this person keeps behind their authenticator code
+   * (Settings → Security), of those that hide a figure HERE.
+   *
+   * ⚠️⚠️ This is what tells a masked figure apart from a forbidden one. Both
+   * arrive zeroed or null, because in each case the real number is kept on the
+   * server — but a key listed here means "yours, locked", which draws ••••••
+   * and a Show button, while a figure missing with no key listed means "not
+   * yours to see", which draws nothing at all. Read it through
+   * `lockedHere(stats, key)` rather than testing the array by hand.
+   */
+  locked: string[];
   recent: {
     id: string;
     number: string | null;
@@ -61,4 +73,9 @@ export interface HospitalDashboard {
     /** Null when this person may not see profit. */
     net: number | null;
   }[];
+}
+
+/** Is this figure hidden behind this person's own code (rather than forbidden)? */
+export function lockedHere(stats: Pick<HospitalDashboard, "locked">, key: string): boolean {
+  return stats.locked.includes(key);
 }

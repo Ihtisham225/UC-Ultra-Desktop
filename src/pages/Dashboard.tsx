@@ -24,7 +24,7 @@ import { rpc } from "@/lib/apiClient";
 import { isHandicraft } from "@/lib/handicraft";
 import HandicraftDashboard from "@/components/HandicraftDashboard";
 import { isHospital } from "@/lib/hospital";
-import HospitalDashboard from "@/components/HospitalDashboard";
+import HospitalDashboard, { type RevealResult } from "@/components/HospitalDashboard";
 import type { HospitalDashboard as HospitalStats } from "@/lib/hospital-dashboard";
 import type { CraftDashboard } from "@/lib/handicraftTypes";
 import { DueChequesCard } from "@/components/DueChequesCard";
@@ -266,7 +266,17 @@ export default function Dashboard() {
     if (!hospitalStats) {
       return <div className="p-12 text-center text-muted-foreground">Loading…</div>;
     }
-    return <HospitalDashboard stats={hospitalStats} Link={({ href, ...rest }) => <Link to={href} {...rest} />} />;
+    return (
+      <HospitalDashboard
+        stats={hospitalStats}
+        Link={({ href, ...rest }) => <Link to={href} {...rest} />}
+        // ⚠️ Variadic rpc — the token and the key are two arguments, never an
+        // array. The server checks the code and re-applies the "Profit & cost"
+        // permission, so a correct code opens only what is this person's to
+        // hide.
+        reveal={(token, key) => rpc<RevealResult>("revealHospitalDashboardAction", token, key)}
+      />
+    );
   }
 
   return (

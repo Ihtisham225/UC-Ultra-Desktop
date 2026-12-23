@@ -2,12 +2,21 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AlertTriangle, ClipboardPlus, HeartPulse, Plus, Stethoscope, Users } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { useShop } from "@/contexts/ShopContext";
 import { usePermissions } from "@/hooks/usePermissions";
+import { usePrivacy } from "@/components/security/PrivacyProvider";
+import { MASK, RevealButton } from "@/components/security/PrivateGate";
+import { PRIVATE_DETAILS } from "@/lib/privacy";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { dateFormatOf, fmtDate } from "@/lib/date-format";
 import type { HospitalDashboard as Stats } from "@/lib/hospital-dashboard";
 import type { ScreenLink } from "@/lib/screen-link";
+
+export type RevealResult =
+  | { ok: true; fields: Partial<Stats> }
+  | { ok: false; error: string };
 import TodayClock from "@/components/TodayClock";
 
 /**
@@ -25,13 +34,49 @@ import TodayClock from "@/components/TodayClock";
  * server, so hiding is all there is left to do here — but a `?? 0` anywhere
  * below would put "0" on screen and read as a hospital that earned nothing.
  *
- * ⚠️ COPIED verbatim to the desktop; each app passes its own `Link`.
+ * ⚠️ A figure can be missing for TWO different reasons, and they look nothing
+ * alike on screen: not yours to see (above) draws nothing, while one of this
+ * person's OWN private items (Settings → Security) draws •••••• beside a Show
+ * button. `stats.locked` is what tells them apart — never infer it from a zero.
+ *
+ * ⚠️ COPIED verbatim to the desktop; each app passes its own `Link` and its own
+ * `reveal` (a server action on the web, an rpc call on the terminal).
  */
-export default function HospitalDashboard({ stats, Link }: { stats: Stats; Link: ScreenLink }) {
+export default function HospitalDashboard({
+  stats: served,
+  Link,
+  reveal,
+}: {
+  stats: Stats;
+  Link: ScreenLink;
+  /** Fetches one private item's real figures, given an unlock token. */
+  reveal?: (token: string, key: string) => Promise<RevealResult>;
+}) {
   const { currentShop } = useShop();
   const perms = usePermissions();
+  const privacy = usePrivacy();
   const formatMoney = useFormatMoney();
   const currency = currentShop?.currency ?? "PKR";
+
+  // What a code has opened on THIS visit. Leaving the page remounts the
+  // screen, so it closes again — and the server never sent these numbers.
+  const [shown, setShown] = useState<Record<string, Partial<Stats>>>({});
+  const stats: Stats = Object.values(shown).reduce<Stats>((acc, part) => ({ ...acc, ...part }), served);
+  const hidden = (key: string) => served.locked.includes(key) && !shown[key];
+  const open = async (key: string) => {
+    if (!reveal) return;
+    const token = await privacy.unlock(key, PRIVATE_DETAILS.find((d) => d.key === key)?.label);
+    if (!token) return;
+    const res = await reveal(token, key).catch(
+      (e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : "Failed" }),
+    );
+    if (!res.ok) return toast.error(res.error);
+    setShown((r) => ({ ...r, [key]: res.fields }));
+  };
+  /** A money figure, or •••••• when it is this person's own to unlock. */
+  const money = (value: number, key: string) => (hidden(key) ? MASK : formatMoney(value, currency));
+  const showBtn = (key: string) =>
+    hidden(key) ? <RevealButton onClick={() => void open(key)} /> : null;
   const pct = (v: number) => `${v.toFixed(1)}%`;
 
   return (
@@ -65,14 +110,20 @@ export default function HospitalDashboard({ stats, Link }: { stats: Stats; Link:
         </Card>
         <Card className="shadow-card p-4">
           <div className="text-xs text-muted-foreground">Procedures earned today</div>
-          <div className="text-2xl font-bold mt-1">{formatMoney(stats.today_procedures, currency)}</div>
+          <div className="flex items-center gap-2 mt-1">
+            <div className="text-2xl font-bold">{money(stats.today_procedures, "dashboard.sales")}</div>
+            {showBtn("dashboard.sales")}
+          </div>
           <div className="text-[11px] text-muted-foreground mt-0.5">before anything paid out</div>
         </Card>
         {stats.today_net !== null && (
           <Card className="shadow-card p-4">
             <div className="text-xs text-muted-foreground">Net kept today</div>
-            <div className={`text-2xl font-bold mt-1 ${stats.today_net < 0 ? "text-destructive" : ""}`}>
-              {formatMoney(stats.today_net, currency)}
+            <div className="flex items-center gap-2 mt-1">
+              <div className={`text-2xl font-bold ${stats.today_net < 0 ? "text-destructive" : ""}`}>
+                {money(stats.today_net, "dashboard.profit")}
+              </div>
+              {showBtn("dashboard.profit")}
             </div>
             <div className="text-[11px] text-muted-foreground mt-0.5">after goods, tests and charges</div>
           </Card>
@@ -90,33 +141,62 @@ export default function HospitalDashboard({ stats, Link }: { stats: Stats; Link:
           <h2 className="font-semibold">{stats.month_label}</h2>
           <Badge variant={(stats.month_net ?? 0) < 0 ? "destructive" : "secondary"}>
             {stats.month_cases} case{stats.month_cases === 1 ? "" : "s"}
-            {stats.month_margin !== null && <> · {pct(stats.month_margin)} margin</>}
+            {stats.month_margin !== null && (
+              <> · {hidden("dashboard.profit") ? MASK : pct(stats.month_margin)} margin</>
+            )}
           </Badge>
         </div>
         <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3 text-sm tabular-nums">
-          <Row label="Procedures earned" value={formatMoney(stats.month_procedures, currency)} strong />
+          <Row
+            label="Procedures earned"
+            value={money(stats.month_procedures, "dashboard.sales")}
+            strong
+            reveal={showBtn("dashboard.sales")}
+          />
           {stats.month_consumables !== null && (
-            <Row label="Goods used (at cost)" value={`− ${formatMoney(stats.month_consumables, currency)}`} muted />
+            <Row
+              label="Goods used (at cost)"
+              value={hidden("dashboard.profit") ? MASK : `− ${formatMoney(stats.month_consumables, currency)}`}
+              muted
+            />
           )}
           {stats.month_tests !== null && (
-            <Row label="Tests" value={`− ${formatMoney(stats.month_tests, currency)}`} muted />
+            <Row
+              label="Tests"
+              value={hidden("dashboard.profit") ? MASK : `− ${formatMoney(stats.month_tests, currency)}`}
+              muted
+            />
           )}
           {stats.month_charges !== null && (
-            <Row label="Charges paid out" value={`− ${formatMoney(stats.month_charges, currency)}`} muted />
+            <Row
+              label="Charges paid out"
+              value={hidden("dashboard.profit") ? MASK : `− ${formatMoney(stats.month_charges, currency)}`}
+              muted
+            />
           )}
           {stats.month_net !== null && (
             <Row
               label="Net from cases"
-              value={formatMoney(stats.month_net, currency)}
+              value={money(stats.month_net, "dashboard.profit")}
               strong
               danger={stats.month_net < 0}
+              reveal={showBtn("dashboard.profit")}
             />
           )}
           {perms.canManagePurchases && (
-            <Row label="Purchases this month" value={formatMoney(stats.month_purchases, currency)} muted />
+            <Row
+              label="Purchases this month"
+              value={money(stats.month_purchases, "dashboard.spending")}
+              muted
+              reveal={showBtn("dashboard.spending")}
+            />
           )}
           {perms.canManageExpenses && (
-            <Row label="Expenses this month" value={formatMoney(stats.month_expenses, currency)} muted />
+            <Row
+              label="Expenses this month"
+              value={money(stats.month_expenses, "dashboard.spending")}
+              muted
+            />
           )}
         </div>
         {stats.month_net !== null && (
@@ -181,7 +261,7 @@ export default function HospitalDashboard({ stats, Link }: { stats: Stats; Link:
                     {p.name}
                     <span className="text-muted-foreground"> · {p.cases}</span>
                   </span>
-                  <span className="tabular-nums font-medium">{formatMoney(p.earned, currency)}</span>
+                  <span className="tabular-nums font-medium">{money(p.earned, "dashboard.sales")}</span>
                 </li>
               ))}
             </ul>
@@ -207,7 +287,7 @@ export default function HospitalDashboard({ stats, Link }: { stats: Stats; Link:
                   </span>
                   {r.net !== null && (
                     <span className={`tabular-nums font-medium ${r.net < 0 ? "text-destructive" : ""}`}>
-                      {formatMoney(r.net, currency)}
+                      {money(r.net, "dashboard.profit")}
                     </span>
                   )}
                 </li>
@@ -224,8 +304,12 @@ export default function HospitalDashboard({ stats, Link }: { stats: Stats; Link:
 }
 
 function Row({
-  label, value, strong, muted, danger,
-}: { label: string; value: string; strong?: boolean; muted?: boolean; danger?: boolean }) {
+  label, value, strong, muted, danger, reveal,
+}: {
+  label: string; value: string; strong?: boolean; muted?: boolean; danger?: boolean;
+  /** A Show button, when this figure is private and still locked. */
+  reveal?: ReactNode;
+}) {
   return (
     <div
       className={`flex items-baseline justify-between gap-3 ${muted ? "text-muted-foreground" : ""} ${
@@ -233,7 +317,7 @@ function Row({
       } ${danger ? "text-destructive" : ""}`}
     >
       <span>{label}</span>
-      <span>{value}</span>
+      <span className="flex items-center gap-1.5">{value}{reveal}</span>
     </div>
   );
 }

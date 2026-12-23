@@ -15,7 +15,8 @@ import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { fmtDate } from "@/lib/date-format";
-import { PRIVATE_DETAILS, PRIVATE_PAGES, type PrivateItem } from "@/lib/privacy";
+import { PRIVATE_PAGES, privateDetailsFor, type PrivateItem } from "@/lib/privacy";
+import { useShop } from "@/contexts/ShopContext";
 import { securityApi } from "@/components/security/security-api";
 import { usePrivacy } from "@/components/security/PrivacyProvider";
 
@@ -31,6 +32,9 @@ export function SecuritySettings() {
   const [code, setCode] = useState("");
   const [codes, setCodes] = useState<string[] | null>(null);
   const [chosen, setChosen] = useState<string[] | null>(null);
+  // The dashboard items are named for the business they describe — a hospital
+  // earns on cases, not sales.
+  const { currentShop } = useShop();
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
@@ -218,7 +222,7 @@ export function SecuritySettings() {
         ) : (
           <>
             <ItemGroup title="Pages" items={PRIVATE_PAGES} chosen={items} onToggle={toggle} />
-            <ItemGroup title="Figures on the dashboard" items={PRIVATE_DETAILS} chosen={items} onToggle={toggle} />
+            <ItemGroup title="Figures on the dashboard" items={privateDetailsFor(currentShop?.store_type)} chosen={items} onToggle={toggle} />
             <div className="flex justify-end gap-2">
               {dirty && <Button variant="ghost" onClick={() => setChosen(null)}>Undo changes</Button>}
               <Button onClick={() => void savePrivacy()} disabled={!dirty}>Save</Button>
