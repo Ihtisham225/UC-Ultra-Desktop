@@ -155,6 +155,7 @@ export interface DeviceShop {
   shift_times?: unknown;
   /** What a hospital prints at the foot of its own papers (lib/print-notes). */
   print_notes?: unknown;
+  number_formats?: unknown;
   imei_capture_mode?: "sale" | "product";
   show_customer_on_receipt?: boolean;
   show_imei_on_receipt?: boolean;

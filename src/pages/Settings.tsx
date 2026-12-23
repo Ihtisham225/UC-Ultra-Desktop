@@ -37,6 +37,11 @@ import { StoreLocksSettings } from "@/components/security/StoreLocksSettings";
 import { AppearanceSettings } from "@/components/appearance/AppearanceSettings";
 import { JobProcessesSection } from "@/components/JobProcessesSection";
 import { isHandicraft } from "@/lib/handicraft";
+import { isHospital } from "@/lib/hospital";
+import { featureFor, receiptSectionFor, settingsTabFor, shopSectionFor, firstVisible } from "@/lib/settings-sections";
+import { numberFormats, type NumberFormat, type RegisterSequence } from "@/lib/number-format";
+import { printNotesOf, type PrintNotes } from "@/lib/print-notes";
+import { RegisterNumbersSettings, PrintNotesSettings } from "@/components/settings/HospitalSettings";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { ReceiptPreview } from "@/components/ReceiptPreview";
 import { PosShortcutsGuide } from "@/components/PosShortcutsGuide";
@@ -168,6 +173,8 @@ export default function Settings() {
       setStoreType(currentShop.store_type ?? "other");
       setLabTests(!!currentShop.lab_tests_enabled);
       setAllowNegative(!!currentShop.allow_negative_stock);
+      setRegisterFormats(numberFormats(currentShop.number_formats));
+      setPrintNotes(printNotesOf(currentShop.print_notes));
       setCafeTables((currentShop.cafe_tables ?? []).join("\n"));
       setOrderTypes(orderTypeSettings(currentShop));
       setCafeRecipes(currentShop.cafe_recipes !== false);
@@ -252,6 +259,11 @@ export default function Settings() {
         store_type: storeType,
         lab_tests_enabled: labTests,
         allow_negative_stock: allowNegative,
+        // The hospital's registers and the footer notes on its own papers.
+        // Sent by every store type, as the browser does: the server writes a
+        // field only when it is sent, so this neither wipes nor invents.
+        number_formats: registerFormats,
+        print_notes: printNotes,
         ...(storeType === "cafe" ? { cafe_recipes: cafeRecipes, raw_materials_enabled: rawMaterials } : {}),
         ...(storeType === "cafe" || dineInOn ? { cafe_tables: normalizeTables(cafeTables) } : {}),
         ...(typesForForm ? { order_types: serializeOrderTypes(typesForForm) } : {}),
@@ -475,7 +487,16 @@ export default function Settings() {
     navigate(next, { replace: true });
   };
 
-  const [shopTab, setShopTab] = useState("details");
+  const [registerFormats, setRegisterFormats] = useState<Record<RegisterSequence, NumberFormat>>(() => numberFormats(null));
+  const [printNotes, setPrintNotes] = useState<PrintNotes>({ patient: "", discharge: "" });
+  const hospital = isHospital(currentShop);
+  const tabShown = (tab: Parameters<typeof settingsTabFor>[1]) => settingsTabFor(currentShop, tab);
+  const shopShown = (sec: Parameters<typeof shopSectionFor>[1]) => shopSectionFor(currentShop, sec);
+  const slipShown = (sec: Parameters<typeof receiptSectionFor>[1]) => receiptSectionFor(currentShop, sec);
+  const featureShown = (key: Parameters<typeof featureFor>[1]) => featureFor(currentShop, key);
+  const [shopTab, setShopTab] = useState<string>(() =>
+    firstVisible(["details", "business", "features", "numbering", "registers", "fields", "menu"] as const, shopShown, "details"),
+  );
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
@@ -490,15 +511,17 @@ export default function Settings() {
       <Tabs defaultValue="profile" className="space-y-4">
         <TabsList className="flex-wrap h-auto">
           <TabsTrigger value="profile"><UserIcon className="size-3.5 mr-1.5" />{t("settings.tabs.profile")}</TabsTrigger>
-          <TabsTrigger value="shop"><Store className="size-3.5 mr-1.5" />{t("settings.tabs.shop")}</TabsTrigger>
-          <TabsTrigger value="receipt"><Receipt className="size-3.5 mr-1.5" />{t("settings.tabs.receipt")}</TabsTrigger>
+          <TabsTrigger value="shop"><Store className="size-3.5 mr-1.5" />{hospital ? "Hospital" : t("settings.tabs.shop")}</TabsTrigger>
+          {tabShown("receipt") && (
+            <TabsTrigger value="receipt"><Receipt className="size-3.5 mr-1.5" />{hospital ? "Print" : t("settings.tabs.receipt")}</TabsTrigger>
+          )}
           <TabsTrigger value="notifications"><Bell className="size-3.5 mr-1.5" />{t("settings.tabs.notifications")}</TabsTrigger>
           {/* Everyone, cashiers most of all. The till's keys are left out for a
               handicraft shop, which has no till; the app-wide keys apply to all. */}
           <TabsTrigger value="appearance"><Palette className="size-3.5 mr-1.5" />Appearance</TabsTrigger>
           <TabsTrigger value="security"><ShieldCheck className="size-3.5 mr-1.5" />Security</TabsTrigger>
           <TabsTrigger value="shortcuts"><Keyboard className="size-3.5 mr-1.5" />Shortcuts</TabsTrigger>
-          {canEdit && <TabsTrigger value="investors"><TrendingUp className="size-3.5 mr-1.5" />Investors</TabsTrigger>}
+          {canEdit && tabShown("investors") && <TabsTrigger value="investors"><TrendingUp className="size-3.5 mr-1.5" />Investors</TabsTrigger>}
           {isHandicraft(currentShop) && <TabsTrigger value="processes"><Layers className="size-3.5 mr-1.5" />Processing work</TabsTrigger>}
           <TabsTrigger value="data"><Download className="size-3.5 mr-1.5" />{t("settings.tabs.data")}</TabsTrigger>
           {canEdit && <TabsTrigger value="danger"><Shield className="size-3.5 mr-1.5" />{t("settings.tabs.danger")}</TabsTrigger>}
@@ -527,12 +550,13 @@ export default function Settings() {
               the Save button below saves all of them, whichever is open. */}
           <Tabs value={shopTab} onValueChange={setShopTab} className="space-y-4">
             <TabsList className="flex-wrap h-auto">
-              <TabsTrigger value="details">Details</TabsTrigger>
-              <TabsTrigger value="business">Business type</TabsTrigger>
-              <TabsTrigger value="features">Features</TabsTrigger>
-              <TabsTrigger value="numbering">Numbering</TabsTrigger>
-              <TabsTrigger value="fields">Customer &amp; supplier fields</TabsTrigger>
-              <TabsTrigger value="menu">Menu</TabsTrigger>
+              {shopShown("details") && <TabsTrigger value="details">Details</TabsTrigger>}
+              {shopShown("business") && <TabsTrigger value="business">Business type</TabsTrigger>}
+              {shopShown("features") && <TabsTrigger value="features">Features</TabsTrigger>}
+              {shopShown("numbering") && <TabsTrigger value="numbering">Numbering</TabsTrigger>}
+              {shopShown("registers") && <TabsTrigger value="registers">Registers</TabsTrigger>}
+              {shopShown("fields") && <TabsTrigger value="fields">Customer &amp; supplier fields</TabsTrigger>}
+              {shopShown("menu") && <TabsTrigger value="menu">Menu</TabsTrigger>}
             </TabsList>
             {!canEditShop && <p className="text-xs text-muted-foreground">{t("settings.shop.viewOnly")}</p>}
             <TabsContent value="details" className="mt-0">
@@ -770,6 +794,7 @@ export default function Settings() {
                   catches up has this problem. It just defaults on for oil shops,
                   where it's the norm rather than the exception.
                 */}
+                {featureShown("negative_stock") && (
                 <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
                   <div>
                     <Label>Allow selling below stock</Label>
@@ -782,6 +807,8 @@ export default function Settings() {
                   </div>
                   <Switch checked={allowNegative} onCheckedChange={setAllowNegative} disabled={!canEditShop} />
                 </div>
+                )}
+                {featureShown("cheques") && (
                 <div className="rounded-lg border p-3 space-y-3">
                   <div className="flex items-center justify-between gap-4">
                     <div>
@@ -805,7 +832,8 @@ export default function Settings() {
                     </div>
                   )}
                 </div>
-                {storeType !== "handicraft" && (
+                )}
+                {storeType !== "handicraft" && featureShown("daybook") && (
                   <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
                     <div>
                       <Label>Roznamcha (daybook)</Label>
@@ -818,7 +846,7 @@ export default function Settings() {
                     <Switch checked={daybookOn} onCheckedChange={setDaybookOn} disabled={!canEditShop} />
                   </div>
                 )}
-                {storeType !== "handicraft" && (
+                {storeType !== "handicraft" && featureShown("salesmen") && (
                   <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
                     <div>
                       <Label>Salesmen</Label>
@@ -832,7 +860,7 @@ export default function Settings() {
                     <Switch checked={salesmenOn} onCheckedChange={setSalesmenOn} disabled={!canEditShop} aria-label="Salesmen" />
                   </div>
                 )}
-                {storeType !== "handicraft" && (
+                {storeType !== "handicraft" && featureShown("markup") && (
                   <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
                     <div>
                       <Label>Price by markup %</Label>
@@ -845,7 +873,7 @@ export default function Settings() {
                     <Switch checked={priceByMarkup} onCheckedChange={setPriceByMarkup} disabled={!canEditShop} />
                   </div>
                 )}
-                {storeType !== "handicraft" && (
+                {storeType !== "handicraft" && featureShown("discounts") && (
                   <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
                     <div>
                       <Label>Discounted prices</Label>
@@ -859,7 +887,7 @@ export default function Settings() {
                     <Switch checked={discountPrices} onCheckedChange={setDiscountPrices} disabled={!canEditShop} />
                   </div>
                 )}
-                {storeType !== "handicraft" && (
+                {storeType !== "handicraft" && featureShown("product_look") && (
                   <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
                     <div>
                       <Label>Product photo or colour</Label>
@@ -873,6 +901,7 @@ export default function Settings() {
                     <Switch checked={productLook} onCheckedChange={setProductLook} disabled={!canEditShop} />
                   </div>
                 )}
+                {featureShown("pos_cost") && (
                 <div className="rounded-lg border p-3 space-y-3">
                   <div className="flex items-center justify-between gap-4">
                     <div>
@@ -898,6 +927,7 @@ export default function Settings() {
                     </div>
                   )}
                 </div>
+                )}
               </Card>
             </TabsContent>
             <TabsContent value="numbering" className="mt-0">
@@ -916,6 +946,13 @@ export default function Settings() {
                 disabled={!canEditShop}
               />
             </TabsContent>
+            {shopShown("registers") && (
+              <TabsContent value="registers" className="mt-0">
+                <Card className="shadow-card p-6">
+                  <RegisterNumbersSettings value={registerFormats} onChange={setRegisterFormats} disabled={!canEditShop} />
+                </Card>
+              </TabsContent>
+            )}
             <TabsContent value="menu" className="mt-0">
               <NavOrderEditor
                 key={JSON.stringify(currentShop?.nav_order ?? null)}
@@ -944,14 +981,29 @@ export default function Settings() {
         </TabsContent>
 
         <TabsContent value="receipt">
-          <Tabs defaultValue="sale" className="space-y-4">
+          <Tabs defaultValue={firstVisible(["sale", "return", "other", "notes", "all", "printer"] as const, slipShown, "all")} className="space-y-4">
             <TabsList>
-              <TabsTrigger value="sale">Sale receipt</TabsTrigger>
-              <TabsTrigger value="return">Return receipt</TabsTrigger>
-              <TabsTrigger value="other">Purchase &amp; payment</TabsTrigger>
-              <TabsTrigger value="all">All prints</TabsTrigger>
-              <TabsTrigger value="printer">Printer</TabsTrigger>
+              {slipShown("sale") && <TabsTrigger value="sale">Sale receipt</TabsTrigger>}
+              {slipShown("return") && <TabsTrigger value="return">Return receipt</TabsTrigger>}
+              {slipShown("other") && <TabsTrigger value="other">Purchase &amp; payment</TabsTrigger>}
+              {slipShown("notes") && <TabsTrigger value="notes">Footer notes</TabsTrigger>}
+              {slipShown("all") && <TabsTrigger value="all">All prints</TabsTrigger>}
+              {slipShown("printer") && <TabsTrigger value="printer">Printer</TabsTrigger>}
             </TabsList>
+            {slipShown("notes") && (
+              <TabsContent value="notes" className="mt-0">
+                <Card className="shadow-card p-6">
+                  <PrintNotesSettings value={printNotes} onChange={setPrintNotes} disabled={!canEditShop} />
+                  {canEditShop && (
+                    <div className="mt-4 flex items-center gap-3">
+                      <Button disabled={busy} onClick={saveShop} className="bg-gradient-primary text-primary-foreground hover:opacity-90">
+                        {t("settings.shop.saveShop")}
+                      </Button>
+                    </div>
+                  )}
+                </Card>
+              </TabsContent>
+            )}
             <TabsContent value="sale" className="mt-0">
               <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] items-start">
               <Card className="shadow-card p-6 space-y-5">
