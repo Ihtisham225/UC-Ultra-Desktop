@@ -39,6 +39,12 @@ import TodayClock from "@/components/TodayClock";
  * person's OWN private items (Settings → Security) draws •••••• beside a Show
  * button. `stats.locked` is what tells them apart — never infer it from a zero.
  *
+ * ⚠️ Every money test below is `!= null`, LOOSE on purpose, so a field the
+ * server stops sending (undefined) hides itself exactly as a null does. It
+ * matters because `formatMoney` coerces — `format(n || 0)` — so a figure that
+ * is not there prints a confident "0.00", which on this screen reads as a
+ * hospital that earned nothing. A strict `!== null` would let that through.
+ *
  * ⚠️ COPIED verbatim to the desktop; each app passes its own `Link` and its own
  * `reveal` (a server action on the web, an rpc call on the terminal).
  */
@@ -116,7 +122,7 @@ export default function HospitalDashboard({
           </div>
           <div className="text-[11px] text-muted-foreground mt-0.5">before anything paid out</div>
         </Card>
-        {stats.today_net !== null && (
+        {stats.today_net != null && (
           <Card className="shadow-card p-4">
             <div className="text-xs text-muted-foreground">Net kept today</div>
             <div className="flex items-center gap-2 mt-1">
@@ -141,7 +147,7 @@ export default function HospitalDashboard({
           <h2 className="font-semibold">{stats.month_label}</h2>
           <Badge variant={(stats.month_net ?? 0) < 0 ? "destructive" : "secondary"}>
             {stats.month_cases} case{stats.month_cases === 1 ? "" : "s"}
-            {stats.month_margin !== null && (
+            {stats.month_margin != null && (
               <> · {hidden("dashboard.profit") ? MASK : pct(stats.month_margin)} margin</>
             )}
           </Badge>
@@ -153,28 +159,28 @@ export default function HospitalDashboard({
             strong
             reveal={showBtn("dashboard.sales")}
           />
-          {stats.month_consumables !== null && (
+          {stats.month_consumables != null && (
             <Row
               label="Goods used (at cost)"
               value={hidden("dashboard.profit") ? MASK : `− ${formatMoney(stats.month_consumables, currency)}`}
               muted
             />
           )}
-          {stats.month_tests !== null && (
+          {stats.month_tests != null && (
             <Row
               label="Tests"
               value={hidden("dashboard.profit") ? MASK : `− ${formatMoney(stats.month_tests, currency)}`}
               muted
             />
           )}
-          {stats.month_charges !== null && (
+          {stats.month_charges != null && (
             <Row
               label="Charges paid out"
               value={hidden("dashboard.profit") ? MASK : `− ${formatMoney(stats.month_charges, currency)}`}
               muted
             />
           )}
-          {stats.month_net !== null && (
+          {stats.month_net != null && (
             <Row
               label="Net from cases"
               value={money(stats.month_net, "dashboard.profit")}
@@ -199,7 +205,7 @@ export default function HospitalDashboard({
             />
           )}
         </div>
-        {stats.month_net !== null && (
+        {stats.month_net != null && (
           <p className="text-[11px] text-muted-foreground mt-4">
             Net from cases is before the hospital&apos;s own expenses and salaries — Reports → Statement puts
             those below it.
@@ -285,7 +291,7 @@ export default function HospitalDashboard({
                       {r.procedure} · {fmtDate(r.discharged_at, dateFormatOf(currentShop?.date_format))}
                     </span>
                   </span>
-                  {r.net !== null && (
+                  {r.net != null && (
                     <span className={`tabular-nums font-medium ${r.net < 0 ? "text-destructive" : ""}`}>
                       {money(r.net, "dashboard.profit")}
                     </span>
