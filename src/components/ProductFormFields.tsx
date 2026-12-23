@@ -1,3 +1,6 @@
+import { ProductFeesBuilder } from "@/components/ProductFeesBuilder";
+import { emptyFees, type ProductFeesDraft } from "@/lib/product-fees";
+import { isHospital } from "@/lib/hospital";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -49,6 +52,8 @@ export interface ProductFormValue {
   imei1?: string | null;
   imei2?: string | null;
   tracks_imei?: boolean;
+  /** Hospital shops: how this test is charged. Null while the server hasn't sent them. */
+  fees?: ProductFeesDraft | null;
   expiry_date?: string | null;
   batch_no?: string | null;
   generic_name?: string | null;
@@ -156,6 +161,11 @@ export function ProductFormFields<T extends ProductFormValue>({
   // runs a lab — other store types keep services for repair labour etc.
   const labEnabled = isLabEnabled(currentShop);
   const canBeService = !isPharmacy || labEnabled;
+  // A hospital's diagnostics ARE its tests, so it can mark one without first
+  // switching the lab on — that setting decides the token queue, not whether a
+  // test exists.
+  const isHospitalShop = isHospital(currentShop);
+  const canMarkLabTest = (isPharmacy && labEnabled) || isHospitalShop;
   // Services (lab tests, repair labour) hold no stock, so stock-shaped fields
   // and the variants section don't apply to them.
   const isService = !!value.is_service;
@@ -686,7 +696,7 @@ export function ProductFormFields<T extends ProductFormValue>({
 
       {/* Being a lab test is an explicit choice, not something inferred from
           the factor list — a test is a test before its factors are typed in. */}
-      {isService && isPharmacy && labEnabled && (
+      {isService && canMarkLabTest && (
         <div className="rounded-lg border bg-card p-3">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -695,7 +705,9 @@ export function ProductFormFields<T extends ProductFormValue>({
                 Lab test
               </Label>
               <p className="text-xs text-muted-foreground mt-1">
-                Sells on the POS <b>Lab Tests</b> tab and raises a token in the Lab queue.
+                {isHospitalShop
+                  ? "A diagnostic test: it can be charged on a discharge, with its own fee split below."
+                  : "Sells on the POS Lab Tests tab and raises a token in the Lab queue."}
               </p>
             </div>
             <Switch
@@ -707,12 +719,24 @@ export function ProductFormFields<T extends ProductFormValue>({
         </div>
       )}
 
-      {isLabTest && isPharmacy && labEnabled && (
+      {isLabTest && canMarkLabTest && (
         <LabParametersBuilder
           value={value.lab_parameters ?? []}
           onChange={(lab_parameters) => set({ lab_parameters })}
         />
       )}
+
+      {isLabTest && isHospitalShop && (value.fees === null ? (
+        <p className="rounded-lg border p-3 text-xs text-muted-foreground">
+          Test fees need a connection to load. They stay as they are.
+        </p>
+      ) : (
+        <ProductFeesBuilder
+          value={value.fees ?? emptyFees()}
+          onChange={(fees) => set({ fees })}
+          currency={cur}
+        />
+      ))}
 
       {/* Oil shops sell the same litre of oil by the bottle and by the drum. */}
       {!isService && isOilShop && (
