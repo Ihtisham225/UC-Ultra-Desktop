@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useLandingParams } from "@/hooks/useLandingParams";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
@@ -41,7 +41,7 @@ import { Pagination } from "@/components/Pagination";
 import { usePagination } from "@/hooks/usePagination";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DetailsDialog } from "@/components/DetailsDialog";
-import { LedgerEntriesTable } from "@/components/LedgerEntriesLog";
+import { LedgerDetails } from "@/components/LedgerDetails";
 import { PageTip } from "@/components/PageTip";
 import { AccountPicker } from "@/components/AccountPicker";
 import { PaymentReceiptDialog } from "@/components/PaymentReceiptDialog";
@@ -513,19 +513,16 @@ export default function Debts() {
   };
 
   const ledgerGroup = ledgerKey ? groups.find((g) => g.key === ledgerKey) ?? null : null;
-  const ledgerDebts = useMemo(
-    () => (ledgerGroup ? [ledgerGroup, ...counterpartGroups(groups, ledgerGroup)].flatMap((x) => x.debts) : [])
-      .map((d) => ({
-        ...d,
-        amount: Number(d.amount),
-        bill_number: d.sale_id ? billNo.get(d.sale_id) ?? null : d.purchase_id ? billNo.get(d.purchase_id) ?? null : null,
-        account_name: d.advance_account_id ? (moneyAccounts.find((a) => a.id === d.advance_account_id)?.name ?? null) : null,
-      })),
-    [ledgerGroup, groups, billNo, moneyAccounts],
-  );
-  const ledgerPayments = useMemo(() => {
-    const ids = new Set(ledgerDebts.map((d) => d.id));
-    return allPayments
+  /** A person's rows (both directions) and entries, shaped for the statement. */
+  const statementOf = useCallback((g: Group | null) => {
+    const debts = (g ? [g, ...counterpartGroups(groups, g)].flatMap((x) => x.debts) : []).map((d) => ({
+      ...d,
+      amount: Number(d.amount),
+      bill_number: d.sale_id ? billNo.get(d.sale_id) ?? null : d.purchase_id ? billNo.get(d.purchase_id) ?? null : null,
+      account_name: d.advance_account_id ? (moneyAccounts.find((a) => a.id === d.advance_account_id)?.name ?? null) : null,
+    }));
+    const ids = new Set(debts.map((d) => d.id));
+    const payments = allPayments
       .filter((p) => ids.has(p.debt_id))
       .map((p) => ({
         ...p,
@@ -536,7 +533,10 @@ export default function Debts() {
         notes: p.notes ?? null,
         account_name: p.account_id ? (moneyAccounts.find((a) => a.id === p.account_id)?.name ?? null) : null,
       }));
-  }, [ledgerDebts, allPayments, moneyAccounts]);
+    return { debts, payments };
+  }, [groups, billNo, moneyAccounts, allPayments]);
+  const { debts: ledgerDebts, payments: ledgerPayments } = useMemo(() => statementOf(ledgerGroup), [statementOf, ledgerGroup]);
+  const detailsStatement = useMemo(() => statementOf(detailsGroup), [statementOf, detailsGroup]);
 
   const openPaymentsDialog = (g: Group) => {
     setPayKey(g.key);
@@ -1782,84 +1782,23 @@ export default function Debts() {
           ]}
           wide
         >
-          <section className="space-y-3 border-t pt-4">
-            <h3 className="text-sm font-semibold">
-              Bills on this ledger ({detailsGroup.debts.length})
-            </h3>
-            <div className="rounded-lg border overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Bill</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead className="text-right">Amount</TableHead>
-                    <TableHead className="text-right">Paid</TableHead>
-                    <TableHead className="text-right">Remaining</TableHead>
-                    <TableHead className="text-right" title="This bill's remaining plus every older bill's">Running total</TableHead>
-                    {canManage && <TableHead className="text-right">Actions</TableHead>}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(() => {
-                    // Running total of what is still owed, added up from the
-                    // OLDEST bill forward — so each row reads "this bill and
-                    // everything before it", and the newest row (shown first)
-                    // equals the whole balance.
-                    let sum = 0;
-                    const running = new Map<string, number>();
-                    for (const d of detailsGroup.debts) {
-                      sum = Math.round((sum + getRemainingAmount(d)) * 100) / 100;
-                      running.set(d.id, sum);
-                    }
-                    return [...detailsGroup.debts].reverse().map((d) => {
-                    const money = (n: number) => formatMoney(n, d.currency ?? cur);
-                    return (
-                      <TableRow key={d.id}>
-                        <TableCell>
-                          <div className="font-medium">{billLabel(d, billNo)}</div>
-                          {(d.sale_id || d.purchase_id) && d.notes && (
-                            <div className="text-xs text-muted-foreground break-words">{d.notes}</div>
-                          )}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">{fmtDate(d.created_at)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{money(d.amount)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{money(d.paid_amount ?? 0)}</TableCell>
-                        <TableCell className="text-right tabular-nums font-medium">{money(getRemainingAmount(d))}</TableCell>
-                        <TableCell className="text-right tabular-nums font-semibold text-primary">{money(running.get(d.id) ?? 0)}</TableCell>
-                        {canManage && (
-                          <TableCell className="text-right">
-                            <div className="flex justify-end gap-1">
-                              <Button variant="ghost" size="icon" className="size-8" onClick={() => startEdit(d)} title="Edit">
-                                <Pencil className="size-4" />
-                              </Button>
-                              <Button variant="ghost" size="icon" className="size-8 text-destructive" onClick={() => setConfirmId(d.id)} title="Delete">
-                                <Trash2 className="size-4" />
-                              </Button>
-                            </div>
-                          </TableCell>
-                        )}
-                      </TableRow>
-                    );
-                  });
-                  })()}
-                </TableBody>
-              </Table>
-            </div>
-          </section>
-          <LedgerEntriesTable
-            debts={detailsGroup.debts.map((d) => ({
+          <LedgerDetails
+            key={detailsGroup.key}
+            bills={detailsGroup.debts.map((d) => ({
               id: d.id,
-              amount: d.amount,
-              created_at: d.created_at,
               label: billLabel(d, billNo),
+              note: d.sale_id || d.purchase_id ? d.notes ?? null : null,
+              created_at: d.created_at,
+              amount: Number(d.amount),
+              paid: Number(d.paid_amount ?? 0),
             }))}
-            payments={allPayments
-              .filter((p) => detailsGroup.debts.some((d) => d.id === p.debt_id))
-              .map((p) => ({
-                ...p,
-                account_name: p.account_id ? (moneyAccounts.find((a) => a.id === p.account_id)?.name ?? null) : null,
-              }))}
+            debts={detailsStatement.debts}
+            payments={detailsStatement.payments}
+            side={detailsGroup.direction === "i_owe" ? "payable" : "receivable"}
             currency={detailsGroup.currency ?? cur}
+            onEdit={canManage ? (id) => { const d = detailsGroup.debts.find((x) => x.id === id); if (d) startEdit(d); } : undefined}
+            onDelete={canManage ? setConfirmId : undefined}
+            onOpenBill={(b) => void openBill(b)}
           />
         </DetailsDialog>
       )}

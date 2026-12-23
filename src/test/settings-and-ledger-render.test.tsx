@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { LedgerEntriesTable } from "@/components/LedgerEntriesLog";
+import { LedgerDetails, type LedgerDetailBill } from "@/components/LedgerDetails";
+import { buildLedgerStatement, type StatementDebt, type StatementPayment } from "@/lib/person-ledger";
+import { formatMoney } from "@/lib/format";
 import { PosShortcutsGuide } from "@/components/PosShortcutsGuide";
 
 // Rendered with react-dom directly, like the other component tests here.
@@ -19,40 +21,66 @@ afterEach(() => {
 const render = (el: ReactElement) => act(() => root.render(el));
 const text = () => container.textContent ?? "";
 
-describe("the ledger's account history", () => {
-  const bills = [
-    { id: "ord214", amount: 18070, created_at: "2026-09-13T09:00:00", label: "Bill ORD-214" },
-    { id: "ord215", amount: 1700, created_at: "2026-09-14T09:00:00", label: "Bill ORD-215" },
+describe("the ledger's Details dialog", () => {
+  // Talha Enterprises, Buner Branch Ghani: a bill of 319,072 with 325,650 added
+  // to its ledger twice, then one payment of 325,650 spread over two older bills.
+  const debt = (id: string, no: string, amount: number, day: string): StatementDebt =>
+    ({ id, direction: "owed_to_me", amount, created_at: `${day}T09:00:00`, notes: `Sale ${no}`, sale_id: `s-${id}`, bill_number: no });
+  const debts = [
+    debt("a", "92321", 78937.52, "2026-11-26"),
+    debt("b", "92319", 689800, "2026-11-27"),
+    debt("c", "92459", 970372, "2026-12-22"),
   ];
+  const pay = (id: string, debt_id: string, kind: string, amount: number, at: string, receipt_id: string | null = null): StatementPayment =>
+    ({ id, debt_id, kind, amount, discount: 0, payment_date: "2026-12-23", created_at: `2026-12-23T${at}`, notes: null, account_name: "Cash", receipt_id });
+  const payments = [
+    pay("i1", "c", "increase", 325650, "10:31:02"),
+    pay("i2", "c", "increase", 325650, "10:32:26"),
+    pay("p1", "a", "payment", 78937.52, "10:51:07", "r1"),
+    pay("p2", "b", "payment", 246712.48, "10:51:08", "r1"),
+  ];
+  const paid: Record<string, number> = { a: 78937.52, b: 246712.48, c: 0 };
+  const bills: LedgerDetailBill[] = debts.map((d) => ({
+    id: d.id, label: `Bill ${d.bill_number}`, note: d.notes, created_at: d.created_at, amount: d.amount, paid: paid[d.id],
+  }));
+  const el = (p: StatementPayment[] | null, error?: string) => (
+    <LedgerDetails bills={bills} debts={debts} payments={p} error={error} side="receivable" currency="PKR" />
+  );
+  const rows = () => [...container.querySelectorAll("tbody tr")].map((r) => r.textContent ?? "");
+  const openBills = () => {
+    const tab = [...container.querySelectorAll('[role="tab"]')].find((t) => t.textContent?.startsWith("Bill by bill"))!;
+    act(() => { tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
+  };
 
-  it("lists every bill and payment for the person, with the balance after each", () => {
-    render(
-      <LedgerEntriesTable
-        debts={bills}
-        currency="PKR"
-        payments={[
-          { id: "a", debt_id: "ord214", kind: "payment", amount: 8070, discount: 0, payment_date: "2026-09-15", account_name: "Cash", notes: "first instalment" },
-          { id: "b", debt_id: "ord215", kind: "payment", amount: 1700, discount: 0, payment_date: "2026-09-20", account_name: "UBL" },
-        ]}
-      />,
-    );
-    expect(text()).toContain("Bill ORD-214");
-    expect(text()).toContain("Bill ORD-215");
-    expect(text()).toContain("first instalment");
-    expect(text()).toContain("UBL");
-    // 18,070 + 1,700 − 8,070 − 1,700.
-    expect(text()).toMatch(/Remaining\D*10,000/);
-    expect(container.querySelectorAll("tbody tr")).toHaveLength(4); // 2 bills + 2 payments
+  it("opens on the same entries, in the same order, as View ledger", () => {
+    render(el(payments));
+    const lines = [...buildLedgerStatement(debts, payments, "receivable").lines].reverse();
+    expect(rows()).toHaveLength(lines.length);
+    lines.forEach((l, i) => {
+      expect(rows()[i]).toContain(l.title);
+      expect(rows()[i]).toContain(formatMoney(l.balance, "PKR"));
+    });
+    expect(rows()[0]).toContain("Payment received"); // one line, though it paid two bills
   });
 
-  it("shows the bills even when nothing has been paid", () => {
-    render(<LedgerEntriesTable debts={bills} currency="PKR" payments={[]} />);
-    expect(container.querySelectorAll("tbody tr")).toHaveLength(2);
-    expect(text()).toMatch(/Remaining\D*19,770/);
+  it("keeps debt added later apart from the bill's own amount", () => {
+    render(el(payments));
+    openBills();
+    expect(text()).toContain("Added later");
+    expect(rows()[0]).toContain(formatMoney(319072, "PKR"));
+    expect(rows()[0]).toContain(`+${formatMoney(651300, "PKR")}`);
+  });
+
+  it("ends on the same balance in both lists", () => {
+    render(el(payments));
+    const closing = formatMoney(buildLedgerStatement(debts, payments, "receivable").balance, "PKR");
+    expect(rows()[0]).toContain(closing);
+    openBills();
+    expect(rows()[0]).toContain(closing);
   });
 
   it("shows the load error instead of an empty table", () => {
-    render(<LedgerEntriesTable debts={bills} currency="PKR" payments={null} error="Couldn't load the entries" />);
+    render(el(null, "Couldn't load the entries"));
     expect(text()).toContain("Couldn't load the entries");
     expect(container.querySelector("table")).toBeNull();
   });
