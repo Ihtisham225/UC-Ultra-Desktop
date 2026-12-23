@@ -32,4 +32,19 @@ describe("product search", () => {
     const named = { name: "Cable 808688654527 pack" };
     expect(searchProducts([named, b], "808688654527")[0]).toBe(b);
   });
+  it("puts a name that starts with the number above one that only contains it", () => {
+    const names = ["03000 Royal Viscose", "30005 Lawn", "Cotton 3000", "3000 BT Polyster", "3000"];
+    const list = names.map((name) => ({ name }));
+    expect(searchProducts(list, "3000").map((p) => p.name)).toEqual([
+      "3000", "3000 BT Polyster", "Cotton 3000", "30005 Lawn", "03000 Royal Viscose",
+    ]);
+  });
+  it("keeps the list's own order between equally close matches", () => {
+    const list = [{ name: "3000 Zari" }, { name: "3000 BT" }];
+    expect(searchProducts(list, "3000")).toEqual(list);
+  });
+  it("ranks by the start of words typed in any order, variants included", () => {
+    const list = [{ name: "Undershirt Large" }, { name: "Shirt", variants: [{ name: "Large" }] }];
+    expect(searchProducts(list, "large shirt")[0]).toBe(list[1]);
+  });
 });

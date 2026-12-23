@@ -59,17 +59,45 @@ export function productMatchesSearch(p: SearchableProduct, query: string): boole
   );
 }
 
+/** The words of a name, split on anything that isn't a letter or a digit. */
+const nameWords = (text: string) => text.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+
 /**
- * Exact code hits first (a full barcode scan must land on its product even
- * when its name also contains the digits of another's), then name matches
- * in the list's own order.
+ * How close a match is; lower is closer. The till's Enter adds the FIRST
+ * result, so typing "3000" must put "3000 BT Polyster" above "03000 Royal
+ * Viscose", which only holds those digits inside another number
+ * (2026-12-23: both were listed in catalogue order).
  */
+function matchRank(p: SearchableProduct, query: string): number {
+  const q = query.trim().toLowerCase().replace(/\s+/g, " ");
+  const variants = p.variants ?? [];
+  const exact = (c: string | null | undefined) => !!c && c.trim().toLowerCase() === q;
+  // A full barcode scan must land on its product even when another's name
+  // also contains those digits.
+  if (exact(p.barcode) || exact(p.sku) || variants.some((v) => exact(v.barcode) || exact(v.sku))) return 0;
+
+  const name = (p.name ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (name === q) return 1;
+  // Starts with it as a whole word: "3000 BT", not "30005 BT".
+  if (name.startsWith(q) && !/^[\p{L}\p{M}\p{N}]/u.test(name.slice(q.length))) return 2;
+
+  const typed = nameWords(q);
+  const texts = [name, p.generic_name ?? "", ...variants.map((v) => `${name} ${v.name ?? ""}`)].map(nameWords);
+  const every = (test: (word: string, t: string) => boolean) =>
+    typed.length > 0 && texts.some((words) => typed.every((t) => words.some((w) => test(w, t))));
+  if (every((w, t) => w === t)) return 3;
+  if (name.startsWith(q)) return 4;
+  if (every((w, t) => w.startsWith(t))) return 5;
+  if ([p, ...variants].some((c) => codeMatches(c.barcode, q) || codeMatches(c.sku, q))) return 6;
+  return 7; // somewhere in the middle of a word
+}
+
+/** The matches, closest first; equally close ones keep the list's own order. */
 export function searchProducts<P extends SearchableProduct>(list: P[], query: string): P[] {
   if (searchWords(query).length === 0) return list;
-  const q = query.trim().toLowerCase();
-  const exact = (c: string | null | undefined) => !!c && c.trim().toLowerCase() === q;
-  const hits = list.filter((p) => productMatchesSearch(p, query));
-  const isExact = (p: P) =>
-    exact(p.barcode) || exact(p.sku) || (p.variants ?? []).some((v) => exact(v.barcode) || exact(v.sku));
-  return [...hits.filter(isExact), ...hits.filter((p) => !isExact(p))];
+  return list
+    .filter((p) => productMatchesSearch(p, query))
+    .map((p) => ({ p, rank: matchRank(p, query) }))
+    .sort((x, y) => x.rank - y.rank)
+    .map((x) => x.p);
 }
