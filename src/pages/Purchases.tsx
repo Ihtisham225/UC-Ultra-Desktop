@@ -625,7 +625,8 @@ export default function Purchases() {
                           <Plus className="size-4 mr-2" /> {label}
                         </Button>
                       </PopoverTrigger>
-                      <PopoverContent className="w-72 p-0" align="end">
+                      {/* Wide, and long names wrap: pack size and grade come last in the name, so a cut-off one can't be told apart. */}
+                      <PopoverContent className="w-[min(36rem,calc(100vw-2rem))] p-0" align="end">
                         <Command>
                           <CommandInput placeholder={searchLabel} autoFocus />
                           <CommandList>
@@ -649,13 +650,13 @@ export default function Purchases() {
                                     disabled={!hasVariants && added}
                                   >
                                     {added ? (
-                                      <Check className="size-4 mr-2 text-primary" />
+                                      <Check className="size-4 shrink-0 mr-2 text-primary" />
                                     ) : (
-                                      <Plus className="size-4 mr-2 text-muted-foreground" />
+                                      <Plus className="size-4 shrink-0 mr-2 text-muted-foreground" />
                                     )}
-                                    <span className="truncate">{p.name}</span>
+                                    <span className="min-w-0 break-words">{p.name}</span>
                                     {hasVariants && (
-                                      <span className="ml-auto text-xs text-muted-foreground">({p.variants!.length})</span>
+                                      <span className="ml-auto shrink-0 pl-2 text-xs text-muted-foreground">({p.variants!.length})</span>
                                     )}
                                   </CommandItem>
                                 );
