@@ -185,6 +185,8 @@ export interface DeviceShop {
   discount_prices_enabled?: boolean;
   /** Products carry a photo or colour (Settings → Shop → Features). Missing = off. */
   product_look_enabled?: boolean;
+  /** Null = the store type decides; see lib/capital-names.ts. */
+  capitalise_names?: boolean | null;
   /** Has an online store on Zapzetta: the product form offers "Show online". */
   online_store?: boolean;
   /** What the return slip prints (Settings → Receipt → Return receipt). */
