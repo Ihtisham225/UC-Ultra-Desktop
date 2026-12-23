@@ -5,6 +5,7 @@
  * (`src/lib/payment-receipt.ts` there). Keep the two in step.
  */
 import { normalizePaymentSlipOptions, type PaymentSlipOptions } from "@/lib/receipt-slips";
+import { printHeadHtml } from "./print-header";
 
 export interface PaymentReceiptDto {
   id: string;
@@ -112,27 +113,29 @@ export function buildPaymentReceiptHtml(r: PaymentReceiptDto, shop: PaymentSlipS
   .v { text-align: right; }
   .big { font-size: 16px; }
   .box { border: 1.5px solid #000; padding: 4px 6px; margin-top: 4px; }
-  .logo { display: block; margin: 0 auto 6px; max-width: 48mm; max-height: 22mm; object-fit: contain; }
 </style></head><body><div class="slip">
-  ${logo ? `<img class="logo" src="${esc(logo)}" alt="" />` : ""}
-  <div class="c t">${esc(shop.name)}</div>
+  ${printHeadHtml(shop.name, (n) => `<div class="c t">${n}</div>`, { ownLogo: logo })}
   ${shop.address ? `<div class="c s">${esc(shop.address)}</div>` : ""}
   ${shop.phone ? `<div class="c s">${esc(shop.phone)}</div>` : ""}
   ${shop.receipt_header ? `<div class="c s">${esc(shop.receipt_header)}</div>` : ""}
-  <div class="rule"></div>
-  <div class="c">${esc(w.title)}</div>
+  <div class="rule head-rule"></div>
+  <div class="c doc">${esc(w.title)}</div>
+  <div class="meta">
   ${row("Receipt no.", esc(receiptNo(r)))}
   ${row("Date", esc(date))}
   ${row(w.party, esc(r.person_name))}
   ${o.show_phone && r.phone ? row("Phone", esc(r.phone)) : ""}
-  <div class="rule"></div>
+  </div>
+  <div class="rule table-rule"></div>
+  <div class="sums">
   ${o.show_balance ? row("Previous balance", m(r.balance_before)) : ""}
   ${row(r.direction === "i_owe" ? "Paid" : "Received", m(r.amount), "big")}
   ${r.discount > 0 ? row("Discount", m(r.discount)) : ""}
   ${r.method ? row("Via", esc(r.method)) : ""}
   ${o.show_balance ? `<div class="box">${row(after.label, m(after.amount), "big")}</div>` : ""}
+  </div>
   ${o.show_notes && r.notes ? `<div class="s" style="margin-top:6px">Note: ${esc(r.notes)}</div>` : ""}
-  <div class="rule"></div>
+  <div class="rule foot"></div>
   ${o.show_thanks && r.direction === "owed_to_me" ? `<div class="c s">Thank you for your payment.</div>` : ""}
   ${shop.receipt_footer ? `<div class="c s">${esc(shop.receipt_footer)}</div>` : ""}
 </div><script>window.onload = function () { window.print(); };</script></body></html>`;

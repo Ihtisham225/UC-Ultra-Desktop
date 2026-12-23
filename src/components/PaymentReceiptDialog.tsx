@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatMoney } from "@/lib/format";
 import { openWhatsApp } from "@/lib/whatsapp-open";
-import { printHtmlPage } from "@/components/ReturnReceiptDialog";
+import { OtherPaperButton } from "@/components/OtherPaperButton";
+import { printReceipt } from "@/lib/print-receipt";
+import type { ReceiptPaperSize } from "@/lib/receipt-paper";
 import {
   balanceAfterLine,
   buildPaymentReceiptHtml,
@@ -19,6 +21,7 @@ import {
 } from "@/lib/payment-receipt";
 import { matchPosShortcut } from "@/lib/pos-shortcuts";
 import { fmtDateTime } from "@/lib/date-format";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
 
 /**
  * The receipt for a khata payment — opened straight after the payment is
@@ -37,8 +40,10 @@ export function PaymentReceiptDialog({
 }) {
   const date = receipt ? fmtDateTime(receipt.created_at) : "";
 
-  const print = () => {
-    if (receipt && shop) printHtmlPage(buildPaymentReceiptHtml(receipt, shop, formatMoney, date));
+  const print = (paper?: ReceiptPaperSize) => {
+    if (!receipt || !shop) return;
+    void printReceipt("payment", buildPaymentReceiptHtml(receipt, shop, formatMoney, date), paper)
+      .catch((e) => toast.error(e instanceof Error ? e.message : "Could not print"));
   };
   const sendWhatsApp = () => {
     if (!receipt || !shop) return;
@@ -77,9 +82,10 @@ export function PaymentReceiptDialog({
               <MessageCircle className="size-4 mr-2" /> WhatsApp
             </Button>
           )}
-          <Button variant="outline" onClick={print} className="border-gray-300 bg-white text-gray-900 hover:bg-gray-100">
+          <Button variant="outline" onClick={() => print()} className="border-gray-300 bg-white text-gray-900 hover:bg-gray-100">
             <Printer className="size-4 mr-2" /> Print
           </Button>
+          <OtherPaperButton kind="payment" onPrint={print} className="border-gray-300 bg-white text-gray-900 hover:bg-gray-100" />
           <Button onClick={onClose}>Done</Button>
         </DialogFooter>
       </DialogContent>
@@ -105,11 +111,9 @@ export function PaymentSlipPaper({ receipt, shop }: { receipt: PaymentReceiptDto
   );
   return (
     <div className="font-mono text-xs border border-gray-200 rounded-md p-3 space-y-1.5 bg-white text-black">
-      {logo && (
-        // eslint-disable-next-line @next/next/no-img-element -- the shop's own upload, printed as-is
-        <img src={logo} alt="" className="mx-auto block max-h-[22mm] max-w-[48mm] object-contain" />
-      )}
-      <div className="text-center font-bold text-sm">{shop?.name}</div>
+      <PrintShopHeading name={shop?.name ?? ""} ownLogo={logo} logoClassName="mx-auto mb-1.5 block max-h-[22mm] max-w-[48mm] object-contain">
+        <div className="text-center font-bold text-sm">{shop?.name}</div>
+      </PrintShopHeading>
       <div className="text-center">{words.title}</div>
       {line("Receipt no.", receiptNo(receipt))}
       {line("Date", fmtDateTime(receipt.created_at))}

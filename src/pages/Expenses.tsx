@@ -29,6 +29,8 @@ import { AccountPicker } from "@/components/AccountPicker";
 import { useDaybookHandoff } from "@/hooks/useDaybookHandoff";
 import { useAddNew } from "@/hooks/useAddNew";
 import { DateInput } from "@/components/DateInput";
+import { startRange } from "@/lib/default-range";
+import { presetRange } from "@/lib/analytics-window";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
 import { fmtDate } from "@/lib/date-format";
 
@@ -70,8 +72,8 @@ export default function Expenses() {
     total: number;
     byCategory: { category_id: string | null; amount: number }[];
   } | null>(null);
-  const [from, setFrom] = useState(format(new Date(new Date().setDate(1)), "yyyy-MM-dd"));
-  const [to, setTo] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [from, setFrom] = useState(() => startRange(presetRange("month")).from);
+  const [to, setTo] = useState(() => startRange(presetRange("month")).to);
   // Global search lands here with `?day=yyyy-mm-dd`: show that day's expenses.
   useLandingParams(["day"] as const, ({ day }) => {
     if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) { setFrom(day); setTo(day); setFilterCat("all"); }

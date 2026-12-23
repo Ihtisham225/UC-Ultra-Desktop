@@ -1,3 +1,4 @@
+import { STORE_TYPES, STORE_TYPE_LABELS } from "@/lib/store-types";
 import { normalizeTables } from "@/lib/cafe-order";
 import { orderTypeSettings, serializeOrderTypes, type OrderTypeSetting } from "@/lib/order-types";
 import { OrderTypesSettings } from "@/components/settings/OrderTypesSettings";
@@ -7,6 +8,7 @@ import {
   DATE_FORMATS, TIME_FORMATS, DEFAULT_DATE_FORMAT, DEFAULT_TIME_FORMAT, fmtDate, fmtDateTime, getDatePrefs, isDateFormat,
   type DateFormatId, type TimeFormatId,
 } from "@/lib/date-format";
+import { DEFAULT_RANGE_OPTIONS, defaultRangeOf, type DefaultRange } from "@/lib/default-range";
 import { useNavigate } from "react-router-dom";
 import { leaveDeletedShop, refreshShops } from "@/lib/deviceSession";
 import { useTranslation } from "react-i18next";
@@ -31,6 +33,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { toast } from "sonner";
 import { Upload, Download, Trash2, User as UserIcon, Store, Receipt, Bell, Shield, TrendingUp, Layers, Keyboard, Palette, ShieldCheck } from "lucide-react";
 import { SecuritySettings } from "@/components/security/SecuritySettings";
+import { StoreLocksSettings } from "@/components/security/StoreLocksSettings";
 import { AppearanceSettings } from "@/components/appearance/AppearanceSettings";
 import { JobProcessesSection } from "@/components/JobProcessesSection";
 import { isHandicraft } from "@/lib/handicraft";
@@ -46,6 +49,12 @@ import { PartyFieldsEditor, PartyFieldsReceiptSwitches } from "@/components/Part
 import { ReturnReceiptSettings } from "@/components/ReturnReceiptSettings";
 import { ReceiptSlipSettings } from "@/components/ReceiptSlipSettings";
 import { normalizeReceiptSlips, type ReceiptSlipOptions } from "@/lib/receipt-slips";
+import { ReceiptPrinterSettings } from "@/components/settings/ReceiptPrinterSettings";
+import { NumberingSettings, type NumberingApi } from "@/components/settings/NumberingSettings";
+import type { SequenceState } from "@/lib/numbering-locks";
+import { PrintHeaderSettings } from "@/components/PrintHeaderSettings";
+import { printHeaderIsSet } from "@/lib/print-header";
+import { POS_COST_OPTIONS, posCostBasis, type PosCostBasis } from "@/lib/pos-cost";
 import { normalizeReturnReceiptOptions, type ReturnReceiptOptions } from "@/lib/return-receipt";
 import type { PartyField } from "@/lib/party-fields";
 
@@ -67,10 +76,16 @@ const branchApi: BranchToolsApi = {
   importFromBranch: (input) => rpc("importFromBranchAction", input),
 };
 
+/** Settings → Numbering, over the server (sequences are counted there, never on a till). */
+const numberingApi: NumberingApi = {
+  load: () => rpc<SequenceState[]>("getNumberingStateAction"),
+  lock: (seq, input) => rpc<{ ok: boolean; error?: string }>("lockNumberingAction", seq, input),
+};
+
 export default function Settings() {
   usePageMeta({ title: "Shop Settings — UCU", description: "Configure your shop name, logo, currency, tax and receipt details.", path: "/settings" });
   const { t } = useTranslation();
-  const { currentShop, role, refresh, shops } = useShop();
+  const { currentShop, role, refresh, shops, hasPerm } = useShop();
   const { groups: navGroups } = useAppNav();
   const { user } = useAuth();
 
@@ -79,6 +94,7 @@ export default function Settings() {
   const [name, setName] = useState("");
   const [currency, setCurrency] = useState("USD");
   const [tax, setTax] = useState("0");
+  const [purchaseTax, setPurchaseTax] = useState("0");
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -101,25 +117,15 @@ export default function Settings() {
   const [chequeDays, setChequeDays] = useState("10");
   const [daybookOn, setDaybookOn] = useState(false);
   const [priceByMarkup, setPriceByMarkup] = useState(false);
+  const [salesmenOn, setSalesmenOn] = useState(false);
   const [discountPrices, setDiscountPrices] = useState(false);
   const [productLook, setProductLook] = useState(false);
   const [dateFormat, setDateFormat] = useState<string>(DEFAULT_DATE_FORMAT);
   const [timeFormat, setTimeFormat] = useState<string>(DEFAULT_TIME_FORMAT);
+  /** What From / To open on everywhere; null = each page's own. */
+  const [dateRangeStart, setDateRangeStart] = useState<DefaultRange | null>(null);
   const [showCostInPos, setShowCostInPos] = useState(false);
-  // Custom order numbering. A blank next-number keeps the automatic code, so
-  // shops that never configure this are untouched.
-  const [receiptPrefix, setReceiptPrefix] = useState("");
-  const [receiptNext, setReceiptNext] = useState("");
-  const [returnPrefix, setReturnPrefix] = useState("RET-");
-  const [returnNext, setReturnNext] = useState("");
-  const [supReturnPrefix, setSupReturnPrefix] = useState("SRET-");
-  const [supReturnNext, setSupReturnNext] = useState("");
-  const [payReceiptPrefix, setPayReceiptPrefix] = useState("PR-");
-  const [poNumPrefix, setPoNumPrefix] = useState("PO-");
-  const [doNumPrefix, setDoNumPrefix] = useState("DO-");
-  const [payReceiptNext, setPayReceiptNext] = useState("");
-  const [poNumNext, setPoNumNext] = useState("");
-  const [doNumNext, setDoNumNext] = useState("");
+  const [costBasis, setCostBasis] = useState<PosCostBasis>("average");
   const [labTests, setLabTests] = useState(false);
   const [imeiMode, setImeiMode] = useState<"sale" | "product">("sale");
   const [showCustomer, setShowCustomer] = useState(false);
@@ -127,6 +133,7 @@ export default function Settings() {
   const [showPrevBalance, setShowPrevBalance] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
   const [showLogo, setShowLogo] = useState(false);
+  const [showShelf, setShowShelf] = useState(false);
   const [returnReceipt, setReturnReceipt] = useState<ReturnReceiptOptions>(() => normalizeReturnReceiptOptions(null));
   const [receiptSlips, setReceiptSlips] = useState<ReceiptSlipOptions>(() => normalizeReceiptSlips(null));
   /** The shop's own customer / supplier fields — Shop tab edits them, Receipt tab picks the printed ones. */
@@ -148,6 +155,7 @@ export default function Settings() {
       setName(currentShop.name);
       setCurrency(currentShop.currency);
       setTax(String(currentShop.tax_rate));
+      setPurchaseTax(String(currentShop.purchase_tax_rate ?? 0));
       setHeader(currentShop.receipt_header ?? "");
       setFooter(currentShop.receipt_footer ?? "");
       setTerms(currentShop.receipt_terms ?? "");
@@ -168,38 +176,21 @@ export default function Settings() {
       setChequeDays(String(currentShop.cheque_reminder_days ?? 10));
       setDaybookOn(!!currentShop.daybook_enabled);
       setPriceByMarkup(!!currentShop.price_by_markup);
+      setSalesmenOn(!!currentShop.salesmen_enabled);
       setDiscountPrices(!!currentShop.discount_prices_enabled);
       setProductLook(!!currentShop.product_look_enabled);
       setDateFormat(isDateFormat(currentShop.date_format) ? currentShop.date_format : DEFAULT_DATE_FORMAT);
       setTimeFormat(currentShop.time_format === "24h" ? "24h" : DEFAULT_TIME_FORMAT);
+      setDateRangeStart(defaultRangeOf(currentShop.default_date_range));
       setShowCostInPos(!!currentShop.show_cost_in_pos);
-      setReceiptPrefix(currentShop.receipt_prefix ?? "");
-      setReceiptNext(currentShop.receipt_next_number == null ? "" : String(currentShop.receipt_next_number));
-      // Null means "never set", which prints the default prefix — show it.
-      setReturnPrefix(currentShop.return_prefix ?? "RET-");
-      setReturnNext(currentShop.return_next_number == null ? "" : String(currentShop.return_next_number));
-      setSupReturnPrefix(currentShop.supplier_return_prefix ?? "SRET-");
-      setSupReturnNext(
-        currentShop.supplier_return_next_number == null ? "" : String(currentShop.supplier_return_next_number),
-      );
-      setPayReceiptPrefix(currentShop.payment_receipt_prefix ?? "PR-");
-      setPoNumPrefix(currentShop.purchase_order_prefix ?? "PO-");
-      setDoNumPrefix(currentShop.delivery_order_prefix ?? "DO-");
-      setPayReceiptNext(
-        currentShop.payment_receipt_next_number == null ? "" : String(currentShop.payment_receipt_next_number),
-      );
-      setPoNumNext(
-        currentShop.purchase_order_next_number == null ? "" : String(currentShop.purchase_order_next_number),
-      );
-      setDoNumNext(
-        currentShop.delivery_order_next_number == null ? "" : String(currentShop.delivery_order_next_number),
-      );
+      setCostBasis(posCostBasis(currentShop.pos_cost_basis));
       setImeiMode((currentShop.imei_capture_mode as "sale" | "product") ?? "sale");
       setShowCustomer(currentShop.show_customer_on_receipt ?? false);
       setShowImei(currentShop.show_imei_on_receipt ?? false);
       setShowPrevBalance(currentShop.show_previous_balance_on_receipt ?? false);
       setShowNotes(currentShop.show_notes_on_receipt ?? false);
       setShowLogo(currentShop.show_logo_on_receipt ?? false);
+      setShowShelf(currentShop.show_shelf_on_receipt ?? false);
       setReturnReceipt(currentShop.return_receipt ?? normalizeReturnReceiptOptions(null, currentShop.show_previous_balance_on_receipt));
       setReceiptSlips(currentShop.receipt_slips ?? normalizeReceiptSlips(null));
       setPartyFields(currentShop.party_fields ?? []);
@@ -226,7 +217,7 @@ export default function Settings() {
   }, [sessionName]);
 
   const canEdit = role === "owner";
-  const canEditShop = role === "owner" || role === "manager";
+  const canEditShop = hasPerm("settings", "edit");
   // Re-read against the store type picked in the form, so choosing "Oil" here
   // brings its Oil change row up before saving.
   const typesForForm = orderTypes
@@ -256,7 +247,7 @@ export default function Settings() {
     setBusy(true);
     try {
       const res = await rpc<{ ok: boolean; error?: string }>("updateShopAction", {
-        name, currency, tax_rate: parseFloat(tax) || 0,
+        name, currency, tax_rate: parseFloat(tax) || 0, purchase_tax_rate: parseFloat(purchaseTax) || 0,
         address: address || null, phone: phone || null, email: email || null,
         store_type: storeType,
         lab_tests_enabled: labTests,
@@ -265,28 +256,19 @@ export default function Settings() {
         ...(storeType === "cafe" || dineInOn ? { cafe_tables: normalizeTables(cafeTables) } : {}),
         ...(typesForForm ? { order_types: serializeOrderTypes(typesForForm) } : {}),
         show_cost_in_pos: showCostInPos,
-        receipt_prefix: receiptPrefix.trim() || null,
-        receipt_next_number: receiptNext.trim() === "" ? null : (parseInt(receiptNext, 10) || null),
-        // Kept as typed: "" is a deliberate bare number, unlike order numbers.
-        return_prefix: returnPrefix.trim(),
-        return_next_number: returnNext.trim() === "" ? null : (parseInt(returnNext, 10) || null),
-        supplier_return_prefix: supReturnPrefix.trim(),
-        supplier_return_next_number: supReturnNext.trim() === "" ? null : (parseInt(supReturnNext, 10) || null),
-        payment_receipt_prefix: payReceiptPrefix.trim(),
-        purchase_order_prefix: poNumPrefix.trim(),
-        delivery_order_prefix: doNumPrefix.trim(),
-        payment_receipt_next_number: payReceiptNext.trim() === "" ? null : (parseInt(payReceiptNext, 10) || null),
-        purchase_order_next_number: poNumNext.trim() === "" ? null : (parseInt(poNumNext, 10) || null),
-        delivery_order_next_number: doNumNext.trim() === "" ? null : (parseInt(doNumNext, 10) || null),
+        pos_cost_basis: costBasis,
+        // Numbering is set and locked one sequence at a time (NumberingSettings).
         imei_capture_mode: imeiMode,
         cheques_enabled: chequesOn,
         cheque_reminder_days: Math.min(90, Math.max(0, parseInt(chequeDays, 10) || 0)),
         daybook_enabled: daybookOn,
         price_by_markup: priceByMarkup,
+        salesmen_enabled: salesmenOn,
         discount_prices_enabled: discountPrices,
         product_look_enabled: productLook,
         date_format: dateFormat,
         time_format: timeFormat,
+        default_date_range: dateRangeStart,
       });
       if (!res.ok) return toast.error(res.error ?? "Failed");
     } catch (e) {
@@ -318,8 +300,9 @@ export default function Settings() {
     show_previous_balance_on_receipt: showPrevBalance,
     show_notes_on_receipt: showNotes,
     show_logo_on_receipt: showLogo,
+    show_shelf_on_receipt: showShelf,
     party_fields: partyFields,
-  }), [header, footer, terms, printTerms, showTax, showCustomer, showImei, showPrevBalance, showNotes, showLogo, partyFields]);
+  }), [header, footer, terms, printTerms, showTax, showCustomer, showImei, showPrevBalance, showNotes, showLogo, showShelf, partyFields]);
 
   /** Server-side, like every shop setting; the terminal's copy follows on refresh. */
   const savePartyFieldsRemote = async (fields: PartyField[]) =>
@@ -373,7 +356,7 @@ export default function Settings() {
       const res = await rpc<{ ok: boolean; error?: string }>("updateReceiptAction", {
         header: header || null, footer: footer || null, show_tax_line: showTax,
         show_customer_on_receipt: showCustomer, show_imei_on_receipt: showImei,
-        show_previous_balance_on_receipt: showPrevBalance, show_notes_on_receipt: showNotes, show_logo_on_receipt: showLogo,
+        show_previous_balance_on_receipt: showPrevBalance, show_notes_on_receipt: showNotes, show_logo_on_receipt: showLogo, show_shelf_on_receipt: showShelf,
         receipt_terms: terms || null, print_terms_by_default: printTerms,
       });
       if (!res.ok) return toast.error(res.error ?? "Failed");
@@ -580,7 +563,18 @@ export default function Settings() {
                       <SelectContent>{CURRENCIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
-                  <div className="space-y-1.5"><Label>{t("settings.shop.taxRate")}</Label><Input type="number" step="0.01" value={tax} onChange={(e) => setTax(e.target.value)} disabled={!canEditShop} /></div>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="sales-tax">{t("settings.shop.taxRate")}</Label>
+                    <Input id="sales-tax" type="number" min="0" max="100" step="0.01" value={tax} onChange={(e) => setTax(e.target.value)} disabled={!canEditShop} />
+                    <p className="text-xs text-muted-foreground">Added on top of every bill at the till. The cashier can change it for one bill. 0 = no tax.</p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="purchase-tax">{t("settings.shop.purchaseTaxRate")}</Label>
+                    <Input id="purchase-tax" type="number" min="0" max="100" step="0.01" value={purchaseTax} onChange={(e) => setPurchaseTax(e.target.value)} disabled={!canEditShop} />
+                    <p className="text-xs text-muted-foreground">Filled in on every product line of a new purchase, where it can be changed. It counts in the product&apos;s cost. 0 = no tax.</p>
+                  </div>
                 </div>
                 <div className="space-y-1.5"><Label>{t("common.address")}</Label><Textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} disabled={!canEditShop} placeholder={t("settings.shop.addressPlaceholder")} /></div>
                 <div className="grid grid-cols-2 gap-4">
@@ -612,6 +606,20 @@ export default function Settings() {
                     <b>{fmtDateTime(SAMPLE_DATE, dateFormat as DateFormatId, timeFormat as TimeFormatId)}</b>.
                   </p>
                 </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="date-range-start">Date filters open on</Label>
+                  <Select value={dateRangeStart ?? "own"} onValueChange={(v) => setDateRangeStart(defaultRangeOf(v))} disabled={!canEditShop}>
+                    <SelectTrigger id="date-range-start"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="own">Each page&apos;s own dates</SelectItem>
+                      {DEFAULT_RANGE_OPTIONS.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    What From and To show when you open a page with a date filter: sales, reports, ledger, expenses, accounts and the rest.
+                    You can still change the dates on the page. &quot;Each page&apos;s own dates&quot; opens Sales on today and Reports on the last 30 days.
+                  </p>
+                </div>
               </Card>
             </TabsContent>
             <TabsContent value="business" className="mt-0">
@@ -631,17 +639,7 @@ export default function Settings() {
                   >
                     <SelectTrigger className="max-w-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="phone">Phone Shop</SelectItem>
-                      <SelectItem value="computer">Computer Shop</SelectItem>
-                      <SelectItem value="pharmacy">Pharmacy</SelectItem>
-                      <SelectItem value="supermarket">Supermarket / Mart</SelectItem>
-                      <SelectItem value="industry">Industry</SelectItem>
-                      <SelectItem value="wholesale">Whole Sale</SelectItem>
-                      <SelectItem value="accessories">Accessories</SelectItem>
-                      <SelectItem value="handicraft">Handicraft / Shawls</SelectItem>
-                      <SelectItem value="oil">Oil Change / Lubricants</SelectItem>
-                      <SelectItem value="cafe">Cafe, Restaurant and Fast Food</SelectItem>
-                      <SelectItem value="other">Other</SelectItem>
+                      {STORE_TYPES.map((v) => <SelectItem key={v} value={v}>{STORE_TYPE_LABELS[v]}</SelectItem>)}
                     </SelectContent>
                   </Select>
                   <p className="text-[11px] text-muted-foreground">Tailors the app to your business — e.g. a Phone Shop can capture IMEI numbers.</p>
@@ -823,6 +821,20 @@ export default function Settings() {
                 {storeType !== "handicraft" && (
                   <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
                     <div>
+                      <Label>Salesmen</Label>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Credit each bill to a salesman. Tick &quot;Salesman&quot; on an employee in Payroll and
+                        choose how they earn: wage only, commission only, or both. Commission is added to
+                        their payslip by itself. Off: the till stops asking, and commission already earned
+                        is kept.
+                      </p>
+                    </div>
+                    <Switch checked={salesmenOn} onCheckedChange={setSalesmenOn} disabled={!canEditShop} aria-label="Salesmen" />
+                  </div>
+                )}
+                {storeType !== "handicraft" && (
+                  <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+                    <div>
                       <Label>Price by markup %</Label>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         The product form shows the previous and latest purchase price (expenses included) and
@@ -861,108 +873,38 @@ export default function Settings() {
                     <Switch checked={productLook} onCheckedChange={setProductLook} disabled={!canEditShop} />
                   </div>
                 )}
-                <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
-                  <div>
-                    <Label>Show purchase price in POS</Label>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Puts each product&apos;s average purchase cost on its card at the till, so
-                      whoever is selling can see the margin. Off by default — leave it off if
-                      counter staff should not see what the shop paid.
-                    </p>
+                <div className="rounded-lg border p-3 space-y-3">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <Label>Show cost price at the till</Label>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Puts what each product cost you on its POS card, so whoever is
+                        serving can see the margin while agreeing a price. Leave it off if
+                        staff shouldn&apos;t see what you paid.
+                      </p>
+                    </div>
+                    <Switch checked={showCostInPos} onCheckedChange={setShowCostInPos} disabled={!canEditShop} />
                   </div>
-                  <Switch checked={showCostInPos} onCheckedChange={setShowCostInPos} disabled={!canEditShop} />
+                  {showCostInPos && (
+                    <div className="space-y-1.5 border-t pt-3">
+                      <Label>Which cost</Label>
+                      <Select value={costBasis} onValueChange={(v) => setCostBasis(posCostBasis(v))} disabled={!canEditShop}>
+                        <SelectTrigger className="max-w-xs"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {POS_COST_OPTIONS.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-xs text-muted-foreground">{POS_COST_OPTIONS.find((o) => o.value === costBasis)?.help}</p>
+                    </div>
+                  )}
                 </div>
               </Card>
             </TabsContent>
             <TabsContent value="numbering" className="mt-0">
               <Card className="shadow-card p-6 space-y-5">
-                <div className="rounded-lg border p-3 space-y-3">
-                  <div>
-                    <Label>Order numbers</Label>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Bills count up from the next number — set it to carry on from where
-                      your old book stopped. The prefix is optional, so leaving it empty
-                      gives plain numbers like 200, 201, 202.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3 max-w-md">
-                    <div className="space-y-1.5">
-                      <Label className="text-xs">Prefix (optional)</Label>
-                      <Input
-                        value={receiptPrefix}
-                        onChange={(e) => setReceiptPrefix(e.target.value)}
-                        placeholder="none"
-                        disabled={!canEditShop}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-xs">Next number</Label>
-                      <Input
-                        type="number"
-                        min="1"
-                        step="1"
-                        inputMode="numeric"
-                        value={receiptNext}
-                        onChange={(e) => setReceiptNext(e.target.value)}
-                        placeholder="1"
-                        disabled={!canEditShop}
-                      />
-                    </div>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Next bill will be{" "}
-                    <b>{`${receiptPrefix.trim()}${parseInt(receiptNext, 10) || 1}`}</b>.
-                  </p>
-                </div>
-
-                <div className="rounded-lg border p-3 space-y-3">
-                  <div>
-                    <Label>Return, receipt &amp; order numbers</Label>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Returns and ledger payment receipts each count up on their own sequence, so a
-                      slip is never mistaken for a bill. Clear a prefix for plain numbers.
-                    </p>
-                  </div>
-                  {([
-                    ["Customer returns", returnPrefix, setReturnPrefix, returnNext, setReturnNext],
-                    ["Supplier returns", supReturnPrefix, setSupReturnPrefix, supReturnNext, setSupReturnNext],
-                    ["Ledger payment receipts", payReceiptPrefix, setPayReceiptPrefix, payReceiptNext, setPayReceiptNext],
-                    ["Purchase orders", poNumPrefix, setPoNumPrefix, poNumNext, setPoNumNext],
-                    ["Delivery orders", doNumPrefix, setDoNumPrefix, doNumNext, setDoNumNext],
-                  ] as const).map(([label, prefix, setPrefix, next, setNext]) => (
-                    <div key={label} className="space-y-1.5">
-                      <div className="text-xs font-medium">{label}</div>
-                      <div className="grid grid-cols-2 gap-3 max-w-md">
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">Prefix (optional)</Label>
-                          <Input
-                            value={prefix}
-                            onChange={(e) => setPrefix(e.target.value)}
-                            placeholder="none"
-                            maxLength={12}
-                            disabled={!canEditShop}
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">Next number</Label>
-                          <Input
-                            type="number"
-                            min="1"
-                            step="1"
-                            inputMode="numeric"
-                            value={next}
-                            onChange={(e) => setNext(e.target.value)}
-                            placeholder="1"
-                            disabled={!canEditShop}
-                          />
-                        </div>
-                      </div>
-                      <p className="text-[11px] text-muted-foreground">
-                        Next one will be <b>{`${prefix.trim()}${parseInt(next, 10) || 1}`}</b>.
-                      </p>
-                    </div>
-                  ))}
-                </div>
+                {currentShop && (
+                  <NumberingSettings key={currentShop.id} api={numberingApi} disabled={!canEditShop} />
+                )}
               </Card>
             </TabsContent>
             <TabsContent value="fields" className="mt-0">
@@ -1007,6 +949,8 @@ export default function Settings() {
               <TabsTrigger value="sale">Sale receipt</TabsTrigger>
               <TabsTrigger value="return">Return receipt</TabsTrigger>
               <TabsTrigger value="other">Purchase &amp; payment</TabsTrigger>
+              <TabsTrigger value="all">All prints</TabsTrigger>
+              <TabsTrigger value="printer">Printer</TabsTrigger>
             </TabsList>
             <TabsContent value="sale" className="mt-0">
               <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] items-start">
@@ -1016,12 +960,14 @@ export default function Settings() {
                   <div>
                     <Label>Print shop logo</Label>
                     <p className="text-xs text-muted-foreground">
-                      {currentShop?.logo_url
+                      {printHeaderIsSet()
+                        ? "Set for every print, under All prints."
+                        : currentShop?.logo_url
                         ? "Print your logo above the shop name."
                         : "Upload a logo under Settings → Shop → Details first."}
                     </p>
                   </div>
-                  <Switch checked={showLogo} onCheckedChange={setShowLogo} disabled={!canEditShop || !currentShop?.logo_url} />
+                  <Switch checked={showLogo} onCheckedChange={setShowLogo} disabled={!canEditShop || !currentShop?.logo_url || printHeaderIsSet()} />
                 </div>
                 <div className="space-y-1.5"><Label>{t("settings.receipt.header")}</Label><Input value={header} onChange={(e) => setHeader(e.target.value)} disabled={!canEditShop} placeholder={t("settings.receipt.headerPlaceholder")} /></div>
                 <div className="space-y-1.5"><Label>{t("settings.receipt.footer")}</Label><Textarea rows={2} value={footer} onChange={(e) => setFooter(e.target.value)} disabled={!canEditShop} placeholder={t("settings.receipt.footerPlaceholder")} /></div>
@@ -1057,6 +1003,17 @@ export default function Settings() {
                   </div>
                   <Switch checked={showNotes} onCheckedChange={setShowNotes} disabled={!canEditShop} />
                 </div>
+                {!isHandicraft(currentShop) && (
+                  <div className="flex items-center justify-between gap-4 py-2">
+                    <div>
+                      <Label>Print shelf &amp; rack</Label>
+                      <p className="text-xs text-muted-foreground">
+                        Print where each item is kept under its line. Set the places under Shelves &amp; racks.
+                      </p>
+                    </div>
+                    <Switch checked={showShelf} onCheckedChange={setShowShelf} disabled={!canEditShop} />
+                  </div>
+                )}
                 <PartyFieldsReceiptSwitches fields={partyFields} onChange={setPartyFields} disabled={!canEditShop} />
                 {/* Terms print at the foot of every receipt. Free text, any
                     language — shops write these in Urdu, Pashto or English. */}
@@ -1124,6 +1081,23 @@ export default function Settings() {
                 />
               </TabsContent>
             )}
+            <TabsContent value="printer" className="mt-0">
+              <ReceiptPrinterSettings shopName={currentShop?.name ?? ""} />
+            </TabsContent>
+            {currentShop && (
+              <TabsContent value="all" className="mt-0">
+                <PrintHeaderSettings
+                  key={currentShop.id}
+                  shop={currentShop}
+                  onSave={async (mode) => {
+                    const res = await rpc<{ ok: boolean; error?: string }>("updatePrintHeaderAction", mode);
+                    if (res.ok) refresh();
+                    return res;
+                  }}
+                  disabled={!canEditShop}
+                />
+              </TabsContent>
+            )}
           </Tabs>
         </TabsContent>
 
@@ -1133,6 +1107,7 @@ export default function Settings() {
 
         <TabsContent value="security">
           <SecuritySettings />
+          <StoreLocksSettings onSaved={refresh} />
         </TabsContent>
 
         <TabsContent value="shortcuts" className="space-y-8">

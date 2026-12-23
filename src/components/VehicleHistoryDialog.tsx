@@ -92,12 +92,12 @@ export function VehicleHistoryDialog({
           <p className="py-10 text-center text-sm text-muted-foreground">No oil changes recorded for this vehicle yet.</p>
         ) : (
           <div className="space-y-4">
-            {/* What the counter asks first: which oil went in last time. */}
+            {/* The last visit first: when, at what reading, and who changed the oil. */}
             <div className="rounded-lg border border-primary/30 bg-primary/5 p-3">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-primary">Last oil change</div>
               <div className="mt-1 flex items-center gap-2 text-lg font-semibold">
                 <Droplet className="size-4 text-primary shrink-0" />
-                {last?.oil_changer || <span className="text-muted-foreground font-normal">Oil not recorded</span>}
+                {last?.oil_changer || <span className="text-muted-foreground font-normal">Oil changer not recorded</span>}
               </div>
               <div className="mt-2 grid grid-cols-1 gap-2 text-sm sm:grid-cols-4">
                 <div className="flex items-center gap-1.5"><CalendarClock className="size-3.5 text-muted-foreground" /> {fmtDate(last!.serviced_at)}</div>
@@ -121,7 +121,7 @@ export function VehicleHistoryDialog({
                 <thead className="bg-muted/40 text-xs text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2 text-start font-medium">Date</th>
-                    <th className="px-3 py-2 text-start font-medium">Oil</th>
+                    <th className="px-3 py-2 text-start font-medium">Oil changer</th>
                     <th className="px-3 py-2 text-end font-medium">KM</th>
                     <th className="px-3 py-2 text-end font-medium">Next KM</th>
                     <th className="px-3 py-2 text-start font-medium">Brought by</th>

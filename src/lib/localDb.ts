@@ -4,13 +4,15 @@
  * Schema
  * ──────
  * records      { _table, id, ...row }   — all entity data, keyed by [_table, id]
- * sync_state   { table, lastPulledAt }  — watermark per table
+ * sync_state   { table, lastPulledAt }  — watermark per store and table;
+ *                `table` holds `<shopId>|<table>` (lib/watermarks)
  * sync_queue   { qid, table, recordId, op, payload, queuedAt } — outbound ops
  */
 
 import { openDB, type IDBPDatabase } from 'idb'
 import { announceQueued } from './queueSignal'
 import { orphanIds, staleIds } from './prune'
+import { isLegacyWatermark, isWatermarkOf, watermarkKey } from './watermarks'
 
 export type SyncOp = 'upsert' | 'delete'
 
@@ -148,15 +150,45 @@ export async function deleteLocal(table: string, id: string, enqueue: boolean) {
 
 // ─── Sync state ────────────────────────────────────────────────────────────
 
-export async function getLastPulledAt(table: string): Promise<string | null> {
+/**
+ * This store's watermark for a table. `adoptLegacy` lets a terminal signed in
+ * to one store carry on from the old shared watermark (lib/watermarks).
+ */
+export async function getLastPulledAt(
+  table: string,
+  shopId: string | null = null,
+  adoptLegacy = false,
+): Promise<string | null> {
   const db = await getLocalDb()
-  const state: SyncState | undefined = await db.get('sync_state', table)
-  return state?.lastPulledAt ?? null
+  if (shopId) {
+    const own: SyncState | undefined = await db.get('sync_state', watermarkKey(shopId, table))
+    if (own) return own.lastPulledAt ?? null
+    if (!adoptLegacy) return null
+  }
+  const legacy: SyncState | undefined = await db.get('sync_state', table)
+  return legacy?.lastPulledAt ?? null
 }
 
-export async function setLastPulledAt(table: string, ts: string) {
+export async function setLastPulledAt(table: string, ts: string, shopId: string | null = null) {
   const db = await getLocalDb()
-  await db.put('sync_state', { table, lastPulledAt: ts })
+  if (!shopId) {
+    await db.put('sync_state', { table, lastPulledAt: ts })
+    return
+  }
+  const tx = db.transaction('sync_state', 'readwrite')
+  await tx.store.put({ table: watermarkKey(shopId, table), lastPulledAt: ts })
+  // The shared one has been taken over by this store; no other store may use it.
+  await tx.store.delete(table)
+  await tx.done
+}
+
+/** Whether the terminal holds any rows of this store (any table). */
+export async function hasLocalShopRows(shopId: string): Promise<boolean> {
+  const db = await getLocalDb()
+  for (const table of SYNC_TABLES) {
+    if ((await db.countFromIndex('records', 'byTableShop', [table, shopId])) > 0) return true
+  }
+  return false
 }
 
 // ─── Sync queue ────────────────────────────────────────────────────────────
@@ -310,7 +342,7 @@ export async function purgeLocalChildren(
  * the few written locally without one are left, and are harmless — nothing
  * reaches them once their parent is gone. Queued writes are dropped because the
  * server discards anything made before the clear anyway. Another shop's rows
- * and queue are untouched; its watermarks reset, which costs it one full pull.
+ * and queue are untouched, and so are its watermarks (they are per store).
  */
 export async function wipeLocalShop(shopId: string): Promise<void> {
   const db = await getLocalDb()
@@ -325,6 +357,9 @@ export async function wipeLocalShop(shopId: string): Promise<void> {
   for (const q of (await queue.getAll()) as QueueItem[]) {
     if ((q.payload as Record<string, unknown> | undefined)?.shop_id === shopId) await queue.delete(q.qid)
   }
-  await tx.objectStore('sync_state').clear()
+  const state = tx.objectStore('sync_state')
+  for (const key of (await state.getAllKeys()) as string[]) {
+    if (isWatermarkOf(key, shopId) || isLegacyWatermark(key)) await state.delete(key)
+  }
   await tx.done
 }

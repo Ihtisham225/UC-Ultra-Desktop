@@ -65,7 +65,7 @@ function RegisterSelect({
  * on their own tabs, because those exist only to fill this form.
  */
 export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav }) {
-  const { currentShop, role } = useShop();
+  const { currentShop, role, hasPerm } = useShop();
   const params = useMemo(() => new URLSearchParams(nav.query), [nav.query]);
   const hospital = isHospital(currentShop);
   const [items, setItems] = useState<Patient[]>([]);
@@ -81,7 +81,10 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
   const { confirm, dialog: confirmDialog } = useConfirm();
   const sel = useRowSelection();
 
-  const canDelete = role === "owner" || role === "manager";
+  // ⚠️ Matches the server: deletePatientAction is requirePerm("lab", "delete").
+  // A manager no longer bypasses the role's ticks (only the owner does),
+  // so a role test here would show a button the server refuses.
+  const canDelete = hasPerm("lab", "delete");
   const canEditRegisters = canDelete;
 
   const setParams = (q: string) => {

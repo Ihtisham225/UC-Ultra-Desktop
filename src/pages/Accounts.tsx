@@ -10,7 +10,6 @@ import { useShop } from "@/contexts/ShopContext";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { rpc } from "@/lib/apiClient";
 import { printDocumentA4 } from "@/lib/printA4";
-import { printThermalHtml } from "@/lib/printThermal";
 
 /** What getPersonLedgerAction answers (loose shape: strict is off here). */
 interface LedgerResult {
@@ -27,7 +26,7 @@ interface LedgerResult {
 export default function Accounts() {
   usePageMeta({ title: "Accounts — UCU", description: "Cash, bank and wallet balances.", path: "/accounts" });
   const { hasPerm, role, currentShop } = useShop();
-  const canEdit = role === "owner" || role === "manager" || hasPerm("accounts", "edit");
+  const canEdit = hasPerm("accounts", "edit");
 
   // What a history line came from opens over the history, so the page never
   // changes and the next line is one click away. The history itself is read
@@ -86,7 +85,7 @@ export default function Accounts() {
         onOpenBill={(b) => void openBill(b)}
       />
       {openSale && <ReceiptDialog sale={openSale} onClose={() => setOpenSale(null)} />}
-      <PurchaseReceiptDialog slip={voucher} onClose={() => setVoucher(null)} print={printThermalHtml} />
+      <PurchaseReceiptDialog slip={voucher} onClose={() => setVoucher(null)} />
     </>
   );
 }

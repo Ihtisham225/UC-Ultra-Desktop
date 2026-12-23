@@ -1,3 +1,4 @@
+import { partyNumberLabel } from "@/lib/party-number";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
@@ -36,6 +37,7 @@ import type {
 } from "@/lib/handicraftTypes";
 import { useAddNew } from "@/hooks/useAddNew";
 import { DateInput } from "@/components/DateInput";
+import { ALL_DATES, startRange } from "@/lib/default-range";
 import { fmtDate } from "@/lib/date-format";
 
 const ALL = "all";
@@ -93,8 +95,9 @@ export default function MaterialPurchases() {
   // ?party=… comes from the Parties page, so "open register" lands on that
   // party's own statement.
   const [party, setParty] = useState<string>(searchParams.get("party") ?? ALL);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [opening] = useState(() => (searchParams.get("party") ? ALL_DATES : startRange(ALL_DATES)));
+  const [from, setFrom] = useState(opening.from);
+  const [to, setTo] = useState(opening.to);
 
   const [purchaseDraft, setPurchaseDraft] = useState<PurchaseDraft | null>(null);
   const [paymentDraft, setPaymentDraft] = useState<PaymentDraft | null>(null);
@@ -448,7 +451,7 @@ export default function MaterialPurchases() {
                 <SelectItem value={ALL}>All parties</SelectItem>
                 {parties.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
-                    {p.name}{p.city ? ` — ${p.city}` : ""}
+                    {p.name} {partyNumberLabel(p.party_number)}{p.city ? ` — ${p.city}` : ""}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -653,7 +656,7 @@ export default function MaterialPurchases() {
                     <SelectTrigger><SelectValue placeholder="Choose a party" /></SelectTrigger>
                     <SelectContent>
                       {materialSuppliers.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>{p.name}{p.city ? ` — ${p.city}` : ""}</SelectItem>
+                        <SelectItem key={p.id} value={p.id}>{p.name} {partyNumberLabel(p.party_number)}{p.city ? ` — ${p.city}` : ""}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>

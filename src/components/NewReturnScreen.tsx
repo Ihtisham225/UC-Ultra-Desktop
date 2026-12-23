@@ -29,11 +29,13 @@ import { AccountPicker } from "@/components/AccountPicker";
 import {
   ChoiceToggle,
   RefundToToggle,
+  ReturnLedgerNote,
   type NewReturnInput,
   type NewSupplierReturnInput,
   type ReturnBillOption,
   type ReturnProductOption,
 } from "@/components/NewReturnDialog";
+import { returnGoesToLedger, type ReturnLedgerInfo } from "@/lib/return-ledger";
 import { advanceFrom, focusSoon, focusStep, stepsIn } from "@/lib/checkout-keys";
 import { useBarcodeWedge } from "@/hooks/useBarcodeWedge";
 import { formatMoney } from "@/lib/format";
@@ -67,8 +69,13 @@ const plainEnter = (e: React.KeyboardEvent) =>
 
 export function NewReturnScreen({
   currency, products, renderCustomer, submit, onSaved, searchBills,
-  renderSupplier, submitSupplier, onSupplierSaved, onBack, mode = "inline", orderTypes = [],
+  renderSupplier, submitSupplier, onSupplierSaved, onBack, mode = "inline", orderTypes = [], ledgerInfo,
 }: {
+  /**
+   * What the chosen customer owes — a return of credit goods starts on their
+   * ledger. Pass a STABLE function: a new one asks again and resets the choice.
+   */
+  ledgerInfo?: (customerId: string | null, saleId: string | null) => Promise<ReturnLedgerInfo | null>;
   /**
    * The shop's till order types (lib/order-types tillOrderTypes). With any,
    * a customer return asks how the goods came back — starting on the bill's.
@@ -110,7 +117,9 @@ export function NewReturnScreen({
   const [lines, setLines] = useState<Line[]>([]);
   const [search, setSearch] = useState("");
   const [accountId, setAccountId] = useState<string | null>(null);
-  const [toLedger, setToLedger] = useState(false);
+  /** Cash or ledger as the counter chose it; null = not touched, so it follows the customer. */
+  const [ledgerChoice, setLedgerChoice] = useState<boolean | null>(null);
+  const [owing, setOwing] = useState<ReturnLedgerInfo | null>(null);
   const [deduction, setDeduction] = useState("");
   const [reason, setReason] = useState("");
   const [notes, setNotes] = useState("");
@@ -213,7 +222,7 @@ export function NewReturnScreen({
   const switchKind = (k: ReturnKind) => {
     if (k === kind) return;
     setKind(k);
-    setToLedger(false);
+    setLedgerChoice(null);
     setLines((ls) => ls.map((l) => ({ ...l, price: String(defaultPrice(l.option, k)) })));
   };
 
@@ -221,7 +230,25 @@ export function NewReturnScreen({
   // — or, going back to a supplier, that supplier.
   const canLedger = toSupplier ? !!supplierId : !!customerId || !!bill?.customer_id;
   /** The ledger choice only counts while there is a ledger to put it on. */
-  const ledgerOn = toLedger && canLedger;
+  const ledgerOn = canLedger && (ledgerChoice ?? (!toSupplier && returnGoesToLedger(owing)));
+
+  // Who it is for changed: ask what they owe, and let the choice follow again.
+  // The lookup is kept so a save made before it answers can wait for it.
+  const billId = bill?.id ?? null;
+  const owingRef = useRef<Promise<ReturnLedgerInfo | null>>(Promise.resolve(null));
+  useEffect(() => {
+    setLedgerChoice(null);
+    setOwing(null);
+    if (toSupplier || !ledgerInfo || (!customerId && !billId)) {
+      owingRef.current = Promise.resolve(null);
+      return;
+    }
+    let cancelled = false;
+    const asked = ledgerInfo(customerId, billId).catch(() => null);
+    owingRef.current = asked;
+    void asked.then((r) => { if (!cancelled) setOwing(r); });
+    return () => { cancelled = true; };
+  }, [customerId, billId, toSupplier, round, ledgerInfo]);
 
   const itemsTotal = useMemo(
     () => lines.reduce((a, l) => a + (parseFloat(l.qty) || 0) * (parseFloat(l.price) || 0), 0),
@@ -232,7 +259,7 @@ export function NewReturnScreen({
 
   const reset = () => {
     setLines([]); setCustomerId(null); setSupplierId(null); setDeduction(""); setReason(""); setNotes("");
-    setBill(null); setBillQuery(""); setToLedger(false); setSearch(""); setRetType("");
+    setBill(null); setBillQuery(""); setLedgerChoice(null); setSearch(""); setRetType("");
     setRound((r) => r + 1);
     setCheckoutOpen(false);
     focusSoon(SEARCH);
@@ -280,8 +307,11 @@ export function NewReturnScreen({
         onSupplierSaved?.(res.returnId);
         return;
       }
+      // Untouched and the balance still loading: wait, or a fast save would
+      // pay cash out for goods that were never paid for.
+      const onLedger = canLedger && (ledgerChoice ?? returnGoesToLedger(await owingRef.current));
       const res = await submit({
-        toLedger: ledgerOn,
+        toLedger: onLedger,
         customerId,
         saleId: bill?.id ?? null,
         accountId,
@@ -298,7 +328,11 @@ export function NewReturnScreen({
         })),
       });
       if (!res.ok || !res.returnId) return toast.error(res.error ?? "Couldn't save the return");
-      toast.success(`Refund of ${formatMoney(res.totalRefund ?? refund, currency)} processed — stock restored`);
+      toast.success(
+        onLedger
+          ? `${formatMoney(res.totalRefund ?? refund, currency)} credited to the customer's ledger — stock restored`
+          : `Refund of ${formatMoney(res.totalRefund ?? refund, currency)} processed — stock restored`,
+      );
       reset();
       onSaved(res.returnId);
     } finally {
@@ -331,7 +365,7 @@ export function NewReturnScreen({
     ? "Processing…"
     : toSupplier
       ? `Return to supplier · ${formatMoney(refund, currency)}`
-      : `Refund ${formatMoney(refund, currency)}`;
+      : `${ledgerOn ? "Credit" : "Refund"} ${formatMoney(refund, currency)}`;
 
   // ─── The pieces, built once and placed by either layout ───────────────────
   const productsColumn = (
@@ -648,7 +682,7 @@ export function NewReturnScreen({
 
             <RefundToToggle
               toLedger={ledgerOn}
-              onChange={setToLedger}
+              onChange={setLedgerChoice}
               label={toSupplier ? "Supplier settles by" : "Refund to"}
               ledgerLabel={toSupplier ? "Supplier's ledger" : "Customer's ledger"}
               step={RSTEP.refundTo}
@@ -657,11 +691,12 @@ export function NewReturnScreen({
                 ? "Choose the supplier to take it off their ledger."
                 : "Choose a customer (or a bill with a customer) to put the refund on their ledger."}
             />
-            {ledgerOn ? (
+            {!toSupplier && canLedger && (
+              <ReturnLedgerNote toLedger={ledgerOn} refund={refund} owes={owing?.owes ?? null} name="The customer" currency={currency} />
+            )}
+            {ledgerOn ? toSupplier && (
               <p className="text-xs text-muted-foreground">
-                {toSupplier
-                  ? "No money changes hands: the amount comes off what the shop owes this supplier, and anything beyond that is a balance they owe the shop."
-                  : "Nothing leaves the till: the amount comes off what the customer owes, and anything beyond that is a balance the shop owes them."}
+                No money changes hands: the amount comes off what the shop owes this supplier, and anything beyond that is a balance they owe the shop.
               </p>
             ) : (
               <AccountPicker
@@ -679,7 +714,7 @@ export function NewReturnScreen({
                 <div className="flex justify-between text-destructive"><span>Deduction</span><span className="tabular-nums">−{formatMoney(deductionNum, currency)}</span></div>
               )}
               <div className="flex justify-between text-lg font-bold pt-1 border-t">
-                <span>{toSupplier ? (ledgerOn ? "Off their ledger" : "Supplier refunds you") : "Refund to customer"}</span>
+                <span>{ledgerOn ? "Off their ledger" : toSupplier ? "Supplier refunds you" : "Refund to customer"}</span>
                 <span className="tabular-nums text-primary">{formatMoney(refund, currency)}</span>
               </div>
             </div>

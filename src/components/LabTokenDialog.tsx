@@ -3,8 +3,10 @@ import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
 import { toast } from "sonner";
 import { useShop } from "@/contexts/ShopContext";
-import { printThermalHtml } from "@/lib/printThermal";
+import { printRollSlip } from "@/lib/print-receipt";
 import { fmtDateTime } from "@/lib/date-format";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
+import { printHeadHtml } from "@/lib/print-header";
 
 export interface LabTokenOrder {
   id: string;
@@ -45,7 +47,7 @@ const buildTokenPrintHtml = (orders: LabTokenOrder[], shop: { name?: string; add
   </style></head><body>
   ${orders.map((o) => `
     <div class="slip">
-      <div class="center title">${esc(shop.name ?? "Laboratory")}</div>
+      ${printHeadHtml(shop.name ?? "Laboratory", (n) => `<div class="center title">${n}</div>`)}
       ${shop.address ? `<div class="center small">${esc(shop.address)}</div>` : ""}
       ${shop.phone ? `<div class="center small">Ph: ${esc(shop.phone)}</div>` : ""}
       <div class="rule"></div>
@@ -76,7 +78,7 @@ export function LabTokenDialog({ orders, onClose }: { orders: LabTokenOrder[] | 
   if (!orders || orders.length === 0) return null;
 
   const print = () => {
-    void printThermalHtml(buildTokenPrintHtml(orders, {
+    void printRollSlip(buildTokenPrintHtml(orders, {
       name: currentShop?.name, address: currentShop?.address, phone: currentShop?.phone,
     })).catch((e) => toast.error(e instanceof Error ? e.message : "Could not print"));
   };
@@ -87,7 +89,9 @@ export function LabTokenDialog({ orders, onClose }: { orders: LabTokenOrder[] | 
         <div className="px-4 pt-5 pb-2 max-h-[70vh] overflow-y-auto">
           {orders.map((o) => (
             <div key={o.id} className="w-full max-w-[72mm] mx-auto font-sans font-bold text-[13px] leading-[1.45] [font-variant-numeric:tabular-nums] mb-4">
-              <div className="text-center font-bold uppercase tracking-[0.08em]">{currentShop?.name}</div>
+              <PrintShopHeading name={currentShop?.name ?? ""} logoClassName="mx-auto mb-1.5 block max-h-[22mm] max-w-[48mm] object-contain">
+                <div className="text-center font-bold uppercase tracking-[0.08em]">{currentShop?.name}</div>
+              </PrintShopHeading>
               {currentShop?.address && <div className="text-center text-[11px]">{currentShop.address}</div>}
               <div className="border-t border-black my-2" />
               <div className="text-center text-[11px]">LAB TOKEN</div>

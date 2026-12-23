@@ -1,3 +1,4 @@
+import { partyNumberLabel } from "@/lib/party-number";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -117,7 +118,7 @@ export function PartyPaymentDialog({
                 <SelectTrigger><SelectValue placeholder={`Choose a ${partyLabel.toLowerCase()}`} /></SelectTrigger>
                 <SelectContent>
                   {parties.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>{p.name}{p.city ? ` — ${p.city}` : ""}</SelectItem>
+                    <SelectItem key={p.id} value={p.id}>{p.name} {partyNumberLabel(p.party_number)}{p.city ? ` — ${p.city}` : ""}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>

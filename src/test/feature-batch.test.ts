@@ -189,8 +189,11 @@ describe("the Profit & cost permission", () => {
 
   it("leaves every other module with all four actions — including the new Accounts one", () => {
     expect(MODULES).toContain("accounts");
-    for (const m of MODULES.filter((x) => x !== "profit")) {
+    // Reports and the Activity log only show things, so they are view-only too.
+    const viewOnly = ["profit", "reports", "activity"];
+    for (const m of MODULES.filter((x) => !viewOnly.includes(x))) {
       for (const a of ACTIONS) expect(moduleSupportsAction(m, a)).toBe(true);
     }
+    for (const m of viewOnly) expect(moduleSupportsAction(m as (typeof MODULES)[number], "edit")).toBe(false);
   });
 });

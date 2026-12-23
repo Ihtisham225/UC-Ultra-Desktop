@@ -10,6 +10,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Download, Printer, FileBarChart, PackageOpen, Factory, Clock, Truck, BadgeDollarSign, Building2, Landmark, ScrollText } from "lucide-react";
 import { useShop } from "@/contexts/ShopContext";
+import { StoreLock, StoreLockIcon, useStoreLocks } from "@/components/security/StoreLock";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { downloadCsv, type CsvColumn } from "@/lib/csv";
@@ -18,7 +19,11 @@ import { toast } from "sonner";
 import type {
   PurchasesByPartyRow, JobWorkByProcessRow, PendingAtCompanyRow, PartyBalanceReportRow,
 } from "@/lib/handicraftTypes";
+import { printCurrentPageA4 } from "@/lib/printA4";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
 import { DateInput } from "@/components/DateInput";
+import { startRange } from "@/lib/default-range";
+import { presetRange } from "@/lib/analytics-window";
 import { fmtDate } from "@/lib/date-format";
 import {
   AccountsReportTab,
@@ -52,7 +57,7 @@ function Toolbar<T>({ title, rows, columns, filename }: {
         <Button size="sm" variant="outline" disabled={rows.length === 0} onClick={() => downloadCsv(filename, rows, columns)}>
           <Download className="size-3.5 mr-1.5" />CSV
         </Button>
-        <Button size="sm" variant="outline" onClick={() => window.print()}>
+        <Button size="sm" variant="outline" onClick={() => void printCurrentPageA4(filename).catch((e) => toast.error(e instanceof Error ? e.message : "Could not open the PDF."))}>
           <Printer className="size-3.5 mr-1.5" />PDF / Print
         </Button>
       </div>
@@ -88,7 +93,7 @@ export default function CraftReports() {
 
   // Dates read after mount, or the server and client render different defaults.
   const [range, setRange] = useState({ from: "", to: "" });
-  useEffect(() => { setRange({ from: daysAgoISO(29), to: todayISO() }); }, []);
+  useEffect(() => { setRange(startRange({ from: daysAgoISO(29), to: todayISO() })); }, []);
 
   const [purchases, setPurchases] = useState<PurchasesByPartyRow[]>([]);
   const [jobWork, setJobWork] = useState<JobWorkByProcessRow[]>([]);
@@ -112,9 +117,11 @@ export default function CraftReports() {
     setLoading(false);
   }, [currentShop, range.from, range.to]);
 
-  useEffect(() => { load(); }, [load]);
+  // An unlock re-reads: until then the server refuses the locked reports' figures.
+  const { open: reportsOpen } = useStoreLocks();
+  useEffect(() => { load(); }, [load, reportsOpen]);
 
-  if (!perms.canManageExpenses) {
+  if (!perms.can("reports", "view")) {
     return <div className="p-12 text-center text-muted-foreground">You don&apos;t have access to Reports.</div>;
   }
   if (!currentShop) return null;
@@ -165,6 +172,7 @@ export default function CraftReports() {
             {[7, 30, 90, 365].map((d) => (
               <Button key={d} size="sm" variant="ghost" onClick={() => setQuick(d)} className="h-7 px-2 text-xs">{d}d</Button>
             ))}
+            <Button size="sm" variant="ghost" onClick={() => setRange(presetRange("month"))} className="h-7 px-2 text-xs">This month</Button>
             <Button size="sm" variant="ghost" onClick={setAll} disabled={allBusy} className="h-7 px-2 text-xs">All</Button>
           </div>
         </div>
@@ -172,17 +180,26 @@ export default function CraftReports() {
 
       <Tabs defaultValue="purchases" className="space-y-4">
         <TabsList className="flex-wrap h-auto print:hidden">
-          <TabsTrigger value="purchases"><PackageOpen className="size-3.5 mr-1.5" />Purchases</TabsTrigger>
-          <TabsTrigger value="jobwork"><Factory className="size-3.5 mr-1.5" />Job work</TabsTrigger>
-          <TabsTrigger value="pending"><Clock className="size-3.5 mr-1.5" />At the factories</TabsTrigger>
-          <TabsTrigger value="balances"><Truck className="size-3.5 mr-1.5" />Party balances</TabsTrigger>
-          <TabsTrigger value="payroll"><BadgeDollarSign className="size-3.5 mr-1.5" />Payroll</TabsTrigger>
-          <TabsTrigger value="assets"><Building2 className="size-3.5 mr-1.5" />Assets</TabsTrigger>
-          <TabsTrigger value="accounts"><Landmark className="size-3.5 mr-1.5" />Cash &amp; bank</TabsTrigger>
-          {currentShop.cheques_enabled && <TabsTrigger value="cheques"><ScrollText className="size-3.5 mr-1.5" />Cheques</TabsTrigger>}
+          <TabsTrigger value="purchases"><PackageOpen className="size-3.5 mr-1.5" />Purchases<StoreLockIcon lock="report.purchases" /></TabsTrigger>
+          <TabsTrigger value="jobwork"><Factory className="size-3.5 mr-1.5" />Job work<StoreLockIcon lock="report.jobwork" /></TabsTrigger>
+          <TabsTrigger value="pending"><Clock className="size-3.5 mr-1.5" />At the factories<StoreLockIcon lock="report.pending" /></TabsTrigger>
+          <TabsTrigger value="balances"><Truck className="size-3.5 mr-1.5" />Party balances<StoreLockIcon lock="report.balances" /></TabsTrigger>
+          <TabsTrigger value="payroll"><BadgeDollarSign className="size-3.5 mr-1.5" />Payroll<StoreLockIcon lock="report.payroll" /></TabsTrigger>
+          <TabsTrigger value="assets"><Building2 className="size-3.5 mr-1.5" />Assets<StoreLockIcon lock="report.assets" /></TabsTrigger>
+          <TabsTrigger value="accounts"><Landmark className="size-3.5 mr-1.5" />Cash &amp; bank<StoreLockIcon lock="report.accounts" /></TabsTrigger>
+          {currentShop.cheques_enabled && <TabsTrigger value="cheques"><ScrollText className="size-3.5 mr-1.5" />Cheques<StoreLockIcon lock="report.cheques" /></TabsTrigger>}
         </TabsList>
 
-        <TabsContent value="purchases" className="space-y-3">
+        {/* The print stylesheet hides everything outside this box. */}
+        <div id="report-print-area" className="space-y-4">
+        <div className="hidden print:block mb-4">
+          <PrintShopHeading name={currentShop.name} logoClassName="block max-h-[20mm] max-w-[60mm] object-contain mb-1">
+            <h2 className="text-2xl font-bold">{currentShop.name}</h2>
+          </PrintShopHeading>
+          <p className="text-sm text-muted-foreground">Report · {fmtDate(range.from)} → {fmtDate(range.to)}</p>
+        </div>
+
+        <TabsContent value="purchases" className="space-y-3"><StoreLock lock="report.purchases">
           <div className="grid gap-3 sm:grid-cols-3">
             <KPI label="Bought in range" value={formatMoney(purchaseTotal, cur)} sub={`${purchases.length} part${purchases.length === 1 ? "y" : "ies"}`} />
             <KPI label="Pounds" value={purchaseLb ? String(round(purchaseLb)) : "—"} sub="on pound bills" />
@@ -233,9 +250,9 @@ export default function CraftReports() {
               </Table>
             )}
           </Card>
-        </TabsContent>
+        </StoreLock></TabsContent>
 
-        <TabsContent value="jobwork" className="space-y-3">
+        <TabsContent value="jobwork" className="space-y-3"><StoreLock lock="report.jobwork">
           <div className="grid gap-3 sm:grid-cols-2">
             <KPI label="Charged in range" value={formatMoney(jobWorkTotal, cur)} sub="net of nothing — deductions sit on the bill" />
             <KPI label="Kinds of work billed" value={String(new Set(jobWork.map((r) => r.process)).size)} />
@@ -277,9 +294,9 @@ export default function CraftReports() {
               </Table>
             )}
           </Card>
-        </TabsContent>
+        </StoreLock></TabsContent>
 
-        <TabsContent value="pending" className="space-y-3">
+        <TabsContent value="pending" className="space-y-3"><StoreLock lock="report.pending">
           <div className="grid gap-3 sm:grid-cols-3">
             <KPI
               label="Pieces at the factories"
@@ -350,9 +367,9 @@ export default function CraftReports() {
               </Table>
             )}
           </Card>
-        </TabsContent>
+        </StoreLock></TabsContent>
 
-        <TabsContent value="balances" className="space-y-3">
+        <TabsContent value="balances" className="space-y-3"><StoreLock lock="report.balances">
           <div className="grid gap-3 sm:grid-cols-2">
             <KPI label="Total owed" value={formatMoney(owed, cur)} sub={`${balances.filter((b) => b.balance > 0).length} parties`} />
             <KPI label="Parties on the books" value={String(balances.length)} />
@@ -403,13 +420,14 @@ export default function CraftReports() {
               </Table>
             )}
           </Card>
-        </TabsContent>
-        <TabsContent value="payroll"><ServerReport report={PayrollReportTab} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-        <TabsContent value="assets"><ServerReport report={AssetsReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-        <TabsContent value="accounts"><ServerReport report={AccountsReportTab} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+        </StoreLock></TabsContent>
+        <TabsContent value="payroll"><StoreLock lock="report.payroll"><ServerReport report={PayrollReportTab} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+        <TabsContent value="assets"><StoreLock lock="report.assets"><ServerReport report={AssetsReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+        <TabsContent value="accounts"><StoreLock lock="report.accounts"><ServerReport report={AccountsReportTab} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
         {currentShop.cheques_enabled && (
-          <TabsContent value="cheques"><ServerReport report={ChequesReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+          <TabsContent value="cheques"><StoreLock lock="report.cheques"><ServerReport report={ChequesReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
         )}
+        </div>
       </Tabs>
     </div>
   );

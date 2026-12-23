@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useShop } from "@/contexts/ShopContext";
 import { Card } from "@/components/ui/card";
 import { RowActions } from "@/components/RowActions";
-import { Plus, Receipt as ReceiptIcon, ChevronRight, Eye, Undo2, Trash2, Pencil, Truck, Search, X } from "lucide-react";
+import { Plus, Receipt as ReceiptIcon, ChevronRight, Eye, Undo2, Trash2, Pencil, Truck, Search, X, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,7 +30,9 @@ import { usePageMeta } from "@/hooks/usePageMeta";
 import { useLocalStore } from "@/hooks/useLocalStore";
 import { deleteLocal, notifyChange } from "@/lib/localDb";
 import { voidSaleLocally } from "@/lib/voidSaleLocal";
-import { syncNow } from "@/lib/syncEngine";
+import { pushNow, syncNow } from "@/lib/syncEngine";
+import { isOnline, withinDeadline } from "@/lib/connectivity";
+import type { ManualSaleProduct } from "@/lib/manual-sale";
 import { DeliveryOrderDialog, type DeliveryOrderInput, type DeliveryOrderRow, type DeliveryOrdersApi } from "@/components/DeliveryOrderDialog";
 import type { OrderSlipDto } from "@/lib/order-slip";
 import { ManualSaleDialog, type ManualSaleApi } from "@/components/ManualSaleDialog";
@@ -38,6 +40,13 @@ import { EditSaleDialog, type EditableSale, type EditableProduct } from "@/compo
 import { soldAs, formatSoldQuantity } from "@/lib/sale-units";
 import { useAddNew } from "@/hooks/useAddNew";
 import { DateInput } from "@/components/DateInput";
+import { startRange } from "@/lib/default-range";
+import { presetRange } from "@/lib/analytics-window";
+import { BillProfitText } from "@/components/BillProfitText";
+import { useStoreLocks } from "@/components/security/StoreLock";
+import { useProfitBasis } from "@/hooks/useProfitBasis";
+import { billProfit, type BillProfit } from "@/lib/bill-profit";
+import { BILL_PROFIT_LOCK } from "@/lib/store-locks";
 import { fmtDateTime } from "@/lib/date-format";
 
 /**
@@ -73,6 +82,7 @@ interface Sale {
   id: string;
   receipt_number: string | null;
   customer_name?: string | null;
+  salesman_name?: string | null;
   total: number;
   payment_method: string;
   payments?: { account_name: string; amount: number }[];
@@ -96,11 +106,19 @@ interface Sale {
  */
 const manualSaleApi: ManualSaleApi = {
   products: async () => {
-    const rows = await rpc<Array<{ id: string; name: string; price: number; barcode: string | null }>>("loadPosProductsAction");
-    return rows.map((p) => ({ id: p.id, name: p.name, price: Number(p.price), barcode: p.barcode }));
+    const rows = await rpc<ManualSaleProduct[]>("loadPosProductsAction");
+    return rows.map((p) => ({ id: p.id, name: p.name, price: Number(p.price), barcode: p.barcode, variants: p.variants }));
   },
   accounts: () => rpc("listAccountOptionsAction"),
-  submit: (input) => rpc("completeSaleAction", input),
+  submit: async (input) => {
+    if (!isOnline()) return { ok: false, error: "Recording an older sale needs a connection. Try again when you're online." };
+    // A customer or car added a moment ago may still be only on this till.
+    await withinDeadline(pushNow().catch(() => { /* the server says so if it's missing */ }), 8000);
+    return rpc("completeSaleAction", input);
+  },
+  lastVisit: async (id) =>
+    (await rpc<{ last_visit: { visitor_name: string | null; phone: string | null } | null } | null>("vehicleDetailsAction", id))?.last_visit ?? null,
+  saveVehicle: (input) => rpc("saveOilChangeAction", input),
 };
 
 /**
@@ -122,11 +140,11 @@ export default function Sales() {
   const [manualOpen, setManualOpen] = useState(false);
   usePageMeta({ title: "Sales History — UCU", description: "Browse past sales, view receipts, filter by date and export to CSV.", path: "/sales" });
   const { t } = useTranslation();
-  const { currentShop, role } = useShop();
+  const { currentShop, role, hasPerm } = useShop();
   const formatMoney = useFormatMoney();
-  const canReturn = role === "owner" || role === "manager";
+  const canReturn = hasPerm("returns", "create");
   // Correcting a mistyped bill is a manager's job, same as voiding a purchase.
-  const canEdit = role === "owner" || role === "manager";
+  const canEdit = hasPerm("sales", "edit");
   const [editSale, setEditSale] = useState<EditableSale | null>(null);
   const [editProducts, setEditProducts] = useState<EditableProduct[]>([]);
   const canDelete = role === "owner";
@@ -147,6 +165,7 @@ export default function Sales() {
   const { data: allSaleItems, loading: itemsLoading } = useLocalStore<any>("sale_items", currentShop?.id);
   const { data: allOilChanges, loading: oilLoading } = useLocalStore<any>("oil_changes", currentShop?.id);
   const { data: allReturns } = useLocalStore<any>("sale_returns", currentShop?.id);
+  const { data: allReturnItems } = useLocalStore<any>("sale_return_items", currentShop?.id);
   // A cached sale row only has the legacy single payment_method, so the tender
   // lines (and the account names) are joined on from their own tables.
   const { data: allPayments } = useLocalStore<any>("sale_payments", currentShop?.id);
@@ -169,8 +188,11 @@ export default function Sales() {
     ).map((s) => {
       const items = allSaleItems.filter((i: any) => i.sale_id === s.id);
       const totalQty = items.reduce((sum: number, it: any) => sum + Number(it.quantity || 0), 0);
-      const saleReturns = allReturns.filter((r: any) => r.sale_id === s.id);
-      const returnedQty = saleReturns.reduce((sum: number, r: any) => sum + Number(r.quantity || 0), 0);
+      // How much came back is on the return's LINES; the return itself has no quantity.
+      const returnIds = new Set(allReturns.filter((r: any) => r.sale_id === s.id).map((r: any) => r.id));
+      const returnedQty = returnIds.size
+        ? allReturnItems.filter((i: any) => returnIds.has(i.return_id)).reduce((sum: number, i: any) => sum + Number(i.quantity || 0), 0)
+        : 0;
       let returnStatus: ReturnStatus = "none";
       if (returnedQty > 0) returnStatus = returnedQty >= totalQty ? "full" : "partial";
       const payments = allPayments
@@ -194,12 +216,12 @@ export default function Sales() {
         has_oil_change: oilSaleIds.has(s.id),
       };
     });
-  }, [allSalesRaw, allSaleItems, allReturns, allPayments, allAccounts, allParties, allLegacyCustomers, oilSaleIds]);
+  }, [allSalesRaw, allSaleItems, allReturns, allReturnItems, allPayments, allAccounts, allParties, allLegacyCustomers, oilSaleIds]);
 
-  // The list opens on today. A shop that has been trading a while has
-  // thousands of bills and the counter almost always wants the current day;
-  // anything older is one date change away.
-  const [range, setRange] = useState(() => dayRange(0));
+  // The list opens on today, unless the shop chose another start (Settings →
+  // Shop). A shop that has been trading a while has thousands of bills and the
+  // counter almost always wants the current day.
+  const [range, setRange] = useState(() => startRange(dayRange(0)));
   /** What's typed in the search box, and the settled value the list filters on. */
   const [searchText, setSearchText] = useState("");
   const [query, setQuery] = useState("");
@@ -222,7 +244,7 @@ export default function Sales() {
       return allSales.filter((s: any) =>
         String(s.receipt_number ?? "").toLowerCase().includes(bill) ||
         has(s.customer_name) || has(s.customer_phone) ||
-        has(s.patient_name) || has(s.patient_phone) || has(s.notes) ||
+        has(s.patient_name) || has(s.patient_phone) || has(s.notes) || has(s.salesman_name) ||
         (s.sale_items ?? []).some((i: any) => has(i.product_name)),
       );
     }
@@ -255,6 +277,23 @@ export default function Sales() {
     return inRange.slice(0, page * pageSize);
   }, [inRange, page, pageSize]);
 
+  // Profit per bill: for those who may see it, and behind the owner's code when
+  // the margin is locked (Settings → Security).
+  const locks = useStoreLocks();
+  const canProfit = hasPerm("profit", "view");
+  const profitClosed = locks.isClosed(BILL_PROFIT_LOCK);
+  const basis = useProfitBasis(currentShop?.id);
+  const profits = useMemo(() => {
+    const map = new Map<string, BillProfit>();
+    if (!basis || !canProfit || profitClosed) return map;
+    for (const s of sales) {
+      map.set(s.id, billProfit(
+        { total: s.total, tax: s.tax, items: s.sale_items, returns: basis.returns.get(s.id) },
+        basis.costs, basis.serviceIds,
+      ));
+    }
+    return map;
+  }, [sales, basis, canProfit, profitClosed]);
 
   const cur = currentShop?.currency ?? "USD";
 
@@ -281,6 +320,8 @@ export default function Sales() {
     setEditSale({
       id: sale.id,
       receipt_number: sale.receipt_number,
+      subtotal: Number((sale as { subtotal?: number }).subtotal ?? 0),
+      total: Number((sale as { total?: number }).total ?? 0),
       discount: Number((sale as { discount?: number }).discount ?? 0),
       amount_paid: Number((sale as { amount_paid?: number }).amount_paid ?? 0),
       payment_method: String(sale.payment_method ?? "cash"),
@@ -300,6 +341,10 @@ export default function Sales() {
         })),
       created_at: (sale as { created_at?: string | null }).created_at ?? null,
       order_type: (sale as { order_type?: string | null }).order_type ?? null,
+      salesman_id: (sale as { salesman_id?: string | null }).salesman_id ?? null,
+      salesman_name: sale.salesman_name ?? null,
+      commission_type: (sale as { commission_type?: string | null }).commission_type ?? null,
+      commission_rate: Number((sale as { commission_rate?: number | string | null }).commission_rate ?? 0),
       items: sale.sale_items.map((it) => ({
         product_id: (it as { product_id?: string | null }).product_id ?? null,
         variant_id: (it as { variant_id?: string | null }).variant_id ?? null,
@@ -391,6 +436,7 @@ export default function Sales() {
     downloadCsv(`sales-${new Date().toISOString().slice(0, 10)}`, rows, [
       { header: "Receipt", value: (r) => orderNumberLabel(r.receipt_number) },
       { header: "Customer", value: (r) => r.customer_name ?? "" },
+      ...(currentShop?.salesmen_enabled || rows.some((r) => r.salesman_name) ? [{ header: "Salesman", value: (r: Sale) => r.salesman_name ?? "" }] : []),
       { header: "Order type", value: (r) => orderTypeLabel(currentShop, r.order_type) },
       { header: "Oil change", value: (r) => (isOilChangeBill(r) ? "Yes" : "") },
       { header: "Paid", value: (r) => PAYMENT_LABELS[paymentStatus(r.total, r.amount_paid ?? 0)] },
@@ -399,6 +445,10 @@ export default function Sales() {
       { header: "Payment", value: (r) => (r.payments?.length ? r.payments.map((p) => `${p.account_name} ${p.amount}`).join(" | ") : r.payment_method) },
       { header: "Balance due", value: (r) => ((r.balance_due ?? 0) > 0 ? (r.balance_due ?? 0).toFixed(2) : "") },
       { header: "Total", value: (r) => r.total },
+      ...(profits.size ? [
+        { header: "Profit", value: (r: Sale) => profits.get(r.id)?.profit.toFixed(2) ?? "" },
+        { header: "Profit %", value: (r: Sale) => profits.get(r.id)?.percent ?? "" },
+      ] : []),
       { header: "Status", value: (r) => r.returnStatus },
     ]);
     toast.success(t("bulk.exported", { count: rows.length }));
@@ -489,6 +539,7 @@ export default function Sales() {
             <Button variant="outline" size="sm" onClick={() => { setPage(1); setRange(dayRange(1)); }}>Yesterday</Button>
             <Button variant="outline" size="sm" onClick={() => { setPage(1); setRange(lastDays(7)); }}>Last 7 days</Button>
             <Button variant="outline" size="sm" onClick={() => { setPage(1); setRange(lastDays(30)); }}>Last 30 days</Button>
+            <Button variant="outline" size="sm" onClick={() => { setPage(1); setRange(presetRange("month")); }}>This month</Button>
             <Button variant="ghost" size="sm" onClick={() => { setPage(1); setRange({ from: "", to: "" }); }}>All time</Button>
           </div>
         </div>
@@ -529,6 +580,11 @@ export default function Sales() {
                 aria-label="select all"
               />
               <span className="text-xs text-muted-foreground">{t("common.select")}</span>
+              {profitClosed && canProfit && (
+                <Button variant="outline" size="sm" className="ms-auto h-7" onClick={() => void locks.unlock("the profit on each bill", true)}>
+                  <Lock className="size-3.5 me-1.5" /> Show profit
+                </Button>
+              )}
             </div>
             <ul className="divide-y">
               {sales.map((s) => (
@@ -569,13 +625,17 @@ export default function Sales() {
                         {s.payments?.length
                           ? s.payments.map((p) => `${p.account_name} ${formatMoney(p.amount, cur)}`).join(" · ")
                           : s.payment_method}
+                        {s.salesman_name && <> · Salesman: {s.salesman_name}</>}
                         {(s.balance_due ?? 0) > 0 && (
                           <span className="text-warning font-medium"> · {formatMoney(s.balance_due ?? 0, cur)} on ledger</span>
                         )}
                       </div>
                     </button>
-                    <div className={`text-lg font-bold tabular-nums ${s.returnStatus === "full" ? "line-through text-muted-foreground" : ""}`}>
-                      {formatMoney(s.total, cur)}
+                    <div className="text-end">
+                      <div className={`text-lg font-bold tabular-nums ${s.returnStatus === "full" ? "line-through text-muted-foreground" : ""}`}>
+                        {formatMoney(s.total, cur)}
+                      </div>
+                      <BillProfitText label="Profit" value={profits.get(s.id)} formatMoney={(n) => formatMoney(n, cur)} />
                     </div>
                     <RowActions
                       actions={[

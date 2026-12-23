@@ -15,6 +15,7 @@ import { TrendingUp, DollarSign, ShoppingCart, Users, Lightbulb, BookOpen, Alert
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { format, eachDayOfInterval } from "date-fns";
 import { DateInput } from "@/components/DateInput";
+import { startRange } from "@/lib/default-range";
 import { fmtDate } from "@/lib/date-format";
 import { ANALYTICS_PRESETS, analyticsWindow, chartBucket, daysIn, localDay, matchingPreset, parseDay, presetRange, type AnalyticsPreset } from "@/lib/analytics-window";
 import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
@@ -33,7 +34,7 @@ export default function Analytics() {
   const formatMoney = useFormatMoney();
   const perms = usePermissions();
   // Local days (lib/analytics-window): Today / 7 / 30 / 90 days / this month, or any From–To.
-  const [range, setRange] = useState<{ from: string; to: string }>(() => presetRange("30d"));
+  const [range, setRange] = useState<{ from: string; to: string }>(() => startRange(presetRange("30d")));
   /** The shop's oldest record, which "All" starts from — read from the local store, so it works offline. */
   const [firstDay, setFirstDay] = useState<string | null>(null);
   const loadFirstDay = async (): Promise<string | null> => {
@@ -42,7 +43,7 @@ export default function Analytics() {
     const [s, p, e] = await Promise.all([
       getAll<any>("sales", shopId),
       getAll<any>("purchases", shopId),
-      perms.canManageExpenses ? getAll<any>("expenses", shopId) : Promise.resolve([] as any[]),
+      perms.can("expenses", "view") ? getAll<any>("expenses", shopId) : Promise.resolve([] as any[]),
     ]);
     let first: string | null = null;
     const take = (day: string) => { if (DAY.test(day) && (!first || day < first)) first = day; };
@@ -102,7 +103,7 @@ export default function Analytics() {
         getAll<any>("sales", shopId),
         getAll<any>("sale_items", shopId),
         getAll<any>("products", shopId),
-        perms.canManageExpenses ? getAll<any>("expenses", shopId) : Promise.resolve([] as any[]),
+        perms.can("expenses", "view") ? getAll<any>("expenses", shopId) : Promise.resolve([] as any[]),
         getAll<any>("suppliers", shopId),
         getAll<any>("purchase_items", shopId),
         getAll<any>("sale_returns", shopId),
@@ -154,7 +155,7 @@ export default function Analytics() {
       setCustomerCount(allCustomers.filter((p: any) => p.is_customer && !p.is_archived).length);
 
       // Payroll isn't synced locally — fetch it online (0 when offline).
-      if (perms.canManageExpenses && navigator.onLine) {
+      if (perms.can("expenses", "view") && navigator.onLine) {
         // The action counts days back from today, so ask from the window's
         // first day and trim anything after its last.
         try {
@@ -187,7 +188,7 @@ export default function Analytics() {
       setLoaded(true);
     })();
     return () => { stale = true; };
-  }, [currentShop, from, to, perms.canManageExpenses]);
+  }, [currentShop, from, to, perms.can("expenses", "view")]);
 
   const cur = currentShop?.currency ?? "USD";
 

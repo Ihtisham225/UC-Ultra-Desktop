@@ -16,7 +16,12 @@ import { RowActions } from "@/components/RowActions";
 import { UserPlus, Trash2, KeyRound, ShieldCheck, Plus, Copy, Ban, CheckCircle2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ConfirmDialog";
-import { MODULES, ACTIONS, MODULE_LABEL, ACTION_LABEL, ACTION_HINT, type Module, type Action, moduleSupportsAction, MODULE_HINT } from "@/lib/permissions";
+import { ACTIONS, type Module, type Action, moduleSupportsAction } from "@/lib/permissions";
+import { RolePermissionGrid } from "@/components/RolePermissionGrid";
+import { isOil } from "@/lib/oil";
+import { isCafe } from "@/lib/cafe";
+import { isHandicraft } from "@/lib/handicraft";
+import { isHospital } from "@/lib/hospital";
 import { useAddNew } from "@/hooks/useAddNew";
 
 type Member = { user_id: string; role: "owner" | "manager" | "cashier"; disabled: boolean; display_name: string | null };
@@ -27,6 +32,14 @@ type URA = { user_id: string; role_id: string };
 export default function Staff() {
   const { user } = useAuth();
   const { currentShop, role: myRole } = useShop();
+  /** Which pages this store has, so the role editor only lists those. */
+  const features = {
+    oil: isOil(currentShop), cafe: isCafe(currentShop), craft: isHandicraft(currentShop),
+    lab: !!currentShop?.lab_tests_enabled, investors: !!currentShop?.investors_enabled,
+    cheques: !!currentShop?.cheques_enabled, daybook: !!currentShop?.daybook_enabled,
+    onlineStore: !!currentShop?.online_store,
+    hospital: isHospital(currentShop), attendance: !!currentShop?.attendance_enabled,
+  };
   const { confirm, dialog: confirmDialog } = useConfirm();
 
   const [members, setMembers] = useState<Member[]>([]);
@@ -382,48 +395,12 @@ export default function Staff() {
               <Input value={roleName} onChange={(e) => setRoleName(e.target.value)} disabled={editingRole?.is_system} />
               {editingRole?.is_system && <p className="text-xs text-muted-foreground">System role name can't be changed, but permissions are editable.</p>}
             </div>
-            <div className="border rounded-lg overflow-x-auto max-h-[55vh] overflow-y-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/40 sticky top-0">
-                  <tr>
-                    <th className="text-left px-3 py-2">Module</th>
-                    {ACTIONS.map((a) => (
-                      <th key={a} className="px-3 py-2 text-center" title={ACTION_HINT[a]}>{ACTION_LABEL[a]}</th>
-                    ))}
-                    <th className="px-3 py-2 text-center">All</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {MODULES.map((m) => (
-                    <tr key={m}>
-                      <td className="px-3 py-2 font-medium">
-                        {MODULE_LABEL[m]}
-                        {MODULE_HINT[m] && (
-                          <span className="block text-xs font-normal text-muted-foreground">{MODULE_HINT[m]}</span>
-                        )}
-                      </td>
-                      {ACTIONS.map((a) => (
-                        <td key={a} className="px-3 py-2 text-center">
-                          {/* Some modules have only one thing to permit — see
-                              moduleSupportsAction (Profit & cost is view-only). */}
-                          {moduleSupportsAction(m, a) ? (
-                            <Checkbox
-                              checked={roleMatrix.has(`${m}:${a}`)}
-                              onCheckedChange={() => toggleCell(m, a)}
-                            />
-                          ) : (
-                            <span className="text-muted-foreground/40">—</span>
-                          )}
-                        </td>
-                      ))}
-                      <td className="px-3 py-2 text-center">
-                        <Button type="button" size="sm" variant="ghost" onClick={() => toggleRow(m)}>Toggle</Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <RolePermissionGrid
+              matrix={roleMatrix}
+              features={features}
+              onToggleCell={toggleCell}
+              onToggleRow={toggleRow}
+            />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpenRole(false)}>Cancel</Button>

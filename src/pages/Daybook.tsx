@@ -1,3 +1,4 @@
+import { partyNumberLabel } from "@/lib/party-number";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { isHandicraft } from "@/lib/handicraft";
@@ -35,6 +36,7 @@ import type {
 } from "@/lib/daybookTypes";
 import { useAddNew } from "@/hooks/useAddNew";
 import { DateInput } from "@/components/DateInput";
+import { startRange } from "@/lib/default-range";
 import { fmtDate } from "@/lib/date-format";
 
 /**
@@ -96,7 +98,7 @@ export default function Daybook() {
   const formatMoney = useFormatMoney();
   const { confirm, dialog: confirmDialog } = useConfirm();
 
-  const canManage = perms.canManagePurchases;
+  const canManage = perms.can("daybook", "create") || perms.can("daybook", "edit");
   const currency = currentShop?.currency ?? "PKR";
 
   const [parties, setParties] = useState<PartyOption[]>([]);
@@ -124,8 +126,9 @@ export default function Daybook() {
   useEffect(() => {
     const d = format(new Date(), "yyyy-MM-dd");
     setToday(d);
-    setFrom(d);
-    setTo(d);
+    const start = startRange({ from: d, to: d });
+    setFrom(start.from);
+    setTo(start.to);
   }, []);
 
   const [party, setParty] = useState(ALL);
@@ -438,7 +441,7 @@ export default function Daybook() {
                 <SelectContent>
                   <SelectItem value={ALL}>Everyone on the register</SelectItem>
                   {parties.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                    <SelectItem key={p.id} value={p.id}>{p.name} {partyNumberLabel(p.party_number)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>

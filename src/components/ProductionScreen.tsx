@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { DateInput } from "@/components/DateInput";
+import { startRange } from "@/lib/default-range";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useShop } from "@/contexts/ShopContext";
 import { formatMoney, formatQty } from "@/lib/format";
@@ -44,7 +45,11 @@ export function ProductionScreen({ api, canEdit }: { api: ProductionApi; canEdit
   // Dates are read after mount — today isn't knowable at render time on the server.
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  useEffect(() => { setFrom(monthStart()); setTo(localDay()); }, []);
+  useEffect(() => {
+    const start = startRange({ from: monthStart(), to: localDay() });
+    setFrom(start.from);
+    setTo(start.to);
+  }, []);
 
   const [runs, setRuns] = useState<ProductionRunDto[]>([]);
   const [loading, setLoading] = useState(true);

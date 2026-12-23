@@ -27,7 +27,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { RowActions } from "@/components/RowActions";
-import { ArrowDownLeft, ArrowUpRight, Pencil, Plus, Trash2, Wallet, Eye, TrendingUp, TrendingDown, MessageCircle, Upload, Printer, ReceiptText, BookOpen } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Pencil, Plus, Trash2, Wallet, Eye, TrendingUp, TrendingDown, MessageCircle, Upload, Printer, ReceiptText, BookOpen, HandCoins } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -47,7 +47,6 @@ import { AccountPicker } from "@/components/AccountPicker";
 import { PaymentReceiptDialog } from "@/components/PaymentReceiptDialog";
 import { PurchaseReceiptDialog } from "@/components/PurchaseReceiptDialog";
 import type { PurchaseSlip } from "@/lib/purchase-receipt";
-import { printThermalHtml } from "@/lib/printThermal";
 import { PersonLedgerDialog } from "@/components/PersonLedgerDialog";
 import { EditLedgerEntryDialog, type EditableLedgerEntry, type LedgerEntryEdit } from "@/components/EditLedgerEntryDialog";
 import type { PaymentReceiptDto } from "@/lib/payment-receipt";
@@ -57,7 +56,13 @@ import { useAddNew } from "@/hooks/useAddNew";
 import { useDaybookHandoff } from "@/hooks/useDaybookHandoff";
 import type { DaybookEntryDto } from "@/lib/daybookTypes";
 import { DateInput } from "@/components/DateInput";
+import { ALL_DATES, startRange } from "@/lib/default-range";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
+import { partyNumberLabel, partyNumberMatches } from "@/lib/party-number";
+import { areaOf } from "@/lib/party-location";
+import { QuickCollectDialog } from "@/components/QuickCollectDialog";
+import type { CollectEntry, CollectPerson, CollectResult } from "@/lib/quick-collect";
+import { sideOf } from "@/lib/quick-collect";
 
 /** Longest a payment waits for its receipt number before the slip opens. */
 const RECEIPT_WAIT_MS = 6_000;
@@ -74,6 +79,10 @@ interface Debt {
   direction: Direction;
   person_name: string;
   party_id: string | null;
+  /** Their ID in this shop — joined from the party row, not stored here. */
+  party_number?: number | null;
+  /** Where they are (lib/party-location). */
+  area?: string;
   phone: string | null;
   amount: number;
   paid_amount: number;
@@ -196,7 +205,7 @@ export default function Debts() {
   const { user } = useAuth();
   const perms = usePermissions();
   const formatMoney = useFormatMoney();
-  const canManage = perms.canManageExpenses; // owner/manager
+  const canManage = perms.can("debts", "create") || perms.can("debts", "edit");
 
   const { data: rawDebts, loading: debtsLoading } = useLocalStore<Debt>("debts", currentShop?.id);
   const { data: allPayments } = useLocalStore<DebtPayment>("debt_payments", currentShop?.id);
@@ -209,7 +218,9 @@ export default function Debts() {
    * with the server's own rule — cash plus written-off discount, kind
    * "payment" only — and the two therefore always agree once the push lands.
    */
+  const { data: parties } = useLocalStore<{ id: string; party_number?: number | null; city?: string | null; address?: string | null }>("suppliers", currentShop?.id);
   const items: Debt[] = useMemo(() => {
+    const partyOf = new Map(parties.map((p) => [p.id, p]));
     const byDebt = new Map<string, DebtPayment[]>();
     for (const p of allPayments) {
       const arr = byDebt.get(p.debt_id) ?? [];
@@ -219,19 +230,24 @@ export default function Debts() {
     return [...rawDebts]
       .map((d) => ({
         ...d,
+        party_number: d.party_id ? partyOf.get(d.party_id)?.party_number ?? null : null,
+        area: d.party_id && partyOf.has(d.party_id) ? areaOf(partyOf.get(d.party_id)!) : "",
         paid_amount: derivePaidAmount(byDebt.get(d.id) ?? []),
       }))
       .sort(
         (a, b) => new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime(),
       );
-  }, [rawDebts, allPayments]);
+  }, [rawDebts, allPayments, parties]);
   const loading = debtsLoading;
   const [filter, setFilter] = useState<"all" | Direction>("all");
   const [search, setSearch] = useState("");
   // Global search lands here with `?q=<name>`: search the ledger for them.
-  useLandingParams(["q"] as const, ({ q }) => { if (q) setSearch(q); });
+  useLandingParams(["q"] as const, ({ q }) => {
+    // Looked up by name: their account shows whenever it last moved.
+    if (q) { setSearch(q); setRange(ALL_DATES); }
+  });
   /** Accounts with an entry or a payment in these days; both empty = everything. */
-  const [range, setRange] = useState<{ from: string; to: string }>({ from: "", to: "" });
+  const [range, setRange] = useState<{ from: string; to: string }>(() => startRange(ALL_DATES));
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Debt | null>(null);
@@ -318,6 +334,8 @@ export default function Debts() {
   const [ledgerKey, setLedgerKey] = useState<string | null>(null);
   const detailsGroup = useMemo(() => groups.find((g) => g.key === detailsKey) ?? null, [groups, detailsKey]);
   const [importOpen, setImportOpen] = useState(false);
+  /** Bulk payments: many people on one sheet, receiving or paying. */
+  const [collectOpen, setCollectOpen] = useState(false);
 
   const cur = currentShop?.currency ?? "USD";
 
@@ -421,6 +439,7 @@ export default function Debts() {
       if (search) {
         const s = search.toLowerCase();
         const hit =
+          partyNumberMatches(g.debts[0]?.party_number, s) ||
           g.person_name.toLowerCase().includes(s) ||
           (g.phone ?? "").toLowerCase().includes(s) ||
           g.debts.some(
@@ -588,6 +607,7 @@ export default function Debts() {
 
     const theirs = groups.filter((g) => g.party_id === partyId);
     if (name) setSearch(name);
+    setRange(ALL_DATES);
     // Their open account first; the one facing the way their role usually runs breaks a tie.
     const usual: Direction = role === "supplier" ? "i_owe" : "owed_to_me";
     const pick = [...theirs].sort((a, b) =>
@@ -683,6 +703,152 @@ export default function Debts() {
     await load();
   };
 
+  /**
+   * One person's payment, written to this till: the receipt, the overpaid
+   * excess (if any) and one settlement row per bill, oldest first — the same
+   * split the server makes online. Used by a single payment and by the Bulk
+   * payments sheet, so the two can't drift apart.
+   *
+   * The money account and the recalculated balance are the server's job when
+   * these rows are pushed; the terminal only records that the money came in, so
+   * the counter can take payment with no connection.
+   */
+  const writePayment = async (a: {
+    group: LedgerGroup<Debt>;
+    amount: number;
+    discount: number;
+    account_id: string | null;
+    payment_date: string;
+    notes: string | null;
+    receipt_id: string;
+    /** When it was taken; receipts are numbered in this order. */
+    now: string;
+  }) => {
+    if (!currentShop || !user) throw new Error("No store is open");
+    const { group, amount, discount, now } = a;
+    const remaining = group.remaining;
+    // Cash beyond what is owed opens a row the other way (see splitOverpayment).
+    const { settle, excess } = splitOverpayment(remaining, amount, discount);
+    const parts = settle + discount > 0
+      ? allocateSettlement(
+          group.debts.map((d) => ({ id: d.id, created_at: d.created_at, remaining: getRemainingAmount(d) })),
+          settle,
+          discount,
+        )
+      : [];
+    // The receipt the customer walks away with — one per payment, however many
+    // bills it covers. The server gives it its number when it lands.
+    const holder = group.debts[group.debts.length - 1];
+    const account = a.account_id
+      ? await getById<{ name?: string }>("money_accounts", a.account_id).catch(() => null)
+      : null;
+    await upsertLocal(
+      "payment_receipts",
+      {
+        id: a.receipt_id,
+        shop_id: currentShop.id,
+        receipt_number: null,
+        party_id: holder.party_id ?? null,
+        person_name: group.person_name,
+        phone: holder.phone ?? null,
+        direction: group.direction,
+        amount,
+        discount,
+        account_id: a.account_id,
+        method: account?.name ?? null,
+        balance_before: Math.round(remaining * 100) / 100,
+        balance_after: Math.round((remaining - amount - discount) * 100) / 100,
+        payment_date: a.payment_date,
+        notes: a.notes,
+        created_by: user.id,
+        created_at: now,
+        updated_at: now,
+      },
+      true,
+    );
+    // The overpaid excess: a khata row facing the other way. Its money is
+    // booked by the server when the row is pushed (advance_account_id), the
+    // same as online — the terminal never writes account rows itself.
+    if (excess > 0) {
+      await upsertLocal(
+        "debts",
+        {
+          id: uuid(),
+          shop_id: currentShop.id,
+          created_by: user.id,
+          direction: oppositeDirection(group.direction as Direction),
+          person_name: holder.person_name,
+          phone: holder.phone ?? null,
+          party_id: holder.party_id ?? null,
+          amount: excess,
+          paid_amount: 0,
+          currency: currentShop.currency ?? null,
+          status: "open",
+          advance_account_id: a.account_id,
+          due_date: null,
+          notes: `Paid ${currentShop.currency ?? ""} ${excess.toLocaleString()} more than was owed on ${fmtDate(a.payment_date)}`.replace("  ", " ") +
+            (a.notes ? ` — ${a.notes}` : ""),
+          created_at: now,
+          updated_at: now,
+        },
+        true,
+      );
+      notifyChange("debts");
+    }
+    for (const part of parts) {
+      await upsertLocal(
+        "debt_payments",
+        {
+          id: uuid(),
+          shop_id: currentShop.id,
+          debt_id: part.debt_id,
+          created_by: user.id,
+          kind: "payment",
+          amount: part.amount,
+          discount: part.discount,
+          payment_date: a.payment_date,
+          account_id: a.account_id,
+          notes: a.notes,
+          receipt_id: a.receipt_id,
+          created_at: now,
+        },
+        true,
+      );
+    }
+  };
+
+  /** Every account, to receive and to pay, for the Bulk payments sheet. */
+  const collectPeople = useMemo<CollectPerson[]>(
+    () => groups.map((g) => ({
+      key: g.key, side: sideOf(g.direction), name: g.person_name, phone: g.phone, party_number: g.debts[0]?.party_number ?? null,
+      area: g.debts.find((d) => d.area)?.area ?? "", remaining: g.remaining,
+    })),
+    [groups],
+  );
+
+  /** The sheet's payments, written here at once and uploaded together — so it works offline too. */
+  const saveCollected = async (entries: CollectEntry[], sheet: { payment_date: string; notes: string | null }): Promise<CollectResult[]> => {
+    const byKey = new Map(groups.map((g) => [g.key, g]));
+    const at = Date.now();
+    const results: CollectResult[] = [];
+    for (const [i, e] of entries.entries()) {
+      const group = byKey.get(e.key);
+      try {
+        if (!group) throw new Error("This ledger is no longer on this till. Refresh and try again.");
+        await writePayment({
+          group, amount: e.amount, discount: e.discount, account_id: e.account_id, ...sheet,
+          receipt_id: e.request_id, now: new Date(at + i).toISOString(),
+        });
+        results.push({ key: e.key, ok: true, receipt_id: e.request_id });
+      } catch (err) {
+        results.push({ key: e.key, ok: false, error: err instanceof Error ? err.message : "Could not be saved" });
+      }
+    }
+    notifyChange("debt_payments");
+    void pushNow().catch(() => {});
+    return results;
+  };
+
   const savePayment = async () => {
     if (!currentShop || !user || !selectedGroup) return;
     // A cheque settles the khata now; its money reaches an account only when it
@@ -747,135 +913,43 @@ export default function Debts() {
       return toast.error("The discount can't be more than the remaining balance");
     }
 
-    const remainingOf = (d: Debt) => getRemainingAmount(d);
-    // A payment is spread across the person's bills, oldest first, as one
-    // settlement row per bill — the same split the server makes online, so
-    // each bill's balance (and what its edit or void reverses) stays its own.
-    let parts: { debt_id: string; amount: number; discount: number }[];
-    /** Cash beyond what is owed — opens a row the other way (see splitOverpayment). */
-    let excess = 0;
-    try {
-      if (paymentForm.kind === "payment") {
-        const split = splitOverpayment(remaining, amount, discount);
-        excess = split.excess;
-        parts = split.settle + discount > 0
-          ? allocateSettlement(
-              selectedGroup.debts.map((d) => ({ id: d.id, created_at: d.created_at, remaining: remainingOf(d) })),
-              split.settle,
-              discount,
-            )
-          : [];
-      } else {
-        const target = increaseTarget(selectedGroup.debts, remainingOf);
-        if (!target) return toast.error("This ledger has no bills");
-        parts = [{ debt_id: target.id, amount, discount: 0 }];
-      }
-    } catch (e) {
-      return toast.error(e instanceof Error ? e.message : "Failed");
-    }
+    const target = paymentForm.kind === "increase" ? increaseTarget(selectedGroup.debts, (d: Debt) => getRemainingAmount(d)) : null;
+    if (paymentForm.kind === "increase" && !target) return toast.error("This ledger has no bills");
 
     setPaymentSaving(true);
-    // The money account and the recalculated balance are the server's job when
-    // these rows are pushed; the terminal only records that the money came in,
-    // so the counter can take payment with no connection.
     let receiptId: string | null = null;
     try {
       const now = new Date().toISOString();
-      // The receipt the customer walks away with — one per payment, however
-      // many bills it covers. Written here with the payment so it works
-      // offline; the server gives it its number when it lands.
-      if (paymentForm.kind === "payment") {
-        const holder = selectedGroup.debts[selectedGroup.debts.length - 1];
-        const account = payAccountId
-          ? await getById<{ name?: string }>("money_accounts", payAccountId).catch(() => null)
-          : null;
-        receiptId = uuid();
-        await upsertLocal(
-          "payment_receipts",
-          {
-            id: receiptId,
-            shop_id: currentShop.id,
-            receipt_number: null,
-            party_id: holder.party_id ?? null,
-            person_name: selectedGroup.person_name,
-            phone: holder.phone ?? null,
-            direction: selectedGroup.direction,
-            amount,
-            discount,
-            account_id: payAccountId || null,
-            method: account?.name ?? null,
-            balance_before: Math.round(remaining * 100) / 100,
-            balance_after: Math.round((remaining - amount - discount) * 100) / 100,
-            payment_date: paymentForm.payment_date,
-            notes: paymentForm.notes.trim() || null,
-            created_by: user.id,
-            created_at: now,
-            updated_at: now,
-          },
-          true,
-        );
-      }
-      // The overpaid excess: a khata row facing the other way. Its money is
-      // booked by the server when the row is pushed (advance_account_id), the
-      // same as online — the terminal never writes account rows itself.
-      if (excess > 0) {
-        const last = selectedGroup.debts[selectedGroup.debts.length - 1];
-        await upsertLocal(
-          "debts",
-          {
-            id: uuid(),
-            shop_id: currentShop.id,
-            created_by: user.id,
-            direction: oppositeDirection(selectedGroup.direction as Direction),
-            person_name: last.person_name,
-            phone: last.phone ?? null,
-            party_id: last.party_id ?? null,
-            amount: excess,
-            paid_amount: 0,
-            currency: currentShop.currency ?? null,
-            status: "open",
-            advance_account_id: payAccountId || null,
-            due_date: null,
-            notes: `Paid ${currentShop.currency ?? ""} ${excess.toLocaleString()} more than was owed on ${fmtDate(paymentForm.payment_date)}`.replace("  ", " ") +
-              (paymentForm.notes.trim() ? ` — ${paymentForm.notes.trim()}` : ""),
-            created_at: now,
-            updated_at: now,
-          },
-          true,
-        );
-        notifyChange("debts");
-      }
-      for (const part of parts) {
+      const notes = paymentForm.notes.trim() || null;
+      if (!target) {
+        const id = uuid();
+        await writePayment({
+          group: selectedGroup, amount, discount, account_id: payAccountId || null,
+          payment_date: paymentForm.payment_date, notes, receipt_id: id, now,
+        });
+        receiptId = id;
+      } else {
         await upsertLocal(
           "debt_payments",
           {
             id: uuid(),
             shop_id: currentShop.id,
-            debt_id: part.debt_id,
+            debt_id: target.id,
             created_by: user.id,
-            kind: paymentForm.kind,
-            amount: part.amount,
-            discount: part.discount,
+            kind: "increase",
+            amount,
+            discount: 0,
             payment_date: paymentForm.payment_date,
             account_id: payAccountId || null,
-            notes: paymentForm.notes.trim() || null,
-            receipt_id: receiptId,
+            notes,
+            receipt_id: null,
             created_at: now,
           },
           true,
         );
         // An 'increase' raises the principal; mirror it locally so the balance
         // on screen is right before the push confirms it.
-        if (paymentForm.kind === "increase") {
-          const debt = selectedGroup.debts.find((d) => d.id === part.debt_id);
-          if (debt) {
-            await upsertLocal(
-              "debts",
-              { ...debt, amount: Number(debt.amount) + part.amount, updated_at: now },
-              false,
-            );
-          }
-        }
+        await upsertLocal("debts", { ...target, amount: Number(target.amount) + amount, updated_at: now }, false);
       }
       notifyChange("debt_payments");
       if (paymentForm.kind === "increase") notifyChange("debts");
@@ -934,7 +1008,14 @@ export default function Debts() {
 
   /** Reprint from the local copy — works offline, and carries the number once synced. */
   const openReceipt = async (id: string) => {
-    const r = await getById<Record<string, unknown>>("payment_receipts", id).catch(() => null);
+    const read = () => getById<Record<string, unknown>>("payment_receipts", id).catch(() => null);
+    let r = await read();
+    // Just taken and not numbered yet: give the upload a moment, so the slip
+    // isn't printed without the number the books will know it by.
+    if (r && !r.receipt_number && isOnline()) {
+      await withinDeadline(pushNow().catch(() => {}), RECEIPT_WAIT_MS);
+      r = await read();
+    }
     if (!r) return toast.error("That receipt hasn't reached this till yet — try again after a sync");
     setReceipt(toReceiptDto(r));
   };
@@ -1066,7 +1147,7 @@ export default function Debts() {
           <p className="text-sm text-muted-foreground">Track money you will receive and money you need to pay.</p>
         </div>
         {canManage && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline">
@@ -1087,6 +1168,11 @@ export default function Debts() {
             <Button variant="outline" onClick={() => setImportOpen(true)}>
               <Upload className="size-4 mr-2" /> Import
             </Button>
+            {perms.can("debts", "create") && (
+              <Button variant="outline" onClick={() => setCollectOpen(true)}>
+                <HandCoins className="size-4 mr-2" /> Bulk payments
+              </Button>
+            )}
             <Button onClick={startCreate}>
               <Plus className="size-4 mr-2" /> Add debt
             </Button>
@@ -1143,7 +1229,7 @@ export default function Debts() {
               </SelectContent>
             </Select>
             <Input
-              placeholder="Search name, phone, bill #, notes…"
+              placeholder="Search name, ID, phone, bill #, notes…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="h-9 w-56"
@@ -1191,6 +1277,7 @@ export default function Debts() {
                         >
                           {g.person_name}
                         </button>
+                        {g.debts[0]?.party_number ? <span className="text-xs font-normal tabular-nums text-muted-foreground">{partyNumberLabel(g.debts[0].party_number)}</span> : null}
                         {g.status === "settled" && (
                           <Badge variant="secondary" className="h-5 px-1.5 text-[10px] font-medium uppercase tracking-wide">Settled</Badge>
                         )}
@@ -1840,7 +1927,17 @@ export default function Debts() {
         onOpenBill={(b) => void openBill(b)}
       />
 
-      <PurchaseReceiptDialog slip={voucher} onClose={() => setVoucher(null)} print={printThermalHtml} />
+      <PurchaseReceiptDialog slip={voucher} onClose={() => setVoucher(null)} />
+
+      <QuickCollectDialog
+        open={collectOpen}
+        onClose={() => setCollectOpen(false)}
+        people={collectPeople}
+        initialSide={sideOf(filter)}
+        formatMoney={(n) => formatMoney(n, currentShop?.currency)}
+        save={saveCollected}
+        onOpenReceipt={(id) => void openReceipt(id)}
+      />
 
       <PaymentReceiptDialog
         receipt={receipt}

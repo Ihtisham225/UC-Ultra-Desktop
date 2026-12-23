@@ -13,6 +13,7 @@ import { onServerWrite } from './serverWrites'
 import { onQueued } from './queueSignal'
 import { ACTIVE_MS, IDLE_AFTER_MS, QUIET_AFTER_MS, nextSyncDelay } from './syncSchedule'
 import { mustWipe, rememberResetAt, storedResetAt } from './resetMarker'
+import { syncShop } from './watermarks'
 import {
   purgeLocalChildren,
   pruneLocalRows,
@@ -24,8 +25,12 @@ import {
   bulkUpsertLocal,
   getLastPulledAt,
   setLastPulledAt,
+  hasLocalShopRows,
   notifyChange,
+  getById,
+  deleteLocal,
 } from './localDb'
+import { LINE_PARENTS, orphanedLines } from './unsentLines'
 
 // ─── Pull ───────────────────────────────────────────────────────────────────
 
@@ -39,18 +44,27 @@ const pushedDuringPull = new Set<string>()
 
 export async function pullAll() {
   pushedDuringPull.clear()
-  // Gather each table's watermark and fetch all changes in one request.
+  // Gather THIS store's watermark for each table (lib/watermarks) and fetch
+  // all changes in one request.
+  const scope = syncShop()
+  const shopId = scope?.shopId ?? null
   const tables = await Promise.all(
-    SYNC_TABLES.map(async (table) => ({ table, since: await getLastPulledAt(table) })),
+    SYNC_TABLES.map(async (table) => ({ table, since: await getLastPulledAt(table, shopId, !!scope?.onlyShop) })),
   )
 
   const { changes, serverTime, liveIds, liveShopId, dataResetAt } = await syncPull(tables)
+  // The store was switched while this pull was in flight: the rows are still
+  // right (each carries its shop_id), but these watermarks belong to the
+  // store the token now names — and its next pull will fetch them itself.
+  const watermarksFor = liveShopId && shopId && liveShopId !== shopId ? undefined : (liveShopId ?? shopId)
 
   // The owner cleared this store since the terminal last looked: everything it
   // holds for the shop is from before, so drop it and pull again from nothing.
   // This pull's own changes are thrown away with it — the re-pull fetches them.
   if (liveShopId && dataResetAt) {
-    const fresh = tables.every((t) => !t.since)
+    // A store pulled from nothing has nothing stale — unless the terminal
+    // already holds its rows (they came down under the old shared watermarks).
+    const fresh = tables.every((t) => !t.since) && !(await hasLocalShopRows(liveShopId))
     if (mustWipe(dataResetAt, storedResetAt(liveShopId), fresh)) {
       await wipeLocalShop(liveShopId)
       rememberResetAt(liveShopId, dataResetAt)
@@ -94,7 +108,7 @@ export async function pullAll() {
       notifyChange(table)
     }
     // Watermark = server time captured before the queries (safe against skew).
-    await setLastPulledAt(table, serverTime)
+    if (watermarksFor !== undefined) await setLastPulledAt(table, serverTime, watermarksFor)
   }
   if (changedSaleIds.size > 0) {
     notifyChange('sale_items')
@@ -179,6 +193,27 @@ export async function pushAll() {
     const qid = qidByKey.get(`${r.table}:${r.recordId}`)
     if (qid) await removeFromQueue(qid)
     pushedDuringPull.add(`${r.table}:${r.recordId}`)
+  }
+
+  // A purchase's (or return's) lines refused because the purchase is gone —
+  // deleted while they were still waiting to upload. If this till no longer
+  // holds the purchase either, they can never land: drop them, or they are
+  // re-sent and refused on every upload for good (lib/unsentLines).
+  const refused = results.filter((r) => r.status === 'parent-missing' && LINE_PARENTS[r.table])
+  if (refused.length > 0) {
+    const remaining = await getAllQueued()
+    const held = new Set<string>()
+    for (const r of refused) {
+      const op = queue.find((q) => q.table === r.table && q.recordId === r.recordId)
+      const link = LINE_PARENTS[r.table]
+      const parentId = String(op?.payload?.[link.fk] ?? '')
+      if (parentId && (await getById(link.parent, parentId))) held.add(`${link.parent}:${parentId}`)
+    }
+    for (const op of orphanedLines(refused, remaining, (t, id) => held.has(`${t}:${id}`))) {
+      await removeFromQueue(op.qid)
+      await deleteLocal(op.table, op.recordId, false)
+      notifyChange(op.table)
+    }
   }
 
   // Apply any server-newer rows the push returned (LWW conflicts).

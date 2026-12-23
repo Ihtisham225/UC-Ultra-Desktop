@@ -1,3 +1,4 @@
+import { billTaxRate, salesTax, taxRateOf } from "@/lib/sales-tax";
 import { amountSetsQuantity, lineTotalOf, priceForAmount, qtyForAmount } from "@/lib/sell-by-amount";
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -10,6 +11,8 @@ import { toast } from "sonner";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { useShop } from "@/contexts/ShopContext";
 import { soldAs, formatUnitQty } from "@/lib/sale-units";
+import { commissionTerms, type CommissionTerms } from "@/lib/commission";
+import { SalesmanPicker } from "@/components/SalesmanPicker";
 import { CustomerPicker, type CustomerLite } from "@/components/CustomerPicker";
 import { loadAccountOptions } from "@/components/AccountPicker";
 import { VehicleFields, blankVehicle, vehicleDraftToInput, type VehicleDraft } from "@/components/VehicleFields";
@@ -66,6 +69,9 @@ export interface EditableSale {
   id: string;
   receipt_number: string | null;
   discount: number;
+  /** The bill as it stands — its sales tax % is worked back out of these (lib/sales-tax). */
+  subtotal: number;
+  total: number;
   amount_paid: number;
   payment_method: string;
   customer_id: string | null;
@@ -79,6 +85,12 @@ export interface EditableSale {
   created_at?: string | null;
   /** How it was served (lib/order-types). Undefined = the caller doesn't know, so it isn't offered. */
   order_type?: string | null;
+  /** The salesman credited (a payroll employee). Undefined = the caller doesn't know, so it isn't offered. */
+  salesman_id?: string | null;
+  salesman_name?: string | null;
+  /** The commission on the bill. Undefined = not known, so it isn't shown. */
+  commission_type?: string | null;
+  commission_rate?: number | null;
   items: Array<{
     product_id: string | null;
     variant_id: string | null;
@@ -132,6 +144,8 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
   const cur = currentShop?.currency ?? "USD";
   const [lines, setLines] = useState<Line[]>([]);
   const [discount, setDiscount] = useState("0");
+  const [taxRate, setTaxRate] = useState("0");
+  const shopTaxRate = Number(currentShop?.tax_rate ?? 0);
   // The account picker already says how the money moved, so the sale edit no
   // longer asks for a method as well — the sale's stored value rides along
   // unchanged rather than being reset to a guess.
@@ -161,6 +175,8 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
       : []),
   ];
   const [orderType, setOrderType] = useState<string>(NO_TYPE);
+  const [salesmanId, setSalesmanId] = useState<string | null>(null);
+  const [commissionOverride, setCommissionOverride] = useState<CommissionTerms | undefined>(undefined);
   const [oil, setOil] = useState<VehicleDraft>(blankVehicle);
   const [oilId, setOilId] = useState<string | null>(null);
   const [oilLoaded, setOilLoaded] = useState(false);
@@ -189,8 +205,11 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
       }),
     );
     setDiscount(String(sale.discount ?? 0));
+    setTaxRate(String(billTaxRate(sale, shopTaxRate)));
     setDay(dayOf(sale.created_at));
     setOrderType(sale.order_type ?? NO_TYPE);
+    setSalesmanId(sale.salesman_id ?? null);
+    setCommissionOverride(undefined);
     setMethod(sale.payment_method || "cash");
     setCustomer(
       sale.customer_id
@@ -240,6 +259,7 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
       })
       .catch(() => { if (live) setOilLoaded(true); });
     return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the rate is read once, when the bill opens
   }, [sale, oilShop]);
 
   const num = (s: string) => {
@@ -252,7 +272,9 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
     [lines],
   );
   const discountValue = Math.min(round2(num(discount)), subtotal);
-  const total = round2(subtotal - discountValue);
+  const tax = salesTax(round2(subtotal - discountValue), taxRateOf(taxRate));
+  const total = round2(subtotal - discountValue + tax);
+  const showTax = shopTaxRate > 0 || (!!sale && billTaxRate(sale, shopTaxRate) > 0);
   // What was actually handed over, across however many accounts it took.
   const tendered = round2(tenders.reduce((a, t) => a + num(t.amount), 0));
   const owed = round2(Math.max(0, total - Math.min(tendered, total)));
@@ -353,6 +375,7 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
           ...(l.amount != null ? { line_total: l.amount } : {}),
         })),
         discount: discountValue,
+        tax_rate: taxRateOf(taxRate),
         amount_paid: Math.min(tendered, total),
         // The tenders win over account_id; the server writes one money row
         // per account so the books show where each part actually landed.
@@ -371,6 +394,8 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
         ...(sale.order_type !== undefined && orderType !== (sale.order_type ?? NO_TYPE)
           ? { order_type: orderType === NO_TYPE ? null : orderType }
           : {}),
+        ...(sale.salesman_id !== undefined && salesmanId !== (sale.salesman_id ?? null) ? { salesman_id: salesmanId } : {}),
+        ...(salesmanId && commissionOverride ? { commission_override: commissionOverride } : {}),
       });
       if (!result.ok) return toast.error(result.error ?? "Could not update this bill");
 
@@ -528,12 +553,23 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
           )}
         </div>
 
-        <div className="space-y-1 max-w-[12rem]">
-          <Label className="text-xs">Discount</Label>
-          <Input
-            type="number" step="0.01" min="0" inputMode="decimal" className="h-9"
-            value={discount} onChange={(e) => setDiscount(e.target.value)}
-          />
+        <div className="grid grid-cols-2 gap-3 max-w-sm">
+          <div className="space-y-1">
+            <Label className="text-xs">Discount</Label>
+            <Input
+              type="number" step="0.01" min="0" inputMode="decimal" className="h-9"
+              value={discount} onChange={(e) => setDiscount(e.target.value)}
+            />
+          </div>
+          {showTax && (
+            <div className="space-y-1">
+              <Label className="text-xs">Sales tax (%)</Label>
+              <Input
+                type="number" step="0.01" min="0" max="100" inputMode="decimal" className="h-9"
+                value={taxRate} onChange={(e) => setTaxRate(e.target.value)}
+              />
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -558,6 +594,23 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
                 </SelectContent>
               </Select>
             </div>
+          )}
+          {sale && sale.salesman_id !== undefined && currentShop?.salesmen_enabled && (
+            <SalesmanPicker
+              value={salesmanId}
+              onChange={(id) => { setSalesmanId(id); setCommissionOverride(undefined); }}
+              commission={sale.commission_type === undefined ? undefined : {
+                base: round2(subtotal - discountValue),
+                currency: cur,
+                value: commissionOverride,
+                onChange: setCommissionOverride,
+                // The salesman already on the bill keeps the bill's terms, not today's.
+                saved: salesmanId === (sale.salesman_id ?? null) ? commissionTerms(sale.commission_type, sale.commission_rate) : null,
+              }}
+              current={sale.salesman_id ? { id: sale.salesman_id, name: sale.salesman_name ?? "Salesman" } : null}
+              triggerClassName="h-9"
+              labelClassName="text-xs"
+            />
           )}
         </div>
 
@@ -654,6 +707,9 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
           <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span className="tabular-nums">{formatMoney(subtotal, cur)}</span></div>
           {discountValue > 0 && (
             <div className="flex justify-between"><span className="text-muted-foreground">Discount</span><span className="tabular-nums">−{formatMoney(discountValue, cur)}</span></div>
+          )}
+          {tax > 0 && (
+            <div className="flex justify-between"><span className="text-muted-foreground">Tax ({taxRateOf(taxRate)}%)</span><span className="tabular-nums">{formatMoney(tax, cur)}</span></div>
           )}
           <div className="flex justify-between font-semibold"><span>Total</span><span className="tabular-nums">{formatMoney(total, cur)}</span></div>
           {owed > 0 && (

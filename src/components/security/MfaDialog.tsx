@@ -14,9 +14,12 @@ import { securityApi } from "@/components/security/security-api";
 export function MfaDialog({
   open,
   label,
+  store,
   onDone,
 }: {
   open: boolean;
+  /** Set when only the store OWNER's code opens this; `keep` = until the page is left. */
+  store?: { keep: boolean };
   /** What is being unlocked, for the title. */
   label?: string;
   onDone: (token: string | null) => void;
@@ -24,13 +27,13 @@ export function MfaDialog({
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onDone(null); }}>
       <DialogContent className="sm:max-w-sm">
-        {open && <CodeForm label={label} onDone={onDone} />}
+        {open && <CodeForm label={label} store={store} onDone={onDone} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function CodeForm({ label, onDone }: { label?: string; onDone: (token: string | null) => void }) {
+function CodeForm({ label, store, onDone }: { label?: string; store?: { keep: boolean }; onDone: (token: string | null) => void }) {
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -42,8 +45,7 @@ function CodeForm({ label, onDone }: { label?: string; onDone: (token: string | 
     if (recovery && !/^[0-9a-f]{4}-?[0-9a-f]{4}$/i.test(v)) return setError("A recovery code looks like abcd-1234.");
     setBusy(true);
     setError(null);
-    const res = await securityApi
-      .verify(v)
+    const res = await (store ? securityApi.unlockStore(v, store.keep) : securityApi.verify(v))
       .catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : "Couldn't check the code" }));
     setBusy(false);
     if (!res.ok) {
@@ -63,7 +65,9 @@ function CodeForm({ label, onDone }: { label?: string; onDone: (token: string | 
         <DialogDescription>
           {recovery
             ? "Type one of the recovery codes you saved. Each works once. Lost those too? Contact UC Ultra support — they can reset your authenticator once they've confirmed it's you."
-            : "Open your authenticator app and type the 6-digit code for UC Ultra."}
+            : store
+              ? "Type the 6-digit code from the store owner's authenticator app."
+              : "Open your authenticator app and type the 6-digit code for UC Ultra."}
         </DialogDescription>
       </DialogHeader>
       <form

@@ -84,7 +84,7 @@ export function SecuritySettings() {
     const res = await withCode("turning off the authenticator", (t) => securityApi.disable(t));
     if (!res) return;
     if (!res.ok) return toast.error(err(res));
-    toast.success("Authenticator app is off — nothing is private now");
+    toast.success("Authenticator app is off — your private pages are open again");
     setChosen(null);
     await load();
     await privacy.refresh();

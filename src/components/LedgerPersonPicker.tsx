@@ -1,3 +1,4 @@
+import { partyFilter, partyNumberLabel } from "@/lib/party-number";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Check, ChevronsUpDown, Plus, User, X } from "lucide-react";
@@ -144,6 +145,7 @@ export function LedgerPersonPicker({
               <span className="flex items-center gap-2 min-w-0">
                 <User className="size-4 shrink-0 text-muted-foreground" />
                 <span className="truncate">{value ? value.name : "Search people…"}</span>
+                {value?.party_number ? <span className="text-xs text-muted-foreground shrink-0">{partyNumberLabel(value.party_number)}</span> : null}
                 {value && (
                   <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0">
                     {value.role_label}
@@ -154,8 +156,8 @@ export function LedgerPersonPicker({
             </Button>
           </PopoverTrigger>
           <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
-            <Command>
-              <CommandInput placeholder="Search customers and parties…" value={search} onValueChange={setSearch} />
+            <Command filter={partyFilter}>
+              <CommandInput placeholder="Search by name, phone or ID…" value={search} onValueChange={setSearch} />
               <CommandList>
                 <CommandEmpty>
                   <div className="py-3 text-sm text-muted-foreground">
@@ -170,8 +172,10 @@ export function LedgerPersonPicker({
                     {g.items.map((p) => (
                       <CommandItem
                         key={`${p.source}-${p.id}`}
-                        // Search should find someone by phone as well as name.
-                        value={`${p.name} ${p.phone ?? ""} ${p.role_label}`}
+                        // Found by phone, role or ID as well as name. The record id keeps
+                        // two people of one name apart (cmdk selects by this string).
+                        value={`${p.name} ${p.phone ?? ""} ${p.role_label} ${p.id}`}
+                        keywords={[String(p.party_number ?? "")]}
                         onSelect={() => {
                           onChange(p);
                           setOpen(false);
@@ -185,7 +189,7 @@ export function LedgerPersonPicker({
                         <span className="flex-1 min-w-0">
                           <span className="block truncate">{p.name}</span>
                           <span className="block text-[11px] text-muted-foreground truncate">
-                            {[p.role_label, p.phone].filter(Boolean).join(" · ")}
+                            {[partyNumberLabel(p.party_number), p.role_label, p.phone].filter(Boolean).join(" · ")}
                           </span>
                         </span>
                       </CommandItem>

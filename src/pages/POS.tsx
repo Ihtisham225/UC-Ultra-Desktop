@@ -1,8 +1,11 @@
+import { useSearchParams } from "react-router-dom";
+import { salesTax, taxRateOf } from "@/lib/sales-tax";
+import { DateInput } from "@/components/DateInput";
+import { posCostBasis, posCostLabel, posCosts } from "@/lib/pos-cost";
 import { offLabel, offPercent, storedListPrice } from "@/lib/discount";
 import {
   defaultTillOrderType,
   effectiveTillOrderType,
-  OIL_CHANGE_KEY,
   oilChangeEnabled,
   regularSaleEnabled,
   regularSaleLabel,
@@ -37,6 +40,9 @@ import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { CustomerPicker, type CustomerLite } from "@/components/CustomerPicker";
+import type { CommissionTerms } from "@/lib/commission";
+import { SalesmanPicker, useSalesmen } from "@/components/SalesmanPicker";
+import type { DeliveryOrderRowDto } from "@/lib/delivery-orders";
 import { PatientPicker, type PatientLite } from "@/components/PatientPicker";
 import { LabTokenDialog, type LabTokenOrder } from "@/components/LabTokenDialog";
 import { rpc } from "@/lib/apiClient";
@@ -62,6 +68,8 @@ import { useAddNew } from "@/hooks/useAddNew";
 import { ProductThumb } from "@/components/ProductLook";
 import { normalizeColor } from "@/lib/product-look";
 import { fmtDate, fmtDateTime, fmtTime } from "@/lib/date-format";
+import { MarginButton } from "@/components/pos/MarginButton";
+import { localCartCost } from "@/lib/localCartCost";
 import { useCheckoutMode } from "@/components/appearance/useCheckoutMode";
 
 interface Variant {
@@ -209,8 +217,16 @@ interface HeldCart {
   notes: string;
   discount_type: "amount" | "percent";
   discount_value: string;
+  /** The tax % typed for this bill; absent/null = the shop's own rate. */
+  tax_rate?: string | null;
   vehicle: VehicleDraft;
   picked_vehicle: VehicleLite | null;
+  /** undefined = nobody chose, so the till's own default applies. */
+  salesman_id?: string | null;
+  /** Commission typed for this bill, when not the salesman's usual. */
+  commission_override?: CommissionTerms;
+  /** The delivery order this bill is being made from. */
+  delivery_order?: { id: string; number: string } | null;
 }
 
 
@@ -237,26 +253,32 @@ export default function POS() {
   const lookOn = !!currentShop?.product_look_enabled;
   // For the photo / colour on cart lines.
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
-  // Average landed cost per product, on the same basis the P&L report and the
-  // dashboard tile use. Computed from the offline store so the figure is there
-  // on a till with no connection, and only when the shop has switched it on.
+  // Latest, average or first purchase cost, as the shop chose (lib/pos-cost).
+  // Computed from the offline store so the figure is there on a till with no
+  // connection, and only when the shop has switched it on.
   // The shop asks for it AND this person may see cost (Staff → Roles).
   const showCost = !!currentShop?.show_cost_in_pos && posPerms.canSeeProfit;
+  const costBasis = posCostBasis(currentShop?.pos_cost_basis);
   const { data: purchaseItemRows } = useLocalStore<any>("purchase_items", showCost ? currentShop?.id : undefined);
+  const { data: purchaseRows } = useLocalStore<any>("purchases", showCost ? currentShop?.id : undefined);
   const costByProduct = useMemo(() => {
-    const acc = new Map<string, { cost: number; qty: number }>();
     if (!showCost) return new Map<string, number>();
-    for (const pi of purchaseItemRows) {
-      if (!pi.product_id) continue;
-      const cur = acc.get(pi.product_id) ?? { cost: 0, qty: 0 };
-      cur.cost += Number(pi.quantity ?? 0) * Number(pi.unit_cost ?? 0) + Number(pi.expense_amount ?? 0);
-      cur.qty += Number(pi.quantity ?? 0);
-      acc.set(pi.product_id, cur);
-    }
-    const out = new Map<string, number>();
-    for (const [id, v] of acc) if (v.qty > 0) out.set(id, v.cost / v.qty);
-    return out;
-  }, [purchaseItemRows, showCost]);
+    // A line carries no date of its own: the purchase's is the one that counts.
+    const dateOf = new Map<string, string>(purchaseRows.map((r) => [r.id, r.created_at]));
+    return posCosts(
+      purchaseItemRows
+        .filter((pi) => dateOf.has(pi.purchase_id))
+        .map((pi) => ({
+          product_id: pi.product_id ?? null,
+          quantity: pi.quantity,
+          unit_cost: pi.unit_cost,
+          expense_amount: pi.expense_amount,
+          line_total: pi.line_total,
+          at: dateOf.get(pi.purchase_id) as string,
+        })),
+      costBasis,
+    );
+  }, [purchaseItemRows, purchaseRows, showCost, costBasis]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -298,14 +320,29 @@ export default function POS() {
   const [variantPicker, setVariantPicker] = useState<Product | null>(null);
   const [discountType, setDiscountType] = useState<"amount" | "percent">("amount");
   const [discountValue, setDiscountValue] = useState<string>("");
+  /** Sales tax % typed for this bill only; null = the rate in Settings. */
+  const [taxInput, setTaxInput] = useState<string | null>(null);
   /** A note written at checkout, kept with the bill. */
   const [notes, setNotes] = useState("");
+  /** When a credit balance should be paid ("yyyy-mm-dd", optional) — the khata row's due date. */
+  const [dueDate, setDueDate] = useState("");
   /** How the order is served — one of the shop's own till order types
    *  (Settings → Shop, lib/order-types), and the table for dine-in. The type
    *  sticks between sales (a counter usually does one kind all day); the table
    *  doesn't. Tapping the chosen one again clears it: an ordinary counter sale. */
   const [orderType, setOrderType] = useState<string | null>(() => defaultTillOrderType(currentShop));
   const [tableLabel, setTableLabel] = useState("");
+  /** Who the bill is credited to: undefined until someone chooses, which means
+   *  the salesman signed in at this till, if they are one. */
+  const salesmen = useSalesmen(!!currentShop?.salesmen_enabled, currentShop?.id);
+  const [salesmanPick, setSalesmanPick] = useState<string | null | undefined>(undefined);
+  const salesmanId = salesmanPick === undefined
+    ? salesmen.find((s) => s.user_id && s.user_id === user?.id)?.id ?? null
+    : salesmanPick;
+  /** Commission typed for this bill only; undefined = the salesman's own. */
+  const [commissionOverride, setCommissionOverride] = useState<CommissionTerms | undefined>(undefined);
+  /** "Convert to bill" on a delivery order: Charge closes it along with the bill. */
+  const [deliveryOrder, setDeliveryOrder] = useState<{ id: string; number: string } | null>(null);
   const isMac = useIsMac();
   /**
    * Per person (Settings → Appearance): finish the sale on the screen, in three
@@ -401,14 +438,13 @@ export default function POS() {
   // With "Regular sale" switched off (Settings), a bill always carries a type.
   const chosenType = effectiveTillOrderType(currentShop, orderType);
   const regularOffered = regularSaleEnabled(currentShop);
-  // The vehicle form stays open whatever the order type — the counter often
-  // fills it before choosing the type. Only a bill rung up as Oil change (or a
-  // plain untyped sale, how oil shops worked before order types) RECORDS one:
-  // a Take away bill is just marked Take away, with no oil-change register
-  // entry and no vehicle block on the slip — same rule as
-  // lib/order-types::isOilChangeBill. Optional: an empty plate records none.
+  // The vehicle form stays open whatever the order type, and whatever is typed
+  // into it is RECORDED whatever the order type — a Take away bill with a car
+  // on it still registers the car and its oil change (the shop asked for this:
+  // the counter fills the car in and expects to find it in Vehicles later).
+  // Optional: an empty plate records none.
   const showVehicle = oilShop;
-  const recordsOilChange = oilShop && (!chosenType || chosenType === OIL_CHANGE_KEY);
+  const recordsOilChange = oilShop;
   // The terminal's shop can arrive after the first render (or be switched):
   // start that shop's till on its own default (Dine-in for a cafe).
   const [typesFor, setTypesFor] = useState(currentShop?.id ?? null);
@@ -734,14 +770,18 @@ export default function POS() {
   // Returns inside this open bill: what was taken, and what came back.
   const returnedValue = round2Top(cart.reduce((a, c) => a + (c.returned ? lineTotalOf(c.unit_price, c.returned) : 0), 0));
   const takenValue = round2Top(subtotal + returnedValue);
-  const taxRate = Number(currentShop?.tax_rate ?? 0);
+  // The shop's sales tax, unless the counter typed another rate for this bill.
+  const shopTaxRate = Number(currentShop?.tax_rate ?? 0);
+  const taxRate = taxInput === null ? shopTaxRate : taxRateOf(taxInput);
+  const showTaxRow = shopTaxRate > 0 || taxInput !== null;
+  const costLabel = posCostLabel(currentShop?.pos_cost_basis);
   const discountInput = parseFloat(discountValue) || 0;
   const rawDiscount = discountType === "percent"
     ? (subtotal * discountInput) / 100
     : discountInput;
   const discount = Math.max(0, Math.min(rawDiscount, subtotal));
   const discountedSubtotal = subtotal - discount;
-  const tax = (discountedSubtotal * taxRate) / 100;
+  const tax = salesTax(discountedSubtotal, taxRate);
   const total = discountedSubtotal + tax;
   const tendered = round2(tenders.reduce((a, t) => a + (parseFloat(t.amount) || 0), 0));
   const paid = tendered;
@@ -856,6 +896,8 @@ export default function POS() {
     // blank until the terminal syncs, which is the honest answer.
     const receiptNumber: string | null = null;
     const saleId = uuid();
+    const billSalesman = salesmen.find((s) => s.id === salesmanId);
+    const billTerms = billSalesman ? commissionOverride ?? billSalesman : null;
     const saleRecord: Record<string, unknown> = {
       id: saleId,
       shop_id: currentShop.id,
@@ -877,6 +919,20 @@ export default function POS() {
       // Plain columns, so they ride the bill row to the server offline too.
       order_type: chosenType,
       table_label: chosenType === "dine_in" ? tableLabel.trim() || null : null,
+      // The server stamps the name and commission terms from the employee.
+      ...(currentShop.salesmen_enabled
+        ? {
+            salesman_id: salesmanId,
+            salesman_name: billSalesman?.name ?? null,
+            // Until the server's copy comes back, so Edit bill can show it.
+            commission_type: billTerms?.commission_type ?? null,
+            commission_rate: billTerms?.commission_type ? billTerms.commission_rate : null,
+            // Not a column: typed for this bill, the push takes it over the employee's own.
+            ...(salesmanId && commissionOverride ? { commission_override: commissionOverride } : {}),
+          }
+        : {}),
+      // Not a column: the push closes the delivery order with it.
+      ...(deliveryOrder ? { delivery_order_id: deliveryOrder.id } : {}),
       updated_at: now,
       created_at: now,
     };
@@ -954,6 +1010,7 @@ export default function POS() {
         paid_amount: 0,
         currency: cur,
         status: "open",
+        due_date: dueDate || null,
         // The order number is issued by the server after this row is written,
         // so it can't go in the note — this used to print "Sale null".
         notes: `Credit sale${effectivePaid > 0 ? ` (partial paid ${effectivePaid})` : ""}`,
@@ -1139,10 +1196,12 @@ export default function POS() {
     setVehicle({ ...blankVehicle });
     setPickedVehicle(null);
     setKnownVehicle(null);
-    setCart([]); setQtyDraft({}); setAmountDraft({}); setAmountPaid(""); setCustomer(null); setPatient(null); setDiscountValue(""); setIsCredit(false);
+    setCart([]); setQtyDraft({}); setAmountDraft({}); setAmountPaid(""); setCustomer(null); setPatient(null); setDiscountValue(""); setTaxInput(null); setIsCredit(false);
     setNotes("");
+    setDueDate("");
     setTableLabel("");
     setReturnOpen({}); setReturnDraft({});
+    setSalesmanPick(undefined); setCommissionOverride(undefined); setDeliveryOrder(null);
     if (heldId) {
       if (heldNotClosed) toast.warning(`"${heldLabel}" is still under Open bills — discard it there once this till is online.`, { duration: 10000 });
       setHeldId(null); setHeldLabel(""); refreshHeld();
@@ -1180,6 +1239,8 @@ export default function POS() {
     // Clearing the till while an open bill is on it only puts it down — the
     // bill stays saved under Open bills. Discarding it is done from that list.
     if (heldId) { setHeldId(null); setHeldLabel(""); }
+    // The delivery order stays open on its page; what is rung up next isn't it.
+    setDeliveryOrder(null);
     focusSoon(SEARCH);
   };
 
@@ -1236,8 +1297,12 @@ export default function POS() {
       notes,
       discount_type: discountType,
       discount_value: discountValue,
+      tax_rate: taxInput,
       vehicle,
       picked_vehicle: pickedVehicle,
+      salesman_id: salesmanPick,
+      commission_override: commissionOverride,
+      delivery_order: deliveryOrder,
     };
     setHolding(true);
     try {
@@ -1254,11 +1319,12 @@ export default function POS() {
       setHoldOpen(false);
       setChargeOpen(false);
       setCart([]); setQtyDraft({}); setAmountDraft({}); setReturnOpen({}); setReturnDraft({});
-      setCustomer(null); setPatient(null); setDiscountValue(""); setNotes(""); setTableLabel("");
+      setCustomer(null); setPatient(null); setDiscountValue(""); setTaxInput(null); setNotes(""); setDueDate(""); setTableLabel("");
       setVehicle({ ...blankVehicle }); setPickedVehicle(null); setKnownVehicle(null);
       setTendersTouched(false);
       setTenders((prev) => (prev.length > 0 ? [{ ...prev[0], amount: "" }] : prev));
       setHeldId(null); setHeldLabel("");
+      setSalesmanPick(undefined); setCommissionOverride(undefined); setDeliveryOrder(null);
       refreshHeld();
       focusSoon(SEARCH);
     } finally {
@@ -1296,15 +1362,80 @@ export default function POS() {
     setNotes(c.notes ?? "");
     setDiscountType(c.discount_type ?? "amount");
     setDiscountValue(c.discount_value ?? "");
+    setTaxInput(c.tax_rate ?? null);
     setVehicle(c.vehicle ?? { ...blankVehicle });
     setPickedVehicle(c.picked_vehicle ?? null);
     setKnownVehicle(null);
     setTendersTouched(false);
+    setSalesmanPick(c.salesman_id);
+    setCommissionOverride(c.commission_override);
+    setDeliveryOrder(c.delivery_order ?? null);
     setHeldId(bill.id);
     setHeldLabel(bill.label);
     setOpenBillsOpen(false);
     focusSoon(SEARCH);
   };
+
+  /** "Convert to bill" on the Delivery orders page: fill the till from the order. */
+  const openDeliveryOrder = async (id: string) => {
+    const o = await rpc<DeliveryOrderRowDto | null>("getDeliveryOrderAction", id).catch(() => null);
+    if (!o) return toast.error("Could not open the delivery order. Check the connection.");
+    if (o.status !== "open") return toast.error(`${o.number} is already ${o.status}`);
+    const missing: string[] = [];
+    const short: string[] = [];
+    const lines = o.items.flatMap((i): CartItem[] => {
+      const p = products.find((x) => x.id === i.product_id);
+      const v = i.variant_id ? p?.variants?.find((x) => x.id === i.variant_id) : null;
+      if (!p || (i.variant_id && !v)) { missing.push(i.product_name); return []; }
+      const factor = i.unit_factor ?? 1;
+      const stock = Number(v ? v.stock : p.stock) || 0;
+      if (!p.is_service && i.quantity * factor > stock) short.push(i.product_name);
+      const src = (v ?? p) as { imei1?: string | null; imei2?: string | null };
+      return [{
+        key: v?.id ?? p.id,
+        product_id: p.id,
+        variant_id: v?.id ?? null,
+        product_name: i.product_name,
+        // As agreed on the order, not today's price.
+        unit_price: i.unit_price,
+        quantity: i.quantity,
+        stock,
+        imei1: imeiOnProduct ? (src.imei1 ?? undefined) : undefined,
+        imei2: imeiOnProduct ? (src.imei2 ?? undefined) : undefined,
+        is_service: p.is_service,
+        is_lab_test: isLabTest(p),
+        tracks_imei: p.tracks_imei !== false,
+        base_unit: p.unit ?? null,
+        units: p.units ?? [],
+        unit_label: factor !== 1 ? i.unit : null,
+        unit_factor: factor,
+        base_price: i.unit_price / factor,
+        list_price: (v ? v.list_price : p.list_price) ?? null,
+      }];
+    });
+    setCart(lines);
+    if (o.customer_id) setCustomer({ id: o.customer_id, name: o.customer_name ?? "Customer", phone: o.customer_phone });
+    setNotes([o.number, o.customer_id ? null : [o.customer_name, o.customer_phone].filter(Boolean).join(" "), o.notes].filter(Boolean).join(" · ").slice(0, 500));
+    if (o.salesman_id) { setSalesmanPick(o.salesman_id); setCommissionOverride(undefined); }
+    setDeliveryOrder({ id: o.id, number: o.number });
+    if (missing.length) toast.error(`No longer sold, so left off the bill: ${missing.join(", ")}`, { duration: 10000 });
+    if (short.length) {
+      const text = `Not enough stock for: ${short.join(", ")}`;
+      if (allowNegativeStock) toast.warning(text);
+      else toast.error(`${text}. Lower the quantity before charging.`, { duration: 10000 });
+    }
+    focusSoon(SEARCH);
+  };
+  // ⚠️ HashRouter: the query lives in the router, not in window.location.search.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const fromDo = searchParams.get("from_do");
+  const productsReady = products.length > 0;
+  useEffect(() => {
+    if (!fromDo || !productsReady) return;
+    setSearchParams((p) => { p.delete("from_do"); return p; }, { replace: true });
+    void openDeliveryOrder(fromDo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the till first has its products
+  }, [fromDo, productsReady]);
 
   const discardHeldBill = async (b: HeldBillSummary) => {
     const ok = await confirm({
@@ -1557,7 +1688,7 @@ export default function POS() {
                     {/* Only present when the shop has switched it on. */}
                     {costByProduct.get(p.id) != null && (
                       <div className="text-[10px] text-muted-foreground mt-0.5">
-                        Cost {formatMoney(costByProduct.get(p.id) as number, cur)}
+                        {costLabel} {formatMoney(costByProduct.get(p.id) as number, cur)}
                       </div>
                     )}
                     {imeiOnProduct && !hasVariants && (p.imei1 || p.imei2) && (
@@ -1630,7 +1761,7 @@ export default function POS() {
                         </span>
                       )}
                       {imeiOnProduct && !hasVariants && (p.imei1 || p.imei2) && <span className="font-mono">IMEI {imeiTail(p.imei1 || p.imei2)}</span>}
-                      {costByProduct.get(p.id) != null && <span>Cost {formatMoney(costByProduct.get(p.id) as number, cur)}</span>}
+                      {costByProduct.get(p.id) != null && <span>{costLabel} {formatMoney(costByProduct.get(p.id) as number, cur)}</span>}
                     </div>
                   </button>
                 );
@@ -1911,6 +2042,22 @@ export default function POS() {
                   ? <PatientPicker value={patient} onChange={setPatient} step={STEP.customer} onPicked={() => advancePastPicker(STEP.customer)} />
                   : <CustomerPicker value={customer} onChange={setCustomer} step={STEP.customer} onPicked={() => advancePastPicker(STEP.customer)} />}
 
+                {currentShop?.salesmen_enabled && (
+                  <SalesmanPicker
+                    value={salesmanId}
+                    onChange={(id) => { setSalesmanPick(id); setCommissionOverride(undefined); }}
+                    commission={{
+                      base: round2Top(subtotal - discount),
+                      currency: currentShop.currency,
+                      value: commissionOverride,
+                      onChange: setCommissionOverride,
+                    }}
+                    options={salesmen}
+                    step={STEP.salesman}
+                    onAdvance={() => advanceFromStep(STEP.salesman)}
+                  />
+                )}
+
                 {showVehicle && (
                   <div className="rounded-lg border p-3 space-y-3">
                     <div className="flex items-center gap-2">
@@ -1932,11 +2079,11 @@ export default function POS() {
                       }}
                     />
                     {knownVehicle && (
-                      // What went in last time — the counter usually puts the same oil back.
+                      // The car's last visit: who changed the oil, and when it's next due.
                       <div className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-2 text-xs">
                         <div className="flex items-center gap-2">
                           <Droplet className="size-3.5 text-primary shrink-0" />
-                          <span className="text-muted-foreground">Last oil</span>
+                          <span className="text-muted-foreground">Last oil changer</span>
                           <span className="min-w-0 truncate font-semibold">{knownVehicle.oil_changer || "not recorded"}</span>
                           <Button
                             type="button" variant="ghost" size="sm"
@@ -2003,6 +2150,35 @@ export default function POS() {
             </div>
   );
 
+  const taxRow = showTaxRow && (
+    <div className="flex items-center justify-between gap-2">
+      <span className="flex items-center gap-1.5 text-muted-foreground">
+        {t("common.tax")}
+        <Input
+          inputMode="decimal"
+          value={taxInput ?? String(shopTaxRate)}
+          onChange={(e) => {
+            const v = e.target.value.replace(/[^0-9.]/g, "");
+            setTaxInput(v);
+          }}
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.ctrlKey || e.metaKey) return;
+            e.preventDefault();
+            e.currentTarget.blur();
+            focusSoon(`[data-checkout-step="${STEP.amount}"]`);
+          }}
+          onBlur={() => { if (taxInput !== null && (taxInput.trim() === "" || parseFloat(taxInput) === shopTaxRate)) setTaxInput(taxInput.trim() === "" ? "0" : null); }}
+          className="h-7 w-16 px-2 text-right tabular-nums"
+          aria-label="Sales tax % for this bill"
+          title="Sales tax for this bill"
+        />
+        %
+      </span>
+      <span className="tabular-nums">{formatMoney(tax, cur)}</span>
+    </div>
+  );
+
   const totalsBlock = (
             <div className="space-y-1 text-sm">
               {returnedValue > 0 && (
@@ -2018,7 +2194,7 @@ export default function POS() {
                   <span className="tabular-nums">−{formatMoney(discount, cur)}</span>
                 </div>
               )}
-              {taxRate > 0 && <div className="flex justify-between"><span className="text-muted-foreground">{t("common.tax")} ({taxRate}%)</span><span className="tabular-nums">{formatMoney(tax, cur)}</span></div>}
+              {taxRow}
               <div className="flex justify-between text-lg font-bold pt-1 border-t"><span>{t("common.total")}</span><span className="tabular-nums text-primary">{formatMoney(total, cur)}</span></div>
             </div>
   );
@@ -2129,17 +2305,34 @@ export default function POS() {
             />
   );
 
+  // What leaves the shop, in stock units — the margin button prices these.
+  const marginLines = cart
+    .map((c) => ({ product_id: c.product_id, variant_id: c.variant_id, quantity: netQty(c) * (c.unit_factor || 1), is_service: c.is_service }))
+    .filter((l) => l.quantity > 0);
+
   const settleSummary = (
     <>
             <div className="text-sm flex justify-between px-3 py-2 rounded-lg bg-muted/50">
               <span className="text-muted-foreground">Paying now</span>
               <span className="tabular-nums font-medium">{formatMoney(effectivePaid, cur)}</span>
             </div>
+            {posPerms.canSeeProfit && currentShop && (
+              <MarginButton
+                lines={marginLines} total={total} tax={tax} money={(n) => formatMoney(n, cur)}
+                loadCost={(lines) => localCartCost(currentShop.id, lines, costBasis)}
+              />
+            )}
 
             {owed > 0 && (
-              <div className="text-sm flex justify-between bg-warning/10 text-warning px-3 py-2 rounded-lg font-medium">
-                <span>To be paid later</span>
-                <span className="tabular-nums">{formatMoney(owed, cur)}</span>
+              <div className="space-y-2 bg-warning/10 px-3 py-2 rounded-lg">
+                <div className="text-sm flex justify-between text-warning font-medium">
+                  <span>To be paid later</span>
+                  <span className="tabular-nums">{formatMoney(owed, cur)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-muted-foreground">Due date (optional)</span>
+                  <DateInput className="h-8 w-36" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+                </div>
               </div>
             )}
 
@@ -2172,6 +2365,10 @@ export default function POS() {
         {heldId ? (
           <span className="truncate" title="Open bill — Charge closes it, Hold keeps it open">
             Open bill: <span className="text-primary">{heldLabel}</span>
+          </span>
+        ) : deliveryOrder ? (
+          <span className="truncate" title="Charging this bill closes the delivery order">
+            From <span className="text-primary">{deliveryOrder.number}</span>
           </span>
         ) : t("pos.cart")}
       </div>
@@ -2412,12 +2609,7 @@ export default function POS() {
                 <span className="tabular-nums">−{formatMoney(discount, cur)}</span>
               </div>
             )}
-            {taxRate > 0 && (
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{t("common.tax")} ({taxRate}%)</span>
-                <span className="tabular-nums">{formatMoney(tax, cur)}</span>
-              </div>
-            )}
+            {taxRow}
             <div className="flex justify-between text-lg font-bold pt-1 border-t">
               <span>{t("common.total")}</span>
               <span className="tabular-nums text-primary">{formatMoney(total, cur)}</span>

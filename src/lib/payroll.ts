@@ -9,6 +9,7 @@
  * ⚠️ COPIED to the desktop app (`src/lib/payroll.ts`) — keep the two in step.
  */
 import type { SalaryPeriod } from "@/lib/salary-period";
+import type { CommissionLine, CommissionType } from "@/lib/commission";
 
 export type PaymentType = "advance" | "salary" | "bonus";
 export type PayslipStatus = "draft" | "finalized" | "paid";
@@ -35,13 +36,15 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
  * The payslip sums, shared by the server (which stores them) and the draft
  * editor (which previews them while you type), so the two always agree.
  *
- *   gross           = basic + Σ earnings
+ *   gross           = basic + commission + Σ earnings
  *   absence         = basic ÷ days in the period × unpaid days
  *   totalDeductions = absence + Σ deductions + advances recovered
  *   net             = gross − totalDeductions
  */
 export function computePayslip(input: {
   basicSalary: number;
+  /** A salesman's commission (lib/commission). Unpaid days never reduce it. */
+  commission?: number;
   daysInPeriod: number;
   unpaidDays: number;
   lines: Array<{ kind: PayslipLineKind; amount: number }>;
@@ -52,7 +55,7 @@ export function computePayslip(input: {
   const absenceDeduction = r2(
     input.daysInPeriod > 0 ? (input.basicSalary / input.daysInPeriod) * input.unpaidDays : 0,
   );
-  const grossPay = r2(input.basicSalary + earnings);
+  const grossPay = r2(input.basicSalary + (input.commission ?? 0) + earnings);
   const advanceDeduction = r2(input.advances);
   const totalDeductions = r2(absenceDeduction + deductions + advanceDeduction);
   return { grossPay, absenceDeduction, advanceDeduction, totalDeductions, netPay: r2(grossPay - totalDeductions) };
@@ -71,7 +74,21 @@ export interface EmployeeDto {
   salary_period: SalaryPeriod;
   salary_period_days: number | null;
   salary_anchor: string | null;
+  /** Can be picked on a bill; null commission_type = wage only. */
+  is_salesman: boolean;
+  commission_type: CommissionType | null;
+  commission_rate: number;
   is_active: boolean;
+}
+
+/** A salesman as the till lists them: who, and the login they are, if any. */
+export interface SalesmanOption {
+  id: string;
+  name: string;
+  user_id: string | null;
+  /** What they usually earn, shown at the till, which may change it for one bill. */
+  commission_type: CommissionType | null;
+  commission_rate: number;
 }
 
 export interface PayrollPaymentDto {
@@ -88,6 +105,8 @@ export interface PayslipSummaryDto {
   period_start: string;
   period_end: string;
   period_label: string;
+  /** Part of gross_pay. */
+  commission: number;
   gross_pay: number;
   total_deductions: number;
   net_pay: number;
@@ -104,6 +123,8 @@ export interface PayrollRowDto {
   payslip: PayslipSummaryDto | null;
   /** Advances a payslip for this period would deduct. */
   pending_advances: number;
+  /** Commission a payslip for this period would carry, as it stands now. */
+  pending_commission: number;
 }
 
 export interface PayrollPaymentRowDto extends PayrollPaymentDto {
@@ -147,6 +168,14 @@ export interface PayslipDetailDto {
   period_label: string;
   employee: { id: string; name: string; phone: string | null };
   basic_salary: number;
+  commission: number;
+  /** The period's own bills: what they came to, and how many. */
+  commission_sales: number;
+  commission_bills: number;
+  /** Part of `commission` that puts earlier periods right (may be negative). */
+  commission_carry: number;
+  /** The bills behind it, newest first. */
+  commission_lines: CommissionLine[];
   days_in_period: number;
   unpaid_days: number;
   absence_deduction: number;
@@ -171,6 +200,40 @@ export interface EmployeeHistoryDto {
   employee: EmployeeDto;
   payslips: PayslipSummaryDto[];
   payments: Array<PayrollPaymentDto & { payslip_label: string | null }>;
+}
+
+/**
+ * "My earnings": what one person on the payroll sees about THEMSELVES, for the
+ * pay period containing `on`. Never anyone else's record.
+ */
+export interface MyEarningsDto {
+  employee: EmployeeDto;
+  on: string;
+  /** Any day in the period before / after, for the arrows. */
+  prev_on: string;
+  next_on: string;
+  period_start: string;
+  period_end: string;
+  period_label: string;
+  /** What the period comes to: its payslip's figures, or what one made now would say. */
+  wage: number;
+  commission: number;
+  extra_earnings: number;
+  deductions: number;
+  advances: number;
+  net_pay: number;
+  /** Null = no payslip yet, so the figures above are an estimate. */
+  payslip_status: PayslipStatus | null;
+  /** The bills behind this period's commission, newest first. */
+  commission_lines: CommissionLine[];
+  /** Commission on bills made today, and everything earned that no PAID payslip carries. */
+  commission_today: number;
+  commission_unpaid: number;
+  /** Finalized payslips waiting to be paid out. */
+  awaiting_pay: number;
+  /** Locked payslips only: a draft is still being worked on. */
+  payslips: PayslipSummaryDto[];
+  payments: EmployeeHistoryDto["payments"];
 }
 
 export type PayrollResult = { ok: true } | { ok: false; error: string };

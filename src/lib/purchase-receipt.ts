@@ -7,6 +7,17 @@
  * (lib/receipt-slips PurchaseSlipOptions).
  */
 import { normalizePurchaseSlipOptions, type PurchaseSlipOptions } from "@/lib/receipt-slips";
+import { printHeadHtml } from "./print-header";
+
+/** The tax rows a slip prints: the lines' own tax, then the bill's ("Income tax 0.1%"). */
+export function purchaseTaxRows(p: Pick<PurchaseSlip, "tax" | "bill_tax_label" | "bill_tax_rate" | "bill_tax_amount">): { label: string; amount: number }[] {
+  const bill = Math.max(0, Number(p.bill_tax_amount ?? 0));
+  const lineTax = Math.round((p.tax - bill) * 100) / 100;
+  const out: { label: string; amount: number }[] = [];
+  if (lineTax > 0) out.push({ label: "Tax", amount: lineTax });
+  if (bill > 0) out.push({ label: `${p.bill_tax_label || "Tax"}${p.bill_tax_rate ? ` ${Number(p.bill_tax_rate)}%` : ""}`, amount: bill });
+  return out;
+}
 
 export interface PurchaseSlip {
   reference_number: string | null;
@@ -16,6 +27,10 @@ export interface PurchaseSlip {
   items: { product_name: string; quantity: number; unit_cost: number; line_total: number; expense_amount?: number }[];
   subtotal: number;
   tax: number;
+  /** Tax on the whole bill, already inside `tax` (lib/purchase-tax). Older servers send none. */
+  bill_tax_label?: string | null;
+  bill_tax_rate?: number | null;
+  bill_tax_amount?: number | null;
   expenses_total: number;
   total: number;
   paid: number;
@@ -94,7 +109,7 @@ export function buildPurchaseMessage(p: PurchaseSlip, money: Money, date: string
   }
   out.push("");
   if (o.show_expenses && p.expenses_total > 0) out.push(`Expenses: ${m(p.expenses_total)}`);
-  if (p.tax > 0) out.push(`Tax: ${m(p.tax)}`);
+  for (const t of purchaseTaxRows(p)) out.push(`${t.label}: ${m(t.amount)}`);
   out.push(`*Total: ${m(p.total)}*`, `Paid: ${m(p.paid)}`);
   const led = purchaseSlipLedger(p);
   if (led) {
@@ -142,24 +157,25 @@ export function buildPurchasePrintHtml(p: PurchaseSlip, money: Money, date: stri
   td.d { word-break: break-word; }
   .q, .a { text-align: right; white-space: nowrap; padding-left: 6px; }
   .big { font-size: 16px; }
-  .logo { display: block; margin: 0 auto 6px; max-width: 48mm; max-height: 22mm; object-fit: contain; }
 </style></head><body><div class="slip">
-  ${logo ? `<img class="logo" src="${esc(logo)}" alt="" />` : ""}
-  <div class="c t">${esc(p.shop.name)}</div>
+  ${printHeadHtml(p.shop.name, (n) => `<div class="c t">${n}</div>`, { ownLogo: logo })}
   ${p.shop.address ? `<div class="c s">${esc(p.shop.address)}</div>` : ""}
   ${p.shop.phone ? `<div class="c s">${esc(p.shop.phone)}</div>` : ""}
-  <div class="rule"></div>
-  <div class="c">PURCHASE VOUCHER</div>
+  <div class="rule head-rule"></div>
+  <div class="c doc">PURCHASE VOUCHER</div>
+  <div class="meta">
   ${row("Voucher", esc(p.reference_number ?? ""))}
   ${row("Date", esc(date))}
   ${o.show_supplier && p.supplier ? row("Supplier", esc(p.supplier.name)) : ""}
   ${o.show_supplier && p.supplier?.phone ? row("Phone", esc(p.supplier.phone)) : ""}
-  <div class="rule"></div>
+  </div>
+  <div class="rule table-rule"></div>
   <table><thead><tr><th>Description</th><th class="q">Qty</th>${o.show_unit_cost ? `<th class="a">@</th>` : ""}<th class="a">Amt</th></tr></thead><tbody>${items}</tbody></table>
-  <div class="rule"></div>
+  <div class="rule table-rule"></div>
+  <div class="sums">
   ${row("Subtotal", m(p.subtotal))}
   ${o.show_expenses && p.expenses_total > 0 ? row("Expenses", m(p.expenses_total)) : ""}
-  ${p.tax > 0 ? row("Tax", m(p.tax)) : ""}
+  ${purchaseTaxRows(p).map((t) => row(t.label, m(t.amount))).join("")}
   ${row("TOTAL", m(p.total), "big")}
   ${row(`Paid${p.account_name ? ` (${p.account_name})` : ""}`, m(p.paid), "s")}
   ${led
@@ -167,9 +183,10 @@ export function buildPurchasePrintHtml(p: PurchaseSlip, money: Money, date: stri
       `${row("This bill (unpaid)", m(led.bill))}<div class="rule"></div>` +
       `${row(payableLine(led.after, true).label, m(payableLine(led.after, true).amount), "big")}`
     : unpaid > 0 ? row("Balance due", m(unpaid), "s") : ""}
+  </div>
   ${o.show_notes && p.notes ? `<div class="rule"></div><div class="s">Note: ${esc(p.notes)}</div>` : ""}
   ${o.show_signature ? `<div class="s" style="margin-top:18px">Received by ________________</div>` : ""}
-  ${p.shop.receipt_footer ? `<div class="rule"></div><div class="c s">${esc(p.shop.receipt_footer)}</div>` : ""}
+  ${p.shop.receipt_footer ? `<div class="rule foot"></div><div class="c s">${esc(p.shop.receipt_footer)}</div>` : ""}
   <div class="c s" style="margin-top:8px">** Goods received **</div>
 </div><script>window.onload = function () { window.print(); };</script></body></html>`;
 }

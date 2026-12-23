@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { DateInput } from "@/components/DateInput";
+import { startRange } from "@/lib/default-range";
 import { NewRawMaterialDialog } from "@/components/NewRawMaterialDialog";
 import { useShop } from "@/contexts/ShopContext";
 import { usesRawMaterials } from "@/lib/cafe";
@@ -35,7 +36,11 @@ export function RawMaterialsScreen({ api, canEdit }: { api: RawMaterialsApi; can
   // Dates are read after mount — today isn't knowable at render time on the server.
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  useEffect(() => { setFrom(monthStart()); setTo(localDay()); }, []);
+  useEffect(() => {
+    const start = startRange({ from: monthStart(), to: localDay() });
+    setFrom(start.from);
+    setTo(start.to);
+  }, []);
 
   const [rows, setRows] = useState<RawMaterialRow[]>([]);
   const [loading, setLoading] = useState(true);

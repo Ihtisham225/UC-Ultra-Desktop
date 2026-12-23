@@ -1,3 +1,4 @@
+import { partyNumberLabel, partyNumberMatches } from "@/lib/party-number";
 import { PartyFieldInputs, partyFieldRows } from "@/components/PartyFieldInputs";
 import { fieldsFor, type PartyFieldValues } from "@/lib/party-fields";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -37,9 +38,12 @@ import {
 import { formatMoney } from "@/lib/format";
 import type { PartyBalance } from "@/lib/handicraftTypes";
 import { useAddNew } from "@/hooks/useAddNew";
+import { PartyLocationInputs } from "@/components/PartyLocationInputs";
+import { locationMatches, locationText } from "@/lib/party-location";
 
 interface Supplier {
   id: string;
+  party_number?: number | null;
   name: string;
   phone: string | null;
   email: string | null;
@@ -50,6 +54,7 @@ interface Supplier {
   is_customer?: boolean;
   is_maker?: boolean;
   is_processor?: boolean;
+  address?: string | null;
   city?: string | null;
   opening_balance?: number;
   custom_fields?: PartyFieldValues;
@@ -80,7 +85,7 @@ export default function Suppliers() {
   const craft = isHandicraft(currentShop);
   const navigate = useNavigate();
   // A handicraft register keeps its own party khata instead.
-  const canLedger = perms.canManageExpenses && !craft;
+  const canLedger = perms.can("debts", "view") && !craft;
   const currency = currentShop?.currency ?? "PKR";
 
   useEffect(() => { document.title = "UCU"; }, []);
@@ -109,10 +114,11 @@ export default function Suppliers() {
     const shown = byRole.filter((s) => !!s.is_archived === showArchived);
     if (!q) return shown;
     return shown.filter((s) =>
+      partyNumberMatches(s.party_number, q) ||
       s.name.toLowerCase().includes(q) ||
       (s.phone ?? "").toLowerCase().includes(q) ||
       (s.email ?? "").toLowerCase().includes(q) ||
-      (s.city ?? "").toLowerCase().includes(q)
+      locationMatches(s, q)
     );
   }, [byRole, search, showArchived]);
 
@@ -162,6 +168,8 @@ export default function Suppliers() {
       phone: editing.phone || null,
       email: editing.email || null,
       notes: editing.notes || null,
+      address: editing.address || null,
+      city: editing.city || null,
       // Every shop can mark a party as also being a customer — the toggle for
       // it is rendered for non-craft shops too, so the flag has to travel with
       // the save or ticking it silently does nothing.
@@ -172,7 +180,6 @@ export default function Suppliers() {
             is_supplier: !!editing.is_supplier,
             is_maker: !!editing.is_maker,
             is_processor: !!editing.is_processor,
-            city: editing.city || null,
             opening_balance: Number(editing.opening_balance) || 0,
           }
         : {}),
@@ -261,9 +268,11 @@ export default function Suppliers() {
     const rows = items.filter((s) => sel.has(s.id));
     if (rows.length === 0) return toast.error(t("bulk.nothingExported"));
     downloadCsv(`suppliers-${new Date().toISOString().slice(0, 10)}`, rows, [
+      { header: "ID", value: (r) => r.party_number ?? "" },
       { header: "Name", value: (r) => r.name },
       { header: "Phone", value: (r) => r.phone ?? "" },
       { header: "Email", value: (r) => r.email ?? "" },
+      { header: "Area", value: (r) => locationText(r) },
       { header: "Notes", value: (r) => r.notes ?? "" },
     ]);
     toast.success(t("bulk.exported", { count: rows.length }));
@@ -387,6 +396,7 @@ export default function Suppliers() {
                   <button className="flex-1 text-start min-w-0" onClick={() => setDetails(s)}>
                     <div className="font-medium flex items-center gap-2">
                       {s.name}
+                      {s.party_number ? <span className="text-xs font-normal tabular-nums text-muted-foreground">{partyNumberLabel(s.party_number)}</span> : null}
                       {s.is_archived && <span className="text-[10px] uppercase border rounded px-1.5 py-0.5 text-muted-foreground">Archived</span>}
                       {craft && (
                         <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-primary/10 text-primary font-bold">
@@ -395,7 +405,7 @@ export default function Suppliers() {
                       )}
                     </div>
                     <div className="text-xs text-muted-foreground">
-                      {[craft ? s.city : null, s.phone || s.email].filter(Boolean).join(" · ") || "—"}
+                      {[locationText(s), s.phone || s.email].filter(Boolean).join(" · ") || "—"}
                     </div>
                   </button>
                   {craft && balances[s.id] && (
@@ -510,10 +520,6 @@ export default function Suppliers() {
                     </p>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>City</Label>
-                    <Input value={editing.city ?? ""} onChange={(e) => setEditing({ ...editing, city: e.target.value })} placeholder="Swat, Multan, Lilliani…" />
-                  </div>
-                  <div className="space-y-1.5">
                     <Label>Opening balance</Label>
                     <Input
                       type="number"
@@ -528,6 +534,7 @@ export default function Suppliers() {
                   </div>
                 </>
               )}
+              <PartyLocationInputs value={editing} people={items} onChange={(patch) => setEditing({ ...editing, ...patch })} />
               {/* The shop's own fields (Settings → Shop → Customer & supplier fields). */}
               <PartyFieldInputs
                 fields={fieldsFor(currentShop?.party_fields, { supplier: true, customer: !!editing.is_customer })}
@@ -551,10 +558,10 @@ export default function Suppliers() {
           title={details.name}
           wide
           rows={[
+            { label: "ID", value: partyNumberLabel(details.party_number) || "—" },
             ...(craft
               ? [
                   { label: "Roles", value: partyRoleLabel(details) },
-                  { label: "City", value: details.city ?? "—" },
                   { label: "Opening balance", value: formatMoney(details.opening_balance ?? 0, currency) },
                   { label: "Purchases", value: formatMoney(balances[details.id]?.purchases_total ?? 0, currency) },
                   { label: "Job work", value: formatMoney(balances[details.id]?.job_work_total ?? 0, currency) },
@@ -564,6 +571,7 @@ export default function Suppliers() {
               : []),
             { label: t("common.phone"), value: details.phone ?? "—" },
             { label: t("common.email"), value: details.email ?? "—" },
+            { label: "Area", value: locationText(details) || "—" },
             ...partyFieldRows(
               fieldsFor(currentShop?.party_fields, { supplier: true, customer: !!details.is_customer }),
               details.custom_fields,

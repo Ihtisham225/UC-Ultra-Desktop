@@ -4,28 +4,14 @@ import { MessageCircle, Printer, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatMoney } from "@/lib/format";
+import { OtherPaperButton } from "@/components/OtherPaperButton";
+import { printReceipt } from "@/lib/print-receipt";
+import type { ReceiptPaperSize } from "@/lib/receipt-paper";
 import { openWhatsApp } from "@/lib/whatsapp-open";
 import { buildReturnMessage, buildReturnPrintHtml, balanceAfterLabel, refundedVia, returnSlipBalance, returnSlipLedger, slipCustomerRows, slipLogo, slipOptions, type ReturnSlip } from "@/lib/return-receipt";
 import { matchPosShortcut } from "@/lib/pos-shortcuts";
 import { fmtDateTime } from "@/lib/date-format";
-
-/** Print a standalone HTML page through a hidden frame, like the sale receipt. */
-export function printHtmlPage(html: string) {
-  const iframe = document.createElement("iframe");
-  iframe.setAttribute("aria-hidden", "true");
-  Object.assign(iframe.style, { position: "fixed", right: "0", bottom: "0", width: "0", height: "0", opacity: "0", pointerEvents: "none" });
-  document.body.appendChild(iframe);
-  const doc = iframe.contentWindow?.document;
-  if (!doc) {
-    iframe.remove();
-    window.print();
-    return;
-  }
-  doc.open();
-  doc.write(html);
-  doc.close();
-  setTimeout(() => iframe.remove(), 60000);
-}
+import { PrintShopHeading } from "@/components/PrintShopHeading";
 
 /**
  * The return's receipt — opened straight after a return is taken, the way the
@@ -35,8 +21,10 @@ export function printHtmlPage(html: string) {
 export function ReturnReceiptDialog({ slip, onClose }: { slip: ReturnSlip | null; onClose: () => void }) {
   const date = slip ? fmtDateTime(slip.created_at) : "";
 
-  const print = () => {
-    if (slip) printHtmlPage(buildReturnPrintHtml(slip, formatMoney, date));
+  const print = (paper?: ReceiptPaperSize) => {
+    if (!slip) return;
+    void printReceipt("return", buildReturnPrintHtml(slip, formatMoney, date), paper)
+      .catch((e) => toast.error(e instanceof Error ? e.message : "Could not print"));
   };
   const sendWhatsApp = () => {
     if (!slip) return;
@@ -75,9 +63,10 @@ export function ReturnReceiptDialog({ slip, onClose }: { slip: ReturnSlip | null
               <MessageCircle className="size-4 mr-2" /> WhatsApp
             </Button>
           )}
-          <Button variant="outline" onClick={print} className="border-gray-300 bg-white text-gray-900 hover:bg-gray-100">
+          <Button variant="outline" onClick={() => print()} className="border-gray-300 bg-white text-gray-900 hover:bg-gray-100">
             <Printer className="size-4 mr-2" /> Print
           </Button>
+          <OtherPaperButton kind="return" onPrint={print} className="border-gray-300 bg-white text-gray-900 hover:bg-gray-100" />
           <Button onClick={onClose}>Done</Button>
         </DialogFooter>
       </DialogContent>
@@ -96,11 +85,9 @@ export function ReturnSlipPaper({ slip }: { slip: ReturnSlip }) {
   const logo = slipLogo(slip);
   return (
     <div className="font-mono text-xs border border-gray-200 rounded-md p-3 space-y-2 max-h-[55vh] overflow-y-auto bg-white text-black">
-      {logo && (
-        // eslint-disable-next-line @next/next/no-img-element -- the shop's own upload, printed as-is
-        <img src={logo} alt="" className="mx-auto block max-h-[22mm] max-w-[48mm] object-contain" />
-      )}
-      <div className="text-center font-bold text-sm">{slip.shop.name}</div>
+      <PrintShopHeading name={slip.shop.name} ownLogo={logo} logoClassName="mx-auto mb-1.5 block max-h-[22mm] max-w-[48mm] object-contain">
+        <div className="text-center font-bold text-sm">{slip.shop.name}</div>
+      </PrintShopHeading>
       <div className="text-center">RETURN RECEIPT</div>
       {slip.return_number && <div className="flex justify-between"><span>Return</span><span>{slip.return_number}</span></div>}
       <div className="flex justify-between"><span>Date</span><span>{date}</span></div>

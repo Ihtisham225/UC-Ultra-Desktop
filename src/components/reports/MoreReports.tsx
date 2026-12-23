@@ -14,11 +14,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { CsvColumn } from "@/lib/csv";
+import { accountStatement, statementPeriod } from "@/lib/account-statement";
 import { formatQty } from "@/lib/format";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
 import { CatalogFilterBar, useCatalogFilter, useCatalogLists } from "@/components/reports/CatalogFilterBar";
 import {
   ACCOUNT_KIND_LABELS,
+  type AccountHistoryLine,
   type AccountsReport,
   type AssetReportRow,
   type ChequeReportRow,
@@ -52,8 +54,8 @@ export interface MoreReportProps {
   cur: string;
 }
 
-const Loading = () => <div className="p-8 text-center text-muted-foreground">Loading…</div>;
-const Failed = ({ msg }: { msg: string }) => (
+export const Loading = () => <div className="p-8 text-center text-muted-foreground">Loading…</div>;
+export const Failed = ({ msg }: { msg: string }) => (
   <Card className="p-8 text-center text-sm text-muted-foreground">{msg}</Card>
 );
 
@@ -62,7 +64,7 @@ const Failed = ({ msg }: { msg: string }) => (
  * that arrive after the inputs moved on. Loading is derived — the answer on
  * hand belongs to an older key — so no state is set inside the effect itself.
  */
-function useReport<T>(load: () => Promise<T>, key: string) {
+export function useReport<T>(load: () => Promise<T>, key: string) {
   const [state, setState] = useState<{ key: string | null; data: T | null; error: string | null }>({ key: null, data: null, error: null });
   useEffect(() => {
     let live = true;
@@ -84,6 +86,10 @@ const NO_CHEQUES: ChequeReportRow[] = [];
 const money2 = (n: number) => n.toFixed(2);
 
 /* ---------- Assets ---------- */
+
+/** An asset with no life: kept at cost, or taken off profit in one go. Null when it wears out. */
+const keptLabel = (r: AssetReportRow) =>
+  r.method === "keep" ? "Kept as it is" : r.method === "deduct" ? "Kept as it is, deducted" : null;
 
 export function AssetsReport({ api, ui, fromDate, toDate, formatMoney, cur }: MoreReportProps) {
   const { KPI, Toolbar, Empty } = ui;
@@ -111,9 +117,10 @@ export function AssetsReport({ api, ui, fromDate, toDate, formatMoney, cur }: Mo
     { header: "Category", value: (r) => r.category ?? "" },
     { header: "Bought", value: (r) => r.purchase_date },
     { header: "Cost", value: (r) => money2(r.cost) },
-    { header: "Life (months)", value: (r) => r.useful_life_months },
+    { header: "Type", value: (r) => keptLabel(r) ?? "Loses value over time" },
+    { header: "Life (months)", value: (r) => r.useful_life_months || "" },
     { header: "Per month", value: (r) => money2(r.monthly) },
-    { header: "Depreciation in period", value: (r) => money2(r.depreciation) },
+    { header: "Off profit in period", value: (r) => money2(r.depreciation) },
     { header: "Accumulated", value: (r) => money2(r.accumulated) },
     { header: "Book value", value: (r) => money2(r.book_value) },
     { header: "Status", value: (r) => status(r).trim() },
@@ -128,7 +135,7 @@ export function AssetsReport({ api, ui, fromDate, toDate, formatMoney, cur }: Mo
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <KPI label="Assets in use" value={String(stats.inUse)} sub={`Cost ${formatMoney(stats.cost, cur)}`} />
         <KPI label="Book value" value={formatMoney(stats.book, cur)} sub={`on ${fmtDate(toDate)}`} />
-        <KPI label="Depreciation in period" value={formatMoney(stats.depreciation, cur)} sub="charged to profit & loss" />
+        <KPI label="Taken off profit in period" value={formatMoney(stats.depreciation, cur)} sub="depreciation, and assets deducted in full" />
         <KPI
           label="Bought in period"
           value={formatMoney(stats.bought.reduce((a, r) => a + r.cost, 0), cur)}
@@ -153,11 +160,13 @@ export function AssetsReport({ api, ui, fromDate, toDate, formatMoney, cur }: Mo
                   <TableRow key={r.id}>
                     <TableCell className="font-medium">
                       {r.name}
-                      {r.category && <div className="text-xs text-muted-foreground">{r.category}</div>}
+                      {(r.category || keptLabel(r)) && (
+                        <div className="text-xs text-muted-foreground">{[r.category, keptLabel(r)].filter(Boolean).join(" · ")}</div>
+                      )}
                     </TableCell>
                     <TableCell className="text-xs whitespace-nowrap">{fmtDate(r.purchase_date)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatMoney(r.cost, cur)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatMoney(r.monthly, cur)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.monthly ? formatMoney(r.monthly, cur) : "—"}</TableCell>
                     <TableCell className="text-right tabular-nums">{r.depreciation ? formatMoney(r.depreciation, cur) : "—"}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatMoney(r.accumulated, cur)}</TableCell>
                     <TableCell className="text-right tabular-nums font-semibold">{formatMoney(r.book_value, cur)}</TableCell>
@@ -177,7 +186,8 @@ export function AssetsReport({ api, ui, fromDate, toDate, formatMoney, cur }: Mo
         )}
         <p className="mt-3 text-xs text-muted-foreground">
           Straight-line, by the day: (cost − salvage value) spread over the asset&apos;s useful life. Book value is cost less
-          everything charged up to the end of the period; an asset sold or written off has none left.
+          everything charged up to the end of the period; an asset sold or written off has none left. An asset kept as it is
+          isn&apos;t spread: it stays at cost, or its whole price comes off profit on the day it was bought.
         </p>
       </Card>
     </div>
@@ -414,8 +424,13 @@ export function ReturnsReport({ api, ui, fromDate, toDate, fromISO, toISO, forma
 
 /* ---------- Cash & bank ---------- */
 
-export function AccountsReportTab({ api, ui, fromDate, toDate, formatMoney, cur }: MoreReportProps) {
+const ALL_ACCOUNTS = "__all__";
+
+/** Every account side by side, or one account's own history. */
+export function AccountsReportTab(props: MoreReportProps) {
+  const { api, ui, fromDate, toDate, formatMoney, cur } = props;
   const { KPI, Toolbar, Empty } = ui;
+  const [accountId, setAccountId] = useState(ALL_ACCOUNTS);
   const { data, error, loading } = useReport(() => api.accounts(fromDate, toDate), `${fromDate}|${toDate}`);
   const report = data ?? NO_ACCOUNTS;
   const t = report.accounts.reduce(
@@ -437,11 +452,38 @@ export function AccountsReportTab({ api, ui, fromDate, toDate, formatMoney, cur 
     { header: "Money out", value: (r) => money2(r.money_out) },
   ];
 
+  // ⚠️ An account picked already keeps its history on screen while the dates
+  // reload — the list would otherwise blink away under it.
+  const [names, setNames] = useState<AccountsReport["accounts"]>([]);
+  if (data && data.accounts !== names) setNames(data.accounts);
+  const picked = names.find((a) => a.id === accountId);
+  const picker = (
+    <div className="flex flex-wrap items-center gap-2 print:hidden">
+      <span className="text-sm text-muted-foreground">Account</span>
+      <Select value={accountId} onValueChange={setAccountId}>
+        <SelectTrigger className="h-9 w-64" aria-label="Account"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL_ACCOUNTS}>All accounts</SelectItem>
+          {names.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}{a.is_archived ? " (archived)" : ""}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+  if (picked) {
+    return (
+      <div className="space-y-4">
+        {picker}
+        <AccountHistoryView key={picked.id} {...props} account={picked} />
+      </div>
+    );
+  }
+
   if (loading) return <Loading />;
   if (error) return <Failed msg={error} />;
 
   return (
     <div className="space-y-4">
+      {picker}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <KPI label="Opening balance" value={formatMoney(t.opening, cur)} sub={`on ${fmtDate(fromDate)}`} />
         <KPI label="Money in" value={formatMoney(t.in, cur)} />
@@ -464,7 +506,9 @@ export function AccountsReportTab({ api, ui, fromDate, toDate, formatMoney, cur 
                 {report.accounts.map((a) => (
                   <TableRow key={a.id}>
                     <TableCell className="font-medium">
-                      {a.name}
+                      <button type="button" className="text-start hover:underline" title="See this account's history" onClick={() => setAccountId(a.id)}>
+                        {a.name}
+                      </button>
                       <span className="ml-2 text-xs text-muted-foreground capitalize">{a.type}{a.is_archived ? " · archived" : ""}</span>
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{formatMoney(a.opening, cur)}</TableCell>
@@ -503,6 +547,101 @@ export function AccountsReportTab({ api, ui, fromDate, toDate, formatMoney, cur 
         </p>
       </Card>
     </div>
+  );
+}
+
+/** Everything that moved through one account, with the balance after each line. */
+function AccountHistoryView({ api, ui, fromDate, toDate, formatMoney, cur, account }: MoreReportProps & { account: AccountsReport["accounts"][number] }) {
+  const { KPI, Toolbar, Empty } = ui;
+  // Its full history first; the dates at the top of the page narrow it on request.
+  const [whole, setWhole] = useState(true);
+  const { data, error, loading } = useReport(() => api.accountHistory(account.id), account.id);
+  const from = whole ? "" : fromDate;
+  const to = whole ? "" : toDate;
+  const s = useMemo(() => {
+    const lines = (data?.lines ?? []).map((l) => ({
+      ...l, label: [ACCOUNT_KIND_LABELS[l.kind] ?? l.kind, l.transfer_name ?? l.person].filter(Boolean).join(" · "),
+    }));
+    const st = accountStatement(lines, data?.opening_balance ?? 0, from, to, false);
+    const byId = new Map(lines.map((l) => [l.id, l]));
+    return { ...st, rows: st.rows.map((r) => byId.get(r.id)!) };
+  }, [data, from, to]);
+
+  if (loading) return <Loading />;
+  if (error) return <Failed msg={error} />;
+
+  const period = statementPeriod(from, to);
+  const open = api.openEntry;
+  const openHint = (l: AccountHistoryLine) =>
+    !open ? null : l.sale_id ? "Open this bill" : l.purchase_id ? "Open this purchase" : l.debt_id ? "Open this ledger" : null;
+  const columns: CsvColumn<(typeof s.rows)[number]>[] = [
+    { header: "Date", value: (r) => r.date },
+    { header: "Detail", value: (r) => r.label },
+    { header: "Note", value: (r) => r.note ?? "" },
+    { header: "Money in", value: (r) => (r.amount > 0 ? money2(r.amount) : "") },
+    { header: "Money out", value: (r) => (r.amount < 0 ? money2(-r.amount) : "") },
+    { header: "Balance", value: (r) => money2(r.running) },
+  ];
+
+  return (
+    <>
+      <div className="flex gap-2 print:hidden">
+        <Button type="button" size="sm" variant={whole ? "default" : "outline"} aria-pressed={whole} onClick={() => setWhole(true)}>Full history</Button>
+        <Button type="button" size="sm" variant={whole ? "outline" : "default"} aria-pressed={!whole} onClick={() => setWhole(false)}>
+          {fmtDate(fromDate)} – {fmtDate(toDate)}
+        </Button>
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <KPI label="Opening balance" value={formatMoney(s.opening, cur)} sub={from ? `on ${fmtDate(from)}` : "when the account was added"} />
+        <KPI label="Money in" value={formatMoney(s.moneyIn, cur)} />
+        <KPI label="Money out" value={formatMoney(s.moneyOut, cur)} />
+        <KPI label="Closing balance" value={formatMoney(s.closing, cur)} sub={to ? `on ${fmtDate(to)}` : "now"} />
+      </div>
+      <Card className="shadow-card p-4">
+        <Toolbar
+          title={`${account.name} · ${period}`} rows={s.rows} columns={columns}
+          filename={`${account.name.replace(/[^\p{L}\p{N}]+/gu, "_").toLowerCase()}_${whole ? "full_history" : `${fromDate}_${toDate}`}`}
+        />
+        {s.rows.length === 0 ? <Empty msg="Nothing moved through this account in this period." /> : (
+          <div className="mt-3 overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead><TableHead>Detail</TableHead>
+                  <TableHead className="text-right">Money in</TableHead><TableHead className="text-right">Money out</TableHead>
+                  <TableHead className="text-right">Balance</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {/* Newest first: what just happened is what gets checked. */}
+                {[...s.rows].reverse().map((l) => {
+                  const hint = openHint(l);
+                  return (
+                    <TableRow key={l.id}>
+                      <TableCell className="whitespace-nowrap">{fmtDate(l.date)}</TableCell>
+                      <TableCell>
+                        {hint ? (
+                          <button
+                            type="button" title={hint} className="text-start font-medium text-primary hover:underline"
+                            onClick={() => open?.({ sale_id: l.sale_id, purchase_id: l.purchase_id, debt_id: l.debt_id })}
+                          >
+                            {l.label}
+                          </button>
+                        ) : <span className="font-medium">{l.label}</span>}
+                        {l.note && <div className="text-xs text-muted-foreground">{l.note}</div>}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-success">{l.amount > 0 ? formatMoney(l.amount, cur) : "—"}</TableCell>
+                      <TableCell className="text-right tabular-nums text-destructive">{l.amount < 0 ? formatMoney(-l.amount, cur) : "—"}</TableCell>
+                      <TableCell className={`text-right tabular-nums font-semibold ${l.running < 0 ? "text-destructive" : ""}`}>{formatMoney(l.running, cur)}</TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </Card>
+    </>
   );
 }
 
@@ -851,6 +990,10 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
   const bounced = rows.length - live.length;
   const owedToYou = sum(live.filter((r) => r.dir === "ledger" && r.owed !== "by_you"));
   const owedByYou = sum(live.filter((r) => r.dir === "ledger" && r.owed === "by_you"));
+  const returnedBy = (a: PaymentKind, b: PaymentKind) => live.filter((r) => r.kind === a || r.kind === b);
+  const fromCustomers = returnedBy("refund", "return_credit");
+  const toSuppliers = returnedBy("supplier_refund", "supplier_return_credit");
+  const paidBack = sum(fromCustomers.filter((r) => r.kind === "refund"));
   const moneyCount = live.filter((r) => r.dir !== "ledger").length;
 
   const groupOf = (list: PaymentRow[], keyOf: (r: PaymentRow) => string, label: (r: PaymentRow) => { name: string; sub: string | null }) => {
@@ -987,12 +1130,12 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
     <div className="space-y-4">
       {person && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm print:hidden">
-          <span>Everything for <b>{person.name}</b> — money in and out, bills and purchases left unpaid, ledger entries and cheques.</span>
+          <span>Everything for <b>{person.name}</b> — money in and out, bills and purchases left unpaid, returns, ledger entries and cheques.</span>
           <Button size="sm" variant="outline" className="ms-auto h-7" onClick={() => { setPerson(null); setView("people"); }}>Back to everyone</Button>
         </div>
       )}
       {person && <div className="hidden print:block text-sm font-semibold">{person.name}</div>}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <KPI label="Money in" value={formatMoney(totalIn, cur)} sub={`${live.filter((r) => r.dir === "in").length} payments`} />
         <KPI label="Money out" value={formatMoney(totalOut, cur)} sub={`${live.filter((r) => r.dir === "out").length} payments`} />
         <KPI label="Net" value={formatMoney(totalIn - totalOut, cur)} sub={totalIn - totalOut >= 0 ? "More came in than went out" : "More went out than came in"} />
@@ -1000,6 +1143,15 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
           label="Left on the ledger"
           value={formatMoney(owedToYou - owedByYou, cur)}
           sub={`They owe ${formatMoney(owedToYou, cur)} · You owe ${formatMoney(owedByYou, cur)}`}
+        />
+        <KPI
+          label="Customer returns"
+          value={formatMoney(sum(fromCustomers), cur)}
+          sub={[
+            `${fromCustomers.length} return${fromCustomers.length === 1 ? "" : "s"}`,
+            fromCustomers.length ? `${formatMoney(paidBack, cur)} paid back` : null,
+            toSuppliers.length ? `${toSuppliers.length} to suppliers, ${formatMoney(sum(toSuppliers), cur)}` : null,
+          ].filter(Boolean).join(" · ")}
         />
         <KPI label="Payments" value={String(moneyCount)} sub={bounced ? `${bounced} bounced cheque${bounced === 1 ? "" : "s"}, not counted` : undefined} />
       </div>
@@ -1122,8 +1274,8 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
           )}
           <p className="mt-3 text-xs text-muted-foreground">
             Every payment that moved money — sales, ledger payments received and given, purchases paid, refunds, expenses, wages and cheques —
-            and, under On ledger, what was left unpaid: bills and purchases not paid in full, and ledger entries made without money. Those are not money, so they stay out of Money in / out.
-            A cheque counts on the day it was taken; a bounced one is struck through and left out of the totals. Ledger entries settled by goods or by a return moved no money, so they are not here.
+            and, under On ledger, what was left unpaid: bills and purchases not paid in full, returns put on the ledger, and ledger entries made without money. Those are not money, so they stay out of Money in / out.
+            A cheque counts on the day it was taken; a bounced one is struck through and left out of the totals. Ledger entries settled by goods moved no money, so they are not here.
             In By person, click a name to see everything for that person.
           </p>
         </Card>

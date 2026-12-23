@@ -129,7 +129,7 @@ export function VehicleFields({
           <Input
             value={value.oil_changer}
             onChange={(e) => set({ oil_changer: e.target.value })}
-            placeholder="Which oil went in"
+            placeholder="Who changed the oil"
             disabled={disabled}
             {...chain}
           />

@@ -10,11 +10,13 @@ import { PartySelect } from "@/components/PartySelect";
 import { CustomerPicker, type CustomerLite } from "@/components/CustomerPicker";
 import { ReturnReceiptDialog } from "@/components/ReturnReceiptDialog";
 import type { ReturnSlip } from "@/lib/return-receipt";
+import type { ReturnLedgerInfo } from "@/lib/return-ledger";
 import { averageCosts } from "@/lib/pnl";
 import { useLocalStore } from "@/hooks/useLocalStore";
 import { useProductsWithVariants } from "@/hooks/useProductsWithVariants";
 import { useAddNew } from "@/hooks/useAddNew";
-import { syncNow } from "@/lib/syncEngine";
+import { pushNow, syncNow } from "@/lib/syncEngine";
+import { withinDeadline } from "@/lib/connectivity";
 import { bulkUpsertLocal, notifyChange } from "@/lib/localDb";
 import { focusSoon } from "@/lib/checkout-keys";
 import { useCheckoutMode } from "@/components/appearance/useCheckoutMode";
@@ -62,7 +64,7 @@ export default function NewReturn() {
 
   // The optional Bill field searches the terminal's own copy of the bills.
   const { data: localSales } = useLocalStore<{ id: string; receipt_number: string | null; created_at: string; total: number | string; customer_id: string | null; order_type?: string | null }>("sales", currentShop?.id);
-  const { data: localParties } = useLocalStore<{ id: string; name: string; phone: string | null; is_supplier?: boolean; is_maker?: boolean; is_processor?: boolean; is_archived?: boolean }>("suppliers", currentShop?.id);
+  const { data: localParties } = useLocalStore<{ id: string; party_number?: number | null; name: string; phone: string | null; is_supplier?: boolean; is_maker?: boolean; is_processor?: boolean; is_archived?: boolean }>("suppliers", currentShop?.id);
   const searchBills = useCallback(async (query: string): Promise<ReturnBillOption[]> => {
     const byId = new Map(localParties.map((p) => [p.id, p]));
     const q = query.trim().toLowerCase();
@@ -106,6 +108,12 @@ export default function NewReturn() {
     }
   };
 
+  /** What the customer owes. A credit bill just rung up here must reach the server first. */
+  const ledgerInfo = useCallback(async (customerId: string | null, saleId: string | null) => {
+    await withinDeadline(pushNow(), 6000).catch(() => {});
+    return rpc<ReturnLedgerInfo | null>("getReturnLedgerAction", customerId, saleId);
+  }, []);
+
   const openSlip = async (id: string) => {
     const s = await rpc<ReturnSlip | null>("getReturnReceiptAction", id).catch(() => null);
     if (s) setSlip(s);
@@ -122,6 +130,7 @@ export default function NewReturn() {
         renderCustomer={(onChange, chain) => <ReturnCustomerField onChange={onChange} chain={chain} />}
         submit={(input) => saveVia("createStandaloneReturnAction", input)}
         searchBills={searchBills}
+        ledgerInfo={ledgerInfo}
         onSaved={(id) => void openSlip(id)}
         renderSupplier={(onChange, chain) => <ReturnSupplierField onChange={onChange} chain={chain} parties={localParties} />}
         submitSupplier={(input) => saveVia("createStandaloneSupplierReturnAction", input)}
@@ -141,13 +150,13 @@ export default function NewReturn() {
 function ReturnSupplierField({ onChange, chain, parties }: {
   onChange: (id: string | null) => void;
   chain: ChainProps;
-  parties: { id: string; name: string; phone: string | null; is_supplier?: boolean; is_maker?: boolean; is_processor?: boolean; is_archived?: boolean }[];
+  parties: { id: string; party_number?: number | null; name: string; phone: string | null; is_supplier?: boolean; is_maker?: boolean; is_processor?: boolean; is_archived?: boolean }[];
 }) {
   const [id, setId] = useState("");
   const options = useMemo(
     () => parties
       .filter((p) => p.is_supplier || p.is_maker || p.is_processor)
-      .map((p) => ({ id: p.id, name: p.name, phone: p.phone, is_archived: p.is_archived }))
+      .map((p) => ({ id: p.id, party_number: p.party_number, name: p.name, phone: p.phone, is_archived: p.is_archived }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     [parties],
   );

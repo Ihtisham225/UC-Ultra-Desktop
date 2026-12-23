@@ -34,7 +34,7 @@ export function SaleKindBadges({
   /** "Paid" on every ordinary bill can be noise; the list shows it, compact views may not. */
   showPaid?: boolean;
 }) {
-  // An oil-change bill gets the car badge below, not a second "Oil change" chip.
+  // An oil-change bill gets the car badge below.
   const isOil = sale.order_type === OIL_CHANGE_KEY;
   const type = isOil ? "" : orderTypeLabel(shop, sale.order_type);
   const status = paymentStatus(sale.total, sale.amount_paid ?? 0);
@@ -49,8 +49,9 @@ export function SaleKindBadges({
           {sale.order_type === "dine_in" && sale.table_label ? ` · Table ${sale.table_label}` : ""}
         </Badge>
       )}
-      {/* Only for an oil-change bill — a Take away bill with a car on it stays Take away. */}
-      {isOilChangeBill(sale) && (
+      {/* Only when the bill has no type of its own: a Take away bill with a car
+          on it is recorded in Vehicles too, but "Take away" is badge enough. */}
+      {!type && isOilChangeBill(sale) && (
         <Badge variant="secondary" className={chip}>
           <Car className="size-3" /> {oilChangeLabel(shop)}
         </Badge>

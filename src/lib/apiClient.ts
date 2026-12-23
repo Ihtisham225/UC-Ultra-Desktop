@@ -1,3 +1,5 @@
+import type { PosCostBasis } from "@/lib/pos-cost";
+import type { PrintHeaderMode } from "@/lib/print-header";
 import type { PartyField } from "@/lib/party-fields";
 import type { NavOrder } from "@/lib/nav-order";
 import type { ReturnReceiptOptions } from "@/lib/return-receipt";
@@ -86,7 +88,16 @@ export interface DeviceShop {
   id: string;
   name: string;
   currency: string;
+  /** SALES tax %. */
   tax_rate: number;
+  /** Purchase tax % put on every new purchase line. Optional: an older server sends none. */
+  purchase_tax_rate?: number;
+  /** Which purchase cost the till shows (lib/pos-cost). */
+  pos_cost_basis?: PosCostBasis;
+  /** Reports and figures that need an owner's authenticator code (lib/store-locks). */
+  code_locks?: string[];
+  /** What heads every print (lib/print-header); null = each slip's own switch. */
+  print_header?: PrintHeaderMode | null;
   receipt_footer: string | null;
   receipt_header: string | null;
   logo_url: string | null;
@@ -151,6 +162,7 @@ export interface DeviceShop {
   show_notes_on_receipt?: boolean;
   /** Print the logo at the top of the receipt. */
   show_logo_on_receipt?: boolean;
+  show_shelf_on_receipt?: boolean;
   /** Cafe shops: tables offered for dine-in at checkout (lib/cafe-order). */
   cafe_tables?: string[];
   /** The till's order types and their labels, every store type (lib/order-types). */
@@ -161,6 +173,14 @@ export interface DeviceShop {
   raw_materials_enabled?: boolean;
   /** Product form: selling price = latest purchase cost + markup %. */
   price_by_markup?: boolean;
+  /** Bills are credited to a salesman, who may earn commission (lib/commission). Missing = off. */
+  salesmen_enabled?: boolean;
+  /** Order numbers were set for good (Settings → Shop → Numbering). */
+  receipt_numbering_locked?: boolean;
+  /** Every numbered sequence's lock (lib/numbering-locks). Older servers send none. */
+  numbering_locked?: Record<import("@/lib/numbering-locks").LockableSequence, boolean>;
+  /** This login belongs to someone on the payroll here: show "My earnings". */
+  my_earnings?: boolean;
   /** Products may carry a discounted price the till sells at (lib/discount). Missing = off. */
   discount_prices_enabled?: boolean;
   /** Products carry a photo or colour (Settings → Shop → Features). Missing = off. */
@@ -178,6 +198,8 @@ export interface DeviceShop {
   /** Settings → Shop → Date & time (lib/date-format); null = the default. */
   date_format?: string | null;
   time_format?: string | null;
+  /** Settings → Shop: what From / To open on everywhere; null = each page's own (lib/default-range). */
+  default_date_range?: string | null;
   /** Cheques on the khata (Settings → Shop). */
   cheques_enabled?: boolean;
   /** Days before a cheque's date that it shows as due. */
@@ -304,11 +326,26 @@ export interface PushResult {
   pulled: Record<string, Record<string, unknown>[]>;
   serverTime: string;
 }
+/**
+ * `sent_at` is this computer's clock at the moment of sending: the server works
+ * out from it how fast or slow the clock runs, so an edit made here is compared
+ * with the server's own by when it really happened (lib/till-clock there).
+ */
 export async function syncPush(ops: PushOp[]): Promise<PushResult> {
-  return request<PushResult>("/api/sync/push", { method: "POST", body: JSON.stringify({ ops }) }, true, SYNC_TIMEOUT_MS);
+  return request<PushResult>("/api/sync/push", { method: "POST", body: JSON.stringify({ ops, sent_at: new Date().toISOString() }) }, true, SYNC_TIMEOUT_MS);
 }
 
 // ─── RPC ─────────────────────────────────────────────────────────────────────
+
+/**
+ * The owner's-code token for locked reports (lib/store-locks). The browser keeps
+ * it in a cookie; here it rides on every call and dies with the window — the
+ * server stops accepting it after half an hour.
+ */
+let storeUnlock: string | null = null;
+export function setStoreUnlock(token: string | null) {
+  storeUnlock = token;
+}
 
 /**
  * Invoke a server action on the Next backend by name via /api/desktop/rpc.
@@ -324,7 +361,7 @@ export async function syncPush(ops: PushOp[]): Promise<PushResult> {
 export async function rpc<T = unknown>(action: string, ...args: unknown[]): Promise<T> {
   const { result } = await request<{ result: T }>("/api/desktop/rpc", {
     method: "POST",
-    body: JSON.stringify({ action, args }),
+    body: JSON.stringify({ action, args, unlock: storeUnlock ?? undefined }),
   });
   // The server changed something the offline store also holds (a purchase's
   // khata row, the stock, an account) — pull it now, not on the next tick.

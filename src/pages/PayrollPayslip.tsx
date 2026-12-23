@@ -7,7 +7,7 @@ import { printCurrentPageA4 } from "@/lib/printA4";
 /** One payslip. Printing goes through the A4 PDF path, like reports. */
 export default function PayrollPayslip() {
   const { id = "" } = useParams();
-  const { currentShop, role } = useShop();
+  const { currentShop, role, hasPerm } = useShop();
   const navigate = useNavigate();
   return (
     <PayslipScreen
@@ -15,6 +15,7 @@ export default function PayrollPayslip() {
       shopName={currentShop?.name ?? ""}
       currency={currentShop?.currency ?? "PKR"}
       role={role}
+      canManage={hasPerm("payroll", "edit")}
       onBack={() => navigate("/payroll")}
       onPrint={() =>
         void printCurrentPageA4("payslip").catch((e) => toast.error(e instanceof Error ? e.message : "Could not open the PDF."))

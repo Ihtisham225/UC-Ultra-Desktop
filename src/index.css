@@ -397,6 +397,27 @@ body.kb-open .overflow-y-auto {
   #report-print-area .text-xs, #report-print-area [class*="text-[11px]"], #report-print-area [class*="text-[10px]"] { font-size: 7.5pt !important; }
   #report-print-area h3 { font-size: 10pt !important; }
   #report-print-area .tabular-nums { white-space: nowrap; }
+
+  /* Summary by name has up to a dozen columns; small type keeps them on A4. */
+  #report-print-area .summary-report table { font-size: 7.5pt !important; }
+  #report-print-area .summary-report th, #report-print-area .summary-report td { padding: 1.5px 4px !important; }
+  #report-print-area .summary-report .summary-names th { letter-spacing: 0 !important; white-space: normal !important; font-size: 6.5pt !important; }
+  #report-print-area .summary-report .summary-names-wide { font-size: 6.5pt !important; }
+  #report-print-area .summary-report .summary-names-wide th { font-size: 5.5pt !important; }
+  #report-print-area .summary-report .summary-names-wide th, #report-print-area .summary-report .summary-names-wide td { padding: 1.5px 2px !important; }
+  #report-print-area .summary-report .summary-names-wide td.text-xs { font-size: 6.5pt !important; }
+  /* Every optional column in use, with eight-digit sums: scaled, or the last column is cut off. */
+  #report-print-area .summary-report .summary-names-widest { zoom: 0.88; }
+
+  /* The recovery sheet is carried round an area, so it must be few pages: small
+     type, and Received / Last date only as wide as what is written in them —
+     the room goes to the name and address, which then fit on one line. */
+  #report-print-area .recovery-sheet table { font-size: 7.5pt !important; }
+  #report-print-area .recovery-sheet th, #report-print-area .recovery-sheet td { padding: 1.5px 4px !important; line-height: 1.2 !important; }
+  #report-print-area .recovery-sheet th { font-size: 6.5pt !important; letter-spacing: 0 !important; white-space: nowrap; }
+  #report-print-area .recovery-sheet th.w-10 { width: 7mm !important; }
+  #report-print-area .recovery-sheet th.w-16 { width: 11mm !important; }
+  #report-print-area .recovery-sheet th.w-24 { width: 17mm !important; }
 }
 
 /* A table row reached with the arrow keys (lib/list-keys). */

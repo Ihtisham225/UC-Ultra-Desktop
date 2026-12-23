@@ -7,6 +7,7 @@
  * Types only. ⚠️ COPIED verbatim to the desktop, like
  * components/reports/MoreReports.tsx which renders them.
  */
+import type { BalanceSheetData } from "./balance-sheet";
 
 export interface AssetReportRow {
   id: string;
@@ -16,12 +17,14 @@ export interface AssetReportRow {
   cost: number;
   salvage_value: number;
   useful_life_months: number;
+  /** How its cost reaches profit (lib/assets); missing from an older server = "wear". */
+  method?: "wear" | "keep" | "deduct";
   status: string;
   disposed_at: string | null;
   disposal_amount: number | null;
-  /** Straight-line charge per month of its life. */
+  /** Straight-line charge per month of its life (0 when kept as it is). */
   monthly: number;
-  /** Depreciation charged inside the period. */
+  /** Taken off profit inside the period: depreciation, or the whole price. */
   depreciation: number;
   /** Charged from purchase up to the end of the period. */
   accumulated: number;
@@ -115,6 +118,32 @@ export interface AccountsReport {
   by_kind: AccountKindRow[];
 }
 
+/** One line of a money account's history, oldest first, with the balance after it. */
+export interface AccountHistoryLine {
+  id: string;
+  /** yyyy-mm-dd */
+  date: string;
+  /** Signed: money in is positive, money out negative. */
+  amount: number;
+  running: number;
+  kind: string;
+  /** The other account, on a transfer. */
+  transfer_name: string | null;
+  /** Whose ledger it was paid on, for a ledger payment. */
+  person: string | null;
+  note: string | null;
+  sale_id: string | null;
+  purchase_id: string | null;
+  debt_id: string | null;
+}
+
+export interface AccountHistory {
+  /** The balance the account was opened with. */
+  opening_balance: number;
+  /** Everything that ever moved through it. */
+  lines: AccountHistoryLine[];
+}
+
 export interface ChequeReportRow {
   id: string;
   number: string;
@@ -166,7 +195,9 @@ export type PaymentKind =
   | "sale" | "ledger_in" | "supplier_refund" | "cheque_in"
   | "ledger_out" | "purchase" | "refund" | "expense" | "salary" | "cheque_out"
   // No money moved — what was left on the ledger (dir "ledger").
-  | "sale_credit" | "purchase_credit" | "ledger_entry";
+  | "sale_credit" | "purchase_credit" | "ledger_entry"
+  // Goods came back and the value went on the ledger instead of being paid.
+  | "return_credit" | "supplier_return_credit";
 
 export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
   sale: "Sale",
@@ -182,6 +213,8 @@ export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
   sale_credit: "Bill not paid",
   purchase_credit: "Purchase not paid",
   ledger_entry: "Ledger entry",
+  return_credit: "Return, to their ledger",
+  supplier_return_credit: "Supplier return, to their ledger",
 };
 
 /**
@@ -189,8 +222,8 @@ export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
  * hands, on the same rules as the dashboard's Today's money (lib/today-money):
  * a sale by its tenders, ledger settlements (a payment spread over several
  * bills is one row), purchases by what was handed over, refunds, expenses and
- * wages. Settlements made by goods or return credits moved no money and are
- * not here.
+ * wages. A return that went on the ledger instead of being paid out is a "ledger"
+ * row; settlements made by goods moved no money and are not here.
  */
 export interface PaymentRow {
   /** Unique within the report. */
@@ -218,6 +251,8 @@ export interface PaymentRow {
   cheque_status: "pending" | "cleared" | "bounced" | null;
   /** Category, ledger note, payment kind… */
   detail: string | null;
+  /** What the entry is filed under when that isn't a person: an expense's category. */
+  head?: string | null;
   /** What `ref` opens: the bill, the purchase, or the person's ledger. */
   sale_id: string | null;
   purchase_id: string | null;
@@ -235,14 +270,112 @@ export interface PaymentsReport {
   accounts: MoneyAccountInfo[];
 }
 
+/** The Summary report's entries: every payment row, plus what Payments leaves out. */
+export type SummaryKind =
+  | PaymentKind
+  // An asset: what was paid, what was left owing on it, what it sold for.
+  | "asset_bought" | "asset_credit" | "asset_sold"
+  // Straight into or out of an account: a deposit, a withdrawal, zakat.
+  | "other_in" | "other_out"
+  // Between the shop's own accounts, or a cheque reaching one. Not income or spending.
+  | "moved";
+
+export interface SummaryRow extends Omit<PaymentRow, "kind"> {
+  kind: SummaryKind;
+  asset_id?: string | null;
+}
+
+export interface SummaryReport {
+  rows: SummaryRow[];
+  accounts: AccountReportRow[];
+}
+
+/** A purchase in the Suppliers report, with everything bought on it. */
+export interface SupplierPurchaseRow {
+  id: string;
+  date: string;
+  ref: string | null;
+  /** Party id, or the typed name for a walk-in seller. */
+  party_key: string;
+  party_name: string;
+  party_phone: string | null;
+  area: string | null;
+  walk_in: boolean;
+  subtotal: number;
+  tax: number;
+  expenses: number;
+  total: number;
+  paid: number;
+  /** Left unpaid when the purchase was made. */
+  due: number;
+  items: {
+    id: string;
+    /** Variant or product id; the name when the product is gone. */
+    product_key: string;
+    product_name: string;
+    unit: string | null;
+    quantity: number;
+    unit_cost: number;
+    /** Goods + tax + this line's expenses. */
+    total: number;
+  }[];
+}
+
+export interface SupplierPurchasesReport {
+  purchases: SupplierPurchaseRow[];
+  /** Goods sent back in the period. */
+  returns: { party_key: string; party_name: string; amount: number }[];
+  /** What the shop owes each supplier today (minus = they owe the shop). */
+  owed_now: Record<string, number>;
+}
+
+/** One customer in the Areas report. */
+export interface AreaCustomerRow {
+  id: string;
+  /** Their ID in this shop (lib/party-number). Optional: an older server doesn't send it. */
+  party_number?: number | null;
+  name: string;
+  phone: string | null;
+  city: string | null;
+  address: string | null;
+  /** Bills in the period and what they came to. */
+  bills: number;
+  sales: number;
+  paid: number;
+  returned: number;
+  /** What they owe today, whatever the period (minus = the shop owes them). */
+  owed_now: number;
+  /**
+   * The earliest due date ("yyyy-mm-dd") among the bills they still owe on —
+   * the recovery sheet's last date. Null when none was set. Optional because
+   * an older server doesn't send it.
+   */
+  due_date?: string | null;
+}
+
+export interface PurchaseTaxRow {
+  date: string;
+  subtotal: number;
+  tax: number;
+  total: number;
+}
+
 export interface MoreReportsApi {
+  suppliers?: (fromISO: string, toISO: string) => Promise<SupplierPurchasesReport>;
+  areas?: (fromISO: string, toISO: string) => Promise<AreaCustomerRow[]>;
   payments?: (fromDate: string, toDate: string, fromISO: string, toISO: string) => Promise<PaymentsReport>;
+  summary?: (fromDate: string, toDate: string, fromISO: string, toISO: string) => Promise<SummaryReport>;
+  balanceSheet?: (fromDate: string, toDate: string, fromISO: string, toISO: string) => Promise<BalanceSheetData>;
+  /** Switches to another report's tab. With `ask`, only says whether this store has it. */
+  openReport?: (tab: string, ask?: boolean) => boolean;
   /** Opens what a payment came from over the report (host-owned dialogs). */
   openEntry?: (link: { sale_id: string | null; purchase_id: string | null; debt_id: string | null }) => void;
   assets: (fromDate: string, toDate: string) => Promise<AssetReportRow[]>;
   payroll: (fromDate: string, toDate: string) => Promise<PayrollReport>;
   returns: (fromISO: string, toISO: string) => Promise<ReturnReportRow[]>;
   accounts: (fromDate: string, toDate: string) => Promise<AccountsReport>;
+  /** One account's whole history, for the account filter. */
+  accountHistory: (accountId: string) => Promise<AccountHistory>;
   cheques: (fromDate: string, toDate: string) => Promise<ChequeReportRow[]>;
   collection: (fromDate: string, toDate: string) => Promise<CollectionRow[]>;
   /** Every product (with its variants) the Flow report can be run for. */

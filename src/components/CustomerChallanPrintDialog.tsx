@@ -6,6 +6,7 @@ import { UR, URDU_FONT_STACK, printCss } from "@/lib/urdu-print";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import type { CustomerChallanDto } from "@/lib/craftCustomerTypes";
 import { fmtDate } from "@/lib/date-format";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
 
 const ID = "customer-challan-print";
 
@@ -48,7 +49,9 @@ export function CustomerChallanPrintDialog({
           style={{ fontFamily: URDU_FONT_STACK }}
         >
           <div className="text-center border-b-2 border-black pb-2 mb-3">
-            <div className="text-2xl font-bold">{currentShop?.name ?? ""}</div>
+            <PrintShopHeading name={currentShop?.name ?? ""}>
+              <div className="text-2xl font-bold">{currentShop?.name ?? ""}</div>
+            </PrintShopHeading>
             {currentShop?.address && <div className="text-xs">{currentShop.address}</div>}
             {currentShop?.phone && <div className="text-xs">{currentShop.phone}</div>}
           </div>

@@ -11,12 +11,15 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { User, UserPlus, X, Check, UserX, Plus } from "lucide-react";
 import { toast } from "sonner";
+import { partyFilter, partyNumberLabel } from "@/lib/party-number";
 
-export interface CustomerLite { id: string; name: string; phone: string | null; }
+export interface CustomerLite { id: string; name: string; phone: string | null; /** Their ID in this shop. */ party_number?: number | null; }
 
 const WALK_IN = "__walk_in__";
 const ADD_NEW = "__add_new__";
-const itemValue = (c: CustomerLite) => `${c.name} ${c.phone ?? ""}`.trim();
+// ⚠️ The record id is part of it: two customers with one name and one phone (or
+// none) would otherwise be the SAME row to cmdk, and Enter could pick either.
+const itemValue = (c: CustomerLite) => `${c.name} ${c.phone ?? ""} ${c.id}`;
 
 export const CustomerPicker = ({
   value,
@@ -35,7 +38,7 @@ export const CustomerPicker = ({
   const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [form, setForm] = useState({ name: "", phone: "" });
+  const [form, setForm] = useState({ name: "", phone: "", city: "" });
   const [busy, setBusy] = useState(false);
   /**
    * Set when a choice is made, read when the dropdown (or the new-customer
@@ -67,7 +70,7 @@ export const CustomerPicker = ({
 
   const openCreate = () => {
     // Whatever they had typed is almost certainly the new customer's name.
-    setForm({ name: query.trim(), phone: "" });
+    setForm({ name: query.trim(), phone: "", city: "" });
     setOpen(false);
     setCreateOpen(true);
   };
@@ -83,8 +86,8 @@ export const CustomerPicker = ({
       const decision = await confirmDuplicates(matches, { canUse: (m) => m.is_customer, noun: "customer" });
       if (decision === "cancel") return;
       if (decision !== "create") {
-        onChange({ id: decision.use.id, name: decision.use.name, phone: decision.use.phone });
-        setForm({ name: "", phone: "" });
+        onChange({ id: decision.use.id, name: decision.use.name, phone: decision.use.phone, party_number: decision.use.party_number });
+        setForm({ name: "", phone: "", city: "" });
         pickedRef.current = true;
         setCreateOpen(false);
         return;
@@ -94,12 +97,13 @@ export const CustomerPicker = ({
       const c = await save({
         name: form.name.trim(),
         phone: form.phone || null,
+        city: form.city.trim() || null,
         is_customer: true,
         is_supplier: false,
       } as Parameters<typeof save>[0]);
       toast.success("Customer added");
       onChange({ id: c.id, name: c.name, phone: c.phone ?? null });
-      setForm({ name: "", phone: "" });
+      setForm({ name: "", phone: "", city: "" });
       pickedRef.current = true;
       setCreateOpen(false);
     } catch (e) {
@@ -132,28 +136,30 @@ export const CustomerPicker = ({
               data-checkout-picker={step === undefined ? undefined : ""}
             >
               <User className="size-3.5 mr-1.5" />
-              {value ? <span className="truncate">{value.name}</span> : <span className="text-muted-foreground">Walk-in customer</span>}
+              {value ? <span className="truncate">{value.name}{value.party_number ? <span className="ms-1.5 text-xs text-muted-foreground">{partyNumberLabel(value.party_number)}</span> : null}</span> : <span className="text-muted-foreground">Walk-in customer</span>}
             </Button>
           </PopoverTrigger>
           <PopoverContent className="p-0 w-72" align="start" onCloseAutoFocus={advanceOnClose}>
             {/* ⚠️ The highlight starts on the CURRENT choice. Otherwise reopening
                 the list and pressing Enter would pick whatever sits at the top —
                 Walk-in — and silently drop the customer already chosen. */}
-            <Command defaultValue={value ? itemValue(value) : WALK_IN}>
-              <CommandInput placeholder="Search customers…" value={query} onValueChange={setQuery} />
+            <Command defaultValue={value ? itemValue(value) : WALK_IN} filter={partyFilter}>
+              <CommandInput placeholder="Search by name, phone or ID…" value={query} onValueChange={setQuery} />
               <CommandList>
                 <CommandEmpty>No customers found</CommandEmpty>
                 <CommandGroup>
-                  <CommandItem value={WALK_IN} keywords={["walk-in", "walk in", "none"]} onSelect={() => choose(null)}>
+                  <CommandItem value={WALK_IN} keywords={["", "walk-in", "walk in", "none"]} onSelect={() => choose(null)}>
                     <UserX className="size-3.5 mr-2 text-muted-foreground" />
                     <span className="text-muted-foreground">Walk-in customer</span>
                   </CommandItem>
                   {[...list].sort((a, b) => a.name.localeCompare(b.name)).map((c) => (
-                    <CommandItem key={c.id} value={itemValue(c)} onSelect={() => choose(c)}>
+                    <CommandItem key={c.id} value={itemValue(c)} keywords={[String(c.party_number ?? "")]} onSelect={() => choose(c)}>
                       <Check className={"size-3.5 mr-2 " + (value?.id === c.id ? "opacity-100" : "opacity-0")} />
                       <div>
                         <div>{c.name}</div>
-                        {c.phone && <div className="text-xs text-muted-foreground">{c.phone}</div>}
+                        {(c.party_number || c.phone) && (
+                          <div className="text-xs text-muted-foreground">{[partyNumberLabel(c.party_number), c.phone].filter(Boolean).join(" · ")}</div>
+                        )}
                       </div>
                     </CommandItem>
                   ))}
@@ -198,6 +204,16 @@ export const CustomerPicker = ({
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void create(); } }}
                 placeholder="+923001234567"
               /></div>
+            {/* Enter on the phone saves — the area is optional and never slows the till. */}
+            <div>
+              <div className="space-y-1.5"><Label>Area (optional)</Label>
+                <Input
+                  value={form.city}
+                  maxLength={120}
+                  onChange={(e) => setForm({ ...form, city: e.target.value })}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void create(); } }}
+                /></div>
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>

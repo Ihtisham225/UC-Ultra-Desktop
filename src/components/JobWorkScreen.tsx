@@ -1,3 +1,4 @@
+import { partyNumberLabel } from "@/lib/party-number";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
 import { toast } from "sonner";
@@ -37,6 +38,7 @@ import { RecordDetailsDialog } from "@/components/RecordDetailsDialog";
 import { JobWorkBillPrintDialog } from "@/components/JobWorkBillPrintDialog";
 import { useAddNew } from "@/hooks/useAddNew";
 import { DateInput } from "@/components/DateInput";
+import { ALL_DATES, startRange } from "@/lib/default-range";
 import { fmtDate } from "@/lib/date-format";
 
 const ALL = "all";
@@ -81,7 +83,7 @@ export default function JobWorkScreen({ kind }: { kind: ChallanKindValue }) {
   const formatMoney = useFormatMoney();
   const { confirm, dialog: confirmDialog } = useConfirm();
 
-  const canManage = perms.canManagePurchases;
+  const canManage = perms.can("job_work", "create") || perms.can("job_work", "edit");
   const currency = currentShop?.currency ?? "PKR";
 
   const [parties, setParties] = useState<PartyOption[]>([]);
@@ -100,8 +102,8 @@ export default function JobWorkScreen({ kind }: { kind: ChallanKindValue }) {
    * does the totalling.
    */
   const [productKey, setProductKey] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [from, setFrom] = useState(() => startRange(ALL_DATES).from);
+  const [to, setTo] = useState(() => startRange(ALL_DATES).to);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const [draft, setDraft] = useState<ChallanDraft | null>(null);
@@ -491,7 +493,7 @@ export default function JobWorkScreen({ kind }: { kind: ChallanKindValue }) {
               <SelectContent>
                 <SelectItem value={ALL}>All {copy.partyPlural.toLowerCase()}</SelectItem>
                 {parties.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>{p.name}{p.city ? ` — ${p.city}` : ""}</SelectItem>
+                  <SelectItem key={p.id} value={p.id}>{p.name} {partyNumberLabel(p.party_number)}{p.city ? ` — ${p.city}` : ""}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -871,7 +873,7 @@ export default function JobWorkScreen({ kind }: { kind: ChallanKindValue }) {
                     <SelectTrigger><SelectValue placeholder={`Choose a ${copy.party.toLowerCase()}`} /></SelectTrigger>
                     <SelectContent>
                       {(processors.length ? processors : parties).map((p) => (
-                        <SelectItem key={p.id} value={p.id}>{p.name}{p.city ? ` — ${p.city}` : ""}</SelectItem>
+                        <SelectItem key={p.id} value={p.id}>{p.name} {partyNumberLabel(p.party_number)}{p.city ? ` — ${p.city}` : ""}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>

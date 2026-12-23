@@ -8,13 +8,14 @@ import { PayrollScreen } from "@/components/payroll/PayrollScreen";
  * on a HashRouter, so history.replaceState would drop the hash.
  */
 export default function Payroll() {
-  const { currentShop, role } = useShop();
+  const { currentShop, role, hasPerm } = useShop();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   return (
     <PayrollScreen
       currency={currentShop?.currency ?? "PKR"}
       role={role}
+      canManage={hasPerm("payroll", "edit")}
       initialOn={params.get("on")}
       onOnChange={(on) => setParams({ on }, { replace: true })}
       onOpenPayslip={(id) => navigate(`/payroll/payslips/${id}`)}

@@ -1,4 +1,5 @@
 import { ReactNode, useState, useSyncExternalStore } from "react";
+import { moduleForPath } from "@/lib/route-permissions";
 import { NavLink, useLocation, Link, useNavigate } from "react-router-dom";
 import { NotificationBell, setNotificationsLoader } from "@/components/NotificationBell";
 import { rpc } from "@/lib/apiClient";
@@ -73,7 +74,7 @@ const toggleSidebar = () => {
 
 export const AppLayout = ({ children }: { children: ReactNode }) => {
   const { user, signOut } = useAuth();
-  const { shops, currentShop, setCurrentShopId, role } = useShop();
+  const { shops, currentShop, setCurrentShopId, role, hasPerm } = useShop();
   const { isPro, daysLeft } = useProAccess();
   const { setTheme, resolved: resolvedTheme } = useTheme();
   const { isSuperAdmin } = useIsSuperAdmin();
@@ -93,6 +94,8 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
   // Match the exact route or a real sub-path — plain startsWith would light
   // up "/lab" when you're on "/lab-results" — and only the CLOSEST match, so
   // "/returns/new" lights Point of Return, not Returns as well.
+  /** The module whose View the open page needs (lib/route-permissions). */
+  const pageModule = moduleForPath(loc.pathname);
   const matches = (to: string) => loc.pathname === to || (to !== "/" && loc.pathname.startsWith(to + "/"));
   const activeTo = nav.filter((i) => matches(i.to)).sort((a, b) => b.to.length - a.to.length)[0]?.to ?? null;
 
@@ -308,7 +311,14 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
           </div>
         )}
         <main className="flex-1 min-w-0 px-1 lg:px-4 pt-1 pb-24 lg:pb-6">
-          <PrivateGate pathname={loc.pathname}>{children}</PrivateGate>
+          <PrivateGate pathname={loc.pathname}>
+            {pageModule && !hasPerm(pageModule, "view") ? (
+              <div className="mx-auto max-w-md mt-16 rounded-xl border bg-card p-6 text-center space-y-2">
+                <h2 className="text-lg font-semibold">Your role can&apos;t open this page</h2>
+                <p className="text-sm text-muted-foreground">Ask the owner to allow it under Staff → Roles.</p>
+              </div>
+            ) : children}
+          </PrivateGate>
         </main>
       </div>
       </div>

@@ -181,7 +181,7 @@ const sortProducts = (rows: Product[], key: SortKey): Product[] => {
 export default function Products() {
   usePageMeta({ title: "Products & Inventory — UCU", description: "Manage your product catalog, track stock levels, set prices and import in bulk.", path: "/products" });
   const { t } = useTranslation();
-  const { currentShop, role } = useShop();
+  const { currentShop, role, hasPerm } = useShop();
   const formatMoney = useFormatMoney();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get("q") ?? "");
@@ -210,7 +210,7 @@ export default function Products() {
   const { confirm, dialog: confirmDialog } = useConfirm();
   const sel = useRowSelection();
 
-  const canEdit = role === "owner" || role === "manager";
+  const canEdit = hasPerm("products", "edit");
   useAddNew({ product: canEdit && (() => setEditing({ ...blank, variants: [] })) });
 
   useEffect(() => { document.title = "UCU"; }, []);

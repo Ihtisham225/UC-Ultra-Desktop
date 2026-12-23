@@ -16,6 +16,6 @@ const api: WriteOffsApi = {
 };
 
 export default function WriteOffs() {
-  const { role } = useShop();
-  return <WriteOffsScreen api={api} canEdit={role === "owner" || role === "manager"} />;
+  const { role, hasPerm } = useShop();
+  return <WriteOffsScreen api={api} canEdit={hasPerm("write_offs", "create")} />;
 }

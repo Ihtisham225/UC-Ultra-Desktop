@@ -14,6 +14,7 @@ import { getAll } from "@/lib/localDb";
 import { rpc } from "@/lib/apiClient";
 import { attachPayments } from "@/lib/salePayments";
 import { useShop } from "@/contexts/ShopContext";
+import { StoreLock, StoreLockIcon, useStoreLocks } from "@/components/security/StoreLock";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { usePageMeta } from "@/hooks/usePageMeta";
@@ -22,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Trophy, Download, Printer, FileBarChart, ShoppingCart, PackageOpen, Boxes, TrendingUp, Wallet, Users, Percent, HandCoins, PackageCheck, Undo2, BadgeDollarSign, Building2, Landmark, ScrollText, Banknote, Route, ArrowLeftRight } from "lucide-react";
+import { Trophy, Download, Printer, FileBarChart, ShoppingCart, PackageOpen, Boxes, TrendingUp, Wallet, Users, Percent, Truck, MapPin, ClipboardList, LayoutList, Scale, HandCoins, PackageCheck, Undo2, BadgeDollarSign, Building2, Landmark, ScrollText, Banknote, Route, ArrowLeftRight } from "lucide-react";
 import { downloadCsv, CsvColumn } from "@/lib/csv";
 import { format, subDays, startOfDay, endOfDay } from "date-fns";
 import { isHandicraft } from "@/lib/handicraft";
@@ -34,6 +35,11 @@ import { derivePaidAmount } from "@/lib/ledger";
 import { productMovement, movementTotals, type MovementRow } from "@/lib/product-movement";
 import { formatQty } from "@/lib/format";
 import { DateInput } from "@/components/DateInput";
+import { startRange } from "@/lib/default-range";
+import { useProfitBasis } from "@/hooks/useProfitBasis";
+import { billProfit, lineUnitCost } from "@/lib/bill-profit";
+import { BILL_PROFIT_LOCK } from "@/lib/store-locks";
+import { presetRange } from "@/lib/analytics-window";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
 import {
   AccountsReportTab,
@@ -46,15 +52,18 @@ import {
   type MoreReportProps,
 } from "@/components/reports/MoreReports";
 import { moreReportsApi } from "@/lib/moreReportsApi";
-import type { MoreReportsApi } from "@/lib/more-reports";
+import type { PurchaseTaxRow, MoreReportsApi } from "@/lib/more-reports";
 import { PersonLedgerDialog } from "@/components/PersonLedgerDialog";
+import { AreasReport, RecoveryReport, SuppliersReport, TaxReportView } from "@/components/reports/PartyReports";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
 import { ReceiptDialog } from "@/components/ReceiptDialog";
 import { PurchaseReceiptDialog } from "@/components/PurchaseReceiptDialog";
 import type { PurchaseSlip } from "@/lib/purchase-receipt";
 import type { StatementDebt, StatementPayment, StatementSide } from "@/lib/person-ledger";
-import { printThermalHtml } from "@/lib/printThermal";
+import { SummaryReport } from "@/components/reports/SummaryReport";
+import { BalanceSheetReport } from "@/components/reports/BalanceSheetReport";
 import { ProductFlowReport } from "@/components/reports/ProductFlowReport";
-import { SalesReportView, type SalesReportRow } from "@/components/reports/SalesReportView";
+import { SalesReportView, Segmented, type SalesReportRow } from "@/components/reports/SalesReportView";
 import { CatalogFilterBar, useCatalogFilter } from "@/components/reports/CatalogFilterBar";
 import { ProductPerformanceReport } from "@/components/reports/ProductPerformanceReport";
 import { averageCostsWithRecipes } from "@/lib/pnl";
@@ -72,7 +81,7 @@ export default function Reports() {
   const formatMoney = useFormatMoney();
   const cur = currentShop?.currency ?? "USD";
 
-  const [range, setRange] = useState<Rng>({ from: daysAgoISO(29), to: todayISO() });
+  const [range, setRange] = useState<Rng>(() => startRange({ from: daysAgoISO(29), to: todayISO() }));
   const [tab, setTab] = useState("sales");
 
   const setQuick = (days: number) => setRange({ from: daysAgoISO(days - 1), to: todayISO() });
@@ -91,7 +100,7 @@ export default function Reports() {
     }
   };
 
-  if (!perms.canManageExpenses) {
+  if (!perms.can("reports", "view")) {
     return <div className="p-12 text-center text-muted-foreground">You don't have access to Reports.</div>;
   }
   if (!currentShop) return null;
@@ -119,6 +128,7 @@ export default function Reports() {
             {[7, 30, 90, 365].map((d) => (
               <Button key={d} size="sm" variant="ghost" onClick={() => setQuick(d)} className="h-7 px-2 text-xs">{d}d</Button>
             ))}
+            <Button size="sm" variant="ghost" onClick={() => setRange(presetRange("month"))} className="h-7 px-2 text-xs">This month</Button>
             <Button size="sm" variant="ghost" onClick={setAll} disabled={allBusy} className="h-7 px-2 text-xs">All</Button>
           </div>
         </div>
@@ -126,52 +136,64 @@ export default function Reports() {
 
       <Tabs value={tab} onValueChange={setTab} className="space-y-4">
         <TabsList className="flex-wrap h-auto print:hidden">
-          <TabsTrigger value="sales"><ShoppingCart className="size-3.5 mr-1.5" />Sales</TabsTrigger>
-          <TabsTrigger value="purchases"><PackageOpen className="size-3.5 mr-1.5" />Purchases</TabsTrigger>
-          <TabsTrigger value="returns"><Undo2 className="size-3.5 mr-1.5" />Returns</TabsTrigger>
-          <TabsTrigger value="inventory"><Boxes className="size-3.5 mr-1.5" />Inventory</TabsTrigger>
-          <TabsTrigger value="products"><Trophy className="size-3.5 mr-1.5" />Products</TabsTrigger>
-          <TabsTrigger value="sold-left"><PackageCheck className="size-3.5 mr-1.5" />Sold &amp; left</TabsTrigger>
-          <TabsTrigger value="flow"><Route className="size-3.5 mr-1.5" />Flow</TabsTrigger>
-          <TabsTrigger value="pnl"><TrendingUp className="size-3.5 mr-1.5" />Profit & Loss</TabsTrigger>
-          <TabsTrigger value="expenses"><Wallet className="size-3.5 mr-1.5" />Expenses</TabsTrigger>
-          <TabsTrigger value="payroll"><BadgeDollarSign className="size-3.5 mr-1.5" />Payroll</TabsTrigger>
-          <TabsTrigger value="assets"><Building2 className="size-3.5 mr-1.5" />Assets</TabsTrigger>
-          <TabsTrigger value="accounts"><Landmark className="size-3.5 mr-1.5" />Cash &amp; bank</TabsTrigger>
-          <TabsTrigger value="customers"><Users className="size-3.5 mr-1.5" />Customers</TabsTrigger>
-          <TabsTrigger value="ledger"><HandCoins className="size-3.5 mr-1.5" />Ledger</TabsTrigger>
-          <TabsTrigger value="collection"><Banknote className="size-3.5 mr-1.5" />Collection</TabsTrigger>
-          <TabsTrigger value="payments"><ArrowLeftRight className="size-3.5 mr-1.5" />Payments</TabsTrigger>
-          {currentShop.cheques_enabled && <TabsTrigger value="cheques"><ScrollText className="size-3.5 mr-1.5" />Cheques</TabsTrigger>}
-          <TabsTrigger value="tax"><Percent className="size-3.5 mr-1.5" />Tax</TabsTrigger>
+          <TabsTrigger value="summary"><LayoutList className="size-3.5 mr-1.5" />Summary<StoreLockIcon lock="report.summary" /></TabsTrigger>
+          <TabsTrigger value="balance-sheet"><Scale className="size-3.5 mr-1.5" />Balance sheet<StoreLockIcon lock="report.balance-sheet" /></TabsTrigger>
+          <TabsTrigger value="sales"><ShoppingCart className="size-3.5 mr-1.5" />Sales<StoreLockIcon lock="report.sales" /></TabsTrigger>
+          <TabsTrigger value="purchases"><PackageOpen className="size-3.5 mr-1.5" />Purchases<StoreLockIcon lock="report.purchases" /></TabsTrigger>
+          <TabsTrigger value="suppliers"><Truck className="size-3.5 mr-1.5" />Suppliers<StoreLockIcon lock="report.suppliers" /></TabsTrigger>
+          <TabsTrigger value="returns"><Undo2 className="size-3.5 mr-1.5" />Returns<StoreLockIcon lock="report.returns" /></TabsTrigger>
+          <TabsTrigger value="inventory"><Boxes className="size-3.5 mr-1.5" />Inventory<StoreLockIcon lock="report.inventory" /></TabsTrigger>
+          <TabsTrigger value="products"><Trophy className="size-3.5 mr-1.5" />Products<StoreLockIcon lock="report.products" /></TabsTrigger>
+          <TabsTrigger value="sold-left"><PackageCheck className="size-3.5 mr-1.5" />Sold &amp; left<StoreLockIcon lock="report.sold-left" /></TabsTrigger>
+          <TabsTrigger value="flow"><Route className="size-3.5 mr-1.5" />Flow<StoreLockIcon lock="report.flow" /></TabsTrigger>
+          <TabsTrigger value="pnl"><TrendingUp className="size-3.5 mr-1.5" />Profit & Loss<StoreLockIcon lock="report.pnl" /></TabsTrigger>
+          <TabsTrigger value="expenses"><Wallet className="size-3.5 mr-1.5" />Expenses<StoreLockIcon lock="report.expenses" /></TabsTrigger>
+          <TabsTrigger value="payroll"><BadgeDollarSign className="size-3.5 mr-1.5" />Payroll<StoreLockIcon lock="report.payroll" /></TabsTrigger>
+          <TabsTrigger value="assets"><Building2 className="size-3.5 mr-1.5" />Assets<StoreLockIcon lock="report.assets" /></TabsTrigger>
+          <TabsTrigger value="accounts"><Landmark className="size-3.5 mr-1.5" />Cash &amp; bank<StoreLockIcon lock="report.accounts" /></TabsTrigger>
+          <TabsTrigger value="customers"><Users className="size-3.5 mr-1.5" />Customers<StoreLockIcon lock="report.customers" /></TabsTrigger>
+          <TabsTrigger value="areas"><MapPin className="size-3.5 mr-1.5" />Areas<StoreLockIcon lock="report.areas" /></TabsTrigger>
+          <TabsTrigger value="recovery"><ClipboardList className="size-3.5 mr-1.5" />Recovery<StoreLockIcon lock="report.recovery" /></TabsTrigger>
+          <TabsTrigger value="ledger"><HandCoins className="size-3.5 mr-1.5" />Ledger<StoreLockIcon lock="report.ledger" /></TabsTrigger>
+          <TabsTrigger value="collection"><Banknote className="size-3.5 mr-1.5" />Collection<StoreLockIcon lock="report.collection" /></TabsTrigger>
+          <TabsTrigger value="payments"><ArrowLeftRight className="size-3.5 mr-1.5" />Payments<StoreLockIcon lock="report.payments" /></TabsTrigger>
+          {currentShop.cheques_enabled && <TabsTrigger value="cheques"><ScrollText className="size-3.5 mr-1.5" />Cheques<StoreLockIcon lock="report.cheques" /></TabsTrigger>}
+          <TabsTrigger value="tax"><Percent className="size-3.5 mr-1.5" />Tax<StoreLockIcon lock="report.tax" /></TabsTrigger>
         </TabsList>
 
         <div id="report-print-area" className="space-y-4">
           <div className="hidden print:block mb-4">
-            <h2 className="text-2xl font-bold">{currentShop.name} — Report</h2>
-            <p className="text-sm text-muted-foreground">{fmtDate(range.from)} → {fmtDate(range.to)} · Generated {fmtDateTime(new Date())}</p>
+            <PrintShopHeading name={currentShop.name} logoClassName="block max-h-[20mm] max-w-[60mm] object-contain mb-1">
+              <h2 className="text-2xl font-bold">{currentShop.name}</h2>
+            </PrintShopHeading>
+            <p className="text-sm text-muted-foreground">Report · {fmtDate(range.from)} → {fmtDate(range.to)} · Generated {fmtDateTime(new Date())}</p>
           </div>
 
-          <TabsContent value="sales"><SalesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="purchases"><PurchasesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="returns"><ServerReport report={ReturnsReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="inventory"><InventoryReport shopId={currentShop.id} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="flow"><ServerReport report={ProductFlowReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="products"><ProductsReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="sold-left"><SoldLeftReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="pnl"><PnlReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="expenses"><ExpensesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="payroll"><ServerReport report={PayrollReportTab} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="assets"><ServerReport report={AssetsReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="accounts"><ServerReport report={AccountsReportTab} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="customers"><CustomersReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="ledger"><LedgerReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="collection"><ServerReport report={CollectionReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-          <TabsContent value="payments"><PaymentsTab range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+          <TabsContent value="summary"><StoreLock lock="report.summary"><EntryTab report={SummaryReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="balance-sheet"><StoreLock lock="report.balance-sheet"><BalanceSheetTab range={range} formatMoney={formatMoney} cur={cur} onOpen={setTab} /></StoreLock></TabsContent>
+          <TabsContent value="sales"><StoreLock lock="report.sales"><SalesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="purchases"><StoreLock lock="report.purchases"><PurchasesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="suppliers"><StoreLock lock="report.suppliers"><EntryTab report={SuppliersReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="returns"><StoreLock lock="report.returns"><ServerReport report={ReturnsReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="inventory"><StoreLock lock="report.inventory"><InventoryReport shopId={currentShop.id} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="flow"><StoreLock lock="report.flow"><ServerReport report={ProductFlowReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="products"><StoreLock lock="report.products"><ProductsReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="sold-left"><StoreLock lock="report.sold-left"><SoldLeftReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="pnl"><StoreLock lock="report.pnl"><PnlReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="expenses"><StoreLock lock="report.expenses"><ExpensesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="payroll"><StoreLock lock="report.payroll"><ServerReport report={PayrollReportTab} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="assets"><StoreLock lock="report.assets"><ServerReport report={AssetsReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="accounts"><StoreLock lock="report.accounts"><EntryTab report={AccountsReportTab} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="customers"><StoreLock lock="report.customers"><CustomersReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="areas"><StoreLock lock="report.areas"><ServerReport report={AreasReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="recovery"><StoreLock lock="report.recovery"><ServerReport report={RecoveryReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="ledger"><StoreLock lock="report.ledger"><LedgerReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="collection"><StoreLock lock="report.collection"><ServerReport report={CollectionReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          <TabsContent value="payments"><StoreLock lock="report.payments"><EntryTab report={PaymentsReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
           {currentShop.cheques_enabled && (
-            <TabsContent value="cheques"><ServerReport report={ChequesReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+            <TabsContent value="cheques"><StoreLock lock="report.cheques"><ServerReport report={ChequesReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
           )}
-          <TabsContent value="tax"><TaxReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+          <TabsContent value="tax"><StoreLock lock="report.tax"><TaxReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
         </div>
       </Tabs>
     </div>
@@ -291,11 +313,11 @@ interface LedgerResult {
 }
 
 /**
- * Payments, with what each one came from opening over the report — the bill,
+ * Payments and Suppliers, with what each one came from opening over the report — the bill,
  * the purchase voucher or the person's ledger — so the page never changes.
  * Read from the server, like the report itself.
  */
-function PaymentsTab({ range, formatMoney, cur }: { range: Rng; formatMoney: ReportProps["formatMoney"]; cur: string }) {
+function EntryTab({ report: Report, range, formatMoney, cur }: { report: (p: MoreReportProps) => React.ReactNode; range: Rng; formatMoney: ReportProps["formatMoney"]; cur: string }) {
   const { fromISO, toISO, fromDate, toDate } = useRange(range);
   const { currentShop } = useShop();
   const [openSale, setOpenSale] = useState<Record<string, unknown> | null>(null);
@@ -330,7 +352,7 @@ function PaymentsTab({ range, formatMoney, cur }: { range: Rng; formatMoney: Rep
 
   return (
     <>
-      <PaymentsReport api={api} ui={moreUi} fromDate={fromDate} toDate={toDate} fromISO={fromISO} toISO={toISO} formatMoney={formatMoney} cur={cur} />
+      <Report api={api} ui={moreUi} fromDate={fromDate} toDate={toDate} fromISO={fromISO} toISO={toISO} formatMoney={formatMoney} cur={cur} />
       <PersonLedgerDialog
         open={!!ledger}
         onClose={() => setLedger(null)}
@@ -343,7 +365,7 @@ function PaymentsTab({ range, formatMoney, cur }: { range: Rng; formatMoney: Rep
         onOpenBill={(b) => void openBill(b)}
       />
       {openSale && <ReceiptDialog sale={openSale} onClose={() => setOpenSale(null)} />}
-      <PurchaseReceiptDialog slip={voucher} onClose={() => setVoucher(null)} print={printThermalHtml} />
+      <PurchaseReceiptDialog slip={voucher} onClose={() => setVoucher(null)} />
     </>
   );
 }
@@ -353,6 +375,21 @@ function ServerReport({ report: Report, range, formatMoney, cur }: { report: (p:
   return <Report api={moreReportsApi} ui={moreUi} fromDate={fromDate} toDate={toDate} fromISO={fromISO} toISO={toISO} formatMoney={formatMoney} cur={cur} />;
 }
 
+/** The balance sheet, whose lines open the report behind each total. */
+function BalanceSheetTab({ range, formatMoney, cur, onOpen }: { range: Rng; formatMoney: ReportProps["formatMoney"]; cur: string; onOpen: (tab: string) => void }) {
+  const { fromISO, toISO, fromDate, toDate } = useRange(range);
+  const { currentShop } = useShop();
+  const api: MoreReportsApi = {
+    ...moreReportsApi,
+    openReport: (tab, ask) => {
+      if (tab === "cheques" && !currentShop?.cheques_enabled) return false;
+      if (!ask) onOpen(tab);
+      return true;
+    },
+  };
+  return <BalanceSheetReport api={api} ui={moreUi} fromDate={fromDate} toDate={toDate} fromISO={fromISO} toISO={toISO} formatMoney={formatMoney} cur={cur} />;
+}
+
 /* ---------- Sales ---------- */
 
 function SalesReport({ shopId, range, formatMoney, cur }: ReportProps) {
@@ -360,6 +397,20 @@ function SalesReport({ shopId, range, formatMoney, cur }: ReportProps) {
   const [rows, setRows] = useState<SalesReportRow[]>([]);
   const catalog = useShopCatalog(shopId);
   const [loading, setLoading] = useState(true);
+  // Each bill's profit: for those who may see it, and behind the owner's code
+  // when the margin is locked (Settings → Security).
+  const perms = usePermissions();
+  const locks = useStoreLocks();
+  const profitClosed = locks.isClosed(BILL_PROFIT_LOCK);
+  const basis = useProfitBasis(shopId);
+  const shown = useMemo(() => {
+    if (!basis || !perms.canSeeProfit || profitClosed) return rows;
+    return rows.map((r) => ({
+      ...r,
+      profit: billProfit({ total: r.total, tax: r.tax, items: r.sale_items, returns: basis.returns.get(r.id) }, basis.costs, basis.serviceIds),
+      sale_items: r.sale_items.map((l) => ({ ...l, unit_cost: lineUnitCost(l, basis.costs) ?? null })),
+    }));
+  }, [rows, basis, perms.canSeeProfit, profitClosed]);
 
   useEffect(() => {
     (async () => {
@@ -410,7 +461,8 @@ function SalesReport({ shopId, range, formatMoney, cur }: ReportProps) {
 
   return (
     <SalesReportView
-      rows={rows}
+      rows={shown}
+      onShowProfit={profitClosed && perms.canSeeProfit ? () => void locks.unlock("the profit on each bill", true) : undefined}
       categories={catalog.categories}
       brands={catalog.brands}
       ui={moreUi}
@@ -965,80 +1017,46 @@ function CustomersReport({ shopId, range, formatMoney, cur }: ReportProps) {
 
 /* ---------- Tax ---------- */
 
+/** Sales tax comes off the offline store; what was paid on purchases too. */
 function TaxReport({ shopId, range, formatMoney, cur }: ReportProps) {
   const { fromISO, toISO } = useRange(range);
-  const [rows, setRows] = useState<any[]>([]);
+  const [rows, setRows] = useState<{ sales: any[]; purchases: PurchaseTaxRow[] }>({ sales: [], purchases: [] });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const allSales = await getAll<any>("sales", shopId);
-      setRows(allSales.filter((s) => s.created_at >= fromISO && s.created_at <= toISO));
+      const inRange = (r: any) => r.created_at >= fromISO && r.created_at <= toISO;
+      const [sales, purchases] = await Promise.all([
+        getAll<any>("sales", shopId),
+        getAll<any>("purchases", shopId),
+      ]);
+      setRows({
+        sales: sales.filter(inRange),
+        purchases: purchases.filter(inRange).map((p) => ({
+          date: p.created_at, subtotal: Number(p.subtotal ?? 0), tax: Number(p.tax ?? 0), total: Number(p.total ?? 0),
+        })),
+      });
       setLoading(false);
     })();
   }, [shopId, fromISO, toISO]);
 
-  const byMonth = useMemo(() => {
-    const map = new Map<string, { period: string; taxable: number; tax: number; gross: number; count: number }>();
-    rows.forEach((r) => {
-      const key = format(new Date(r.created_at), "yyyy-MM");
-      const cur = map.get(key) ?? { period: key, taxable: 0, tax: 0, gross: 0, count: 0 };
-      cur.taxable += Number(r.subtotal); cur.tax += Number(r.tax); cur.gross += Number(r.total); cur.count += 1;
-      map.set(key, cur);
-    });
-    return Array.from(map.values()).sort((a, b) => b.period.localeCompare(a.period)); // newest month first
-  }, [rows]);
-
-  const totals = useMemo(() => byMonth.reduce((a, m) => ({ taxable: a.taxable + m.taxable, tax: a.tax + m.tax, gross: a.gross + m.gross, count: a.count + m.count }), { taxable: 0, tax: 0, gross: 0, count: 0 }), [byMonth]);
-
-  const columns: CsvColumn<any>[] = [
-    { header: "Period", value: (r) => r.period },
-    { header: "Transactions", value: (r) => r.count },
-    { header: "Taxable", value: (r) => r.taxable.toFixed(2) },
-    { header: "Tax", value: (r) => r.tax.toFixed(2) },
-    { header: "Gross", value: (r) => r.gross.toFixed(2) },
-  ];
-
   if (loading) return <div className="p-8 text-center text-muted-foreground">Loading…</div>;
-
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <KPI label="Transactions" value={String(totals.count)} />
-        <KPI label="Taxable revenue" value={formatMoney(totals.taxable, cur)} />
-        <KPI label="Tax collected" value={formatMoney(totals.tax, cur)} />
-        <KPI label="Gross revenue" value={formatMoney(totals.gross, cur)} />
-      </div>
-      <Card className="shadow-card p-4">
-        <ReportToolbar title="Tax by month" rows={byMonth} columns={columns} filename={`tax_${range.from}_${range.to}`} />
-        {byMonth.length === 0 ? <Empty msg="No sales in this range." /> : (
-          <div className="mt-3 overflow-x-auto">
-            <Table>
-              <TableHeader><TableRow>
-                <TableHead>Period</TableHead><TableHead className="text-right">Transactions</TableHead>
-                <TableHead className="text-right">Taxable</TableHead><TableHead className="text-right">Tax</TableHead><TableHead className="text-right">Gross</TableHead>
-              </TableRow></TableHeader>
-              <TableBody>
-                {byMonth.map((m) => (
-                  <TableRow key={m.period}>
-                    <TableCell className="font-medium">{m.period}</TableCell>
-                    <TableCell className="text-right tabular-nums">{m.count}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatMoney(m.taxable, cur)}</TableCell>
-                    <TableCell className="text-right tabular-nums font-semibold">{formatMoney(m.tax, cur)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatMoney(m.gross, cur)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </Card>
-    </div>
+    <TaxReportView
+      sales={rows.sales.map((r) => ({ date: r.created_at, tax: Number(r.tax ?? 0), total: Number(r.total ?? 0) }))}
+      purchases={rows.purchases}
+      ui={moreUi}
+      formatMoney={formatMoney}
+      cur={cur}
+      filename={`tax_${range.from}_${range.to}`}
+    />
   );
 }
 
 /* ---------- Ledger ---------- */
+type LedgerSide = "both" | "owed_to_me" | "i_owe";
+
 /**
  * Two questions that need different windows, kept apart on purpose:
  * what is outstanding right now (a balance has no date range), and what
@@ -1047,9 +1065,10 @@ function TaxReport({ shopId, range, formatMoney, cur }: ReportProps) {
  */
 function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
   const { fromDate, toDate } = useRange(range);
-  const [outstanding, setOutstanding] = useState<any[]>([]);
-  const [movements, setMovements] = useState<any[]>([]);
+  const [allOutstanding, setOutstanding] = useState<any[]>([]);
+  const [allMovements, setMovements] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [side, setSide] = useState<LedgerSide>("both");
 
   useEffect(() => {
     (async () => {
@@ -1063,6 +1082,13 @@ function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
   }, [shopId, fromDate, toDate]);
 
   if (loading) return <div className="p-8 text-center text-muted-foreground">Loading…</div>;
+
+  // One side of the book, or both: balances and payments follow the same choice.
+  const onSide = (d: any) => side === "both" || d.direction === side;
+  const outstanding = allOutstanding.filter(onSide);
+  const movements = allMovements.filter(onSide);
+  const sideLabel = side === "owed_to_me" ? " — to receive" : side === "i_owe" ? " — to pay" : "";
+  const file = side === "owed_to_me" ? "_to_receive" : side === "i_owe" ? "_to_pay" : "";
 
   const receivable = outstanding.filter((d) => d.direction === "owed_to_me");
   const payable = outstanding.filter((d) => d.direction === "i_owe");
@@ -1082,7 +1108,7 @@ function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
     { label: "Over 90 days", min: 91, max: Infinity },
   ].map((b) => ({
     ...b,
-    rows: receivable.filter((d) => d.age_days >= b.min && d.age_days <= b.max),
+    rows: (side === "i_owe" ? payable : receivable).filter((d) => d.age_days >= b.min && d.age_days <= b.max),
   }));
 
   const outCols: CsvColumn<any>[] = [
@@ -1105,15 +1131,25 @@ function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2 print:hidden">
+        <span className="text-xs text-muted-foreground">Show</span>
+        <Segmented<LedgerSide>
+          value={side}
+          onChange={setSide}
+          options={[{ value: "both", label: "Both" }, { value: "owed_to_me", label: "To receive" }, { value: "i_owe", label: "To pay" }]}
+        />
+      </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <KPI label="Outstanding to receive" value={formatMoney(sum(receivable), cur)} sub={`${receivable.length} parties`} />
-        <KPI label="Outstanding to pay" value={formatMoney(sum(payable), cur)} sub={`${payable.length} parties`} />
-        <KPI label="Collected in period" value={formatMoney(collected, cur)} sub={`Paid out ${formatMoney(paidOut, cur)}`} />
-        <KPI label="Discount given" value={formatMoney(discountGiven, cur)} sub="Written off to settle" />
+        {side !== "i_owe" && <KPI label="Outstanding to receive" value={formatMoney(sum(receivable), cur)} sub={`${receivable.length} parties`} />}
+        {side !== "owed_to_me" && <KPI label="Outstanding to pay" value={formatMoney(sum(payable), cur)} sub={`${payable.length} parties`} />}
+        {side === "i_owe"
+          ? <KPI label="Paid out in period" value={formatMoney(paidOut, cur)} />
+          : <KPI label="Collected in period" value={formatMoney(collected, cur)} sub={side === "both" ? `Paid out ${formatMoney(paidOut, cur)}` : undefined} />}
+        <KPI label={side === "i_owe" ? "Discount received" : "Discount given"} value={formatMoney(discountGiven, cur)} sub="Written off to settle" />
       </div>
 
       <Card className="shadow-card p-4">
-        <div className="text-sm font-semibold">How old the money owed is</div>
+        <div className="text-sm font-semibold">{side === "i_owe" ? "How old the money you owe is" : "How old the money owed to you is"}</div>
         <p className="text-xs text-muted-foreground">Balances only — ageing ignores the date filter, because what&apos;s unpaid is unpaid today.</p>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">
           {buckets.map((b) => (
@@ -1127,7 +1163,7 @@ function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
       </Card>
 
       <Card className="shadow-card p-4">
-        <ReportToolbar title="Outstanding by party" rows={outstanding} columns={outCols} filename={`ledger_outstanding_${range.from}_${range.to}`} />
+        <ReportToolbar title={`Outstanding by party${sideLabel}`} rows={outstanding} columns={outCols} filename={`ledger_outstanding${file}_${range.from}_${range.to}`} />
         {outstanding.length === 0 ? <Empty msg="Nothing outstanding." /> : (
           <div className="mt-3 overflow-x-auto">
             <Table>
@@ -1157,7 +1193,7 @@ function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
       </Card>
 
       <Card className="shadow-card p-4">
-        <ReportToolbar title="Payments in this period" rows={movements} columns={moveCols} filename={`ledger_payments_${range.from}_${range.to}`} />
+        <ReportToolbar title={`Payments in this period${sideLabel}`} rows={movements} columns={moveCols} filename={`ledger_payments${file}_${range.from}_${range.to}`} />
         {movements.length === 0 ? <Empty msg="No ledger activity in this range." /> : (
           <div className="mt-3 overflow-x-auto">
             <Table>

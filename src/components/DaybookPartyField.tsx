@@ -1,3 +1,4 @@
+import { partyFilter, partyNumberLabel } from "@/lib/party-number";
 import { useState } from "react";
 import { Check, ChevronsUpDown, PenLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -60,7 +61,7 @@ export function DaybookPartyField({
         </Button>
       </PopoverTrigger>
       <PopoverContent className="p-0 w-[--radix-popover-trigger-width] min-w-72" align="start">
-        <Command filter={(v, s) => (v.toLowerCase().includes(s.toLowerCase()) ? 1 : 0)}>
+        <Command filter={partyFilter}>
           <CommandInput
             placeholder="Search the register, or type a name…"
             value={search}
@@ -87,7 +88,8 @@ export function DaybookPartyField({
               {parties.map((p) => (
                 <CommandItem
                   key={p.id}
-                  value={`${p.name} ${p.city ?? ""}`}
+                  value={`${p.name} ${p.city ?? ""} ${p.id}`}
+                  keywords={[String(p.party_number ?? "")]}
                   onSelect={() => {
                     onChange({ partyId: p.id, partyName: p.name });
                     setOpen(false);
@@ -97,7 +99,7 @@ export function DaybookPartyField({
                   <Check className={`size-4 me-2 ${partyId === p.id ? "opacity-100" : "opacity-0"}`} />
                   <span className="truncate">{p.name}</span>
                   <span className="ms-auto text-xs text-muted-foreground truncate ps-2">
-                    {p.city ? `${p.city} · ` : ""}{partyRoleLabel(p)}
+                    {p.party_number ? `${partyNumberLabel(p.party_number)} · ` : ""}{p.city ? `${p.city} · ` : ""}{partyRoleLabel(p)}
                   </span>
                 </CommandItem>
               ))}
