@@ -109,6 +109,10 @@ interface Line {
    *  instead of being re-worked from the rounded quantity. Cleared when the
    *  unit cost or quantity is typed by hand. */
   goods_total?: number | null;
+  /** The lot this line is, for a shop that tracks them. */
+  expiry_date?: string | null;
+  batch_no?: string | null;
+  selling_price?: number | null;
 }
 
 /**
@@ -312,6 +316,8 @@ export default function Purchases() {
   const investorsEnabled = !!currentShop?.investors_enabled;
   // Pharmacies stock by batch, so the picker offers "+ New batch".
   const isPharmacy = currentShop?.store_type === "pharmacy";
+  // Hospitals (and any shop that switched it on) keep each line as a lot.
+  const trackLots = !!currentShop?.track_lots;
   const [investors, setInvestors] = useState<Investor[]>([]);
   const [pool, setPool] = useState<PoolLite | null>(null);
   const [investorId, setInvestorId] = useState<string>("");
@@ -454,7 +460,9 @@ export default function Purchases() {
     setCnicFrontUrl((data as any).seller_cnic_front_url ?? null);
     setCnicBackUrl((data as any).seller_cnic_back_url ?? null);
     setLines((((data as any).purchase_items ?? []) as any[]).map((it) => ({
-      key: it.variant_id ?? it.product_id ?? it.id,
+      // The line's own id: two batches of one product are two lines, and one
+      // key for both made every change to either land on both.
+      key: it.id,
       product_id: it.product_id ?? "",
       variant_id: it.variant_id ?? null,
       product_name: it.product_name,
@@ -464,6 +472,9 @@ export default function Purchases() {
       expense_amount: splitCharges(it).expenses || null,
       tax_rate: Number(it.tax_rate ?? 0) || null,
       goods_total: Number(it.line_total),
+      expiry_date: it.expiry_date ?? null,
+      batch_no: it.batch_no ?? null,
+      selling_price: it.selling_price ?? null,
     })));
     setDetails(null);
     setOpen(true);
@@ -577,11 +588,12 @@ export default function Purchases() {
   const [variantPicker, setVariantPicker] = useState<Product | null>(null);
 
   const pushLine = (p: Product, v: Variant | null) => {
-    const key = v ? v.id : p.id;
-    if (lines.some((l) => l.key === key)) return toast.error(t("purchases.alreadyAdded"));
+    const taken = lines.some((l) => l.product_id === p.id && l.variant_id === (v?.id ?? null));
+    // A shop that tracks batches can receive two of one product on one bill.
+    if (taken && !trackLots) return toast.error(t("purchases.alreadyAdded"));
     const display_name = v ? `${p.name} — ${v.name}` : p.name;
     setLines((prev) => [...prev, {
-      key,
+      key: taken ? uuid() : v ? v.id : p.id,
       product_id: p.id,
       variant_id: v?.id ?? null,
       product_name: display_name,
@@ -641,13 +653,13 @@ export default function Purchases() {
                                 const hasVariants = (p.variants?.length ?? 0) > 0;
                                 const added = hasVariants
                                   ? lines.some((l) => l.product_id === p.id)
-                                  : lines.some((l) => l.key === p.id);
+                                  : lines.some((l) => l.product_id === p.id);
                                 return (
                                   <CommandItem
                                     key={p.id}
                                     value={`${p.name}`}
                                     onSelect={() => addLine(p.id)}
-                                    disabled={!hasVariants && added}
+                                    disabled={!hasVariants && added && !trackLots}
                                   >
                                     {added ? (
                                       <Check className="size-4 shrink-0 mr-2 text-primary" />
@@ -890,6 +902,14 @@ export default function Purchases() {
         tax_rate: l.tax_rate ?? 0,
         tax_amount: Math.round((taxOfLine(l) + billShares[i]) * 100) / 100,
         line_total: l.goods_total ?? null,
+        // Sent only while the shop tracks lots, as on the web.
+        ...(trackLots
+          ? {
+              expiry_date: l.expiry_date || null,
+              batch_no: l.batch_no?.trim() || null,
+              selling_price: l.selling_price ?? null,
+            }
+          : {}),
       })),
     };
     // Editing rebuilds stock, the supplier's khata and any investor holding
@@ -970,6 +990,10 @@ export default function Purchases() {
             tax_rate: l.tax_rate,
             tax_amount: l.tax_amount,
             line_total: goodsOf(l),
+            // Plain columns; the push route raises the lot from the line.
+            ...(trackLots
+              ? { expiry_date: l.expiry_date ?? null, batch_no: l.batch_no ?? null, selling_price: l.selling_price ?? null }
+              : {}),
             created_at: now,
           }, true);
         }
@@ -1469,7 +1493,7 @@ export default function Purchases() {
                       <TableBody>
                         {lines.length === 0 ? (
                           <TableRow><TableCell colSpan={showTax ? 7 : 6} className="text-center text-muted-foreground py-6 text-sm">{t("purchases.addProductFirst")}</TableCell></TableRow>
-                        ) : lines.map((l) => (
+                        ) : lines.flatMap((l) => [
                           <TableRow key={l.key}>
                             <TableCell className="font-medium">{l.product_name}</TableCell>
                             <TableCell className="p-2">
@@ -1521,8 +1545,38 @@ export default function Purchases() {
                             <TableCell>
                               <Button variant="ghost" size="icon" onClick={() => removeLine(l.key)}><X className="size-4" /></Button>
                             </TableCell>
-                          </TableRow>
-                        ))}
+                          </TableRow>,
+                          // The lot sits on its own row rather than three more
+                          // columns: the table is already six wide, and these
+                          // are filled once a delivery, not on every line.
+                          trackLots && !l.is_service ? (
+                            <TableRow key={`${l.key}-lot`} className="bg-muted/20">
+                              <TableCell colSpan={showTax ? 7 : 6} className="p-2">
+                                <div className="grid grid-cols-3 gap-2">
+                                  <div className="space-y-1">
+                                    <Label className="text-xs text-muted-foreground">Expires</Label>
+                                    <DateInput value={l.expiry_date ?? ""} className="h-9 px-2 text-sm"
+                                      onChange={(e) => updateLine(l.key, { expiry_date: e.target.value || null })} />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-xs text-muted-foreground">Batch</Label>
+                                    <Input value={l.batch_no ?? ""} placeholder="Batch no." className="h-9 px-2 text-sm"
+                                      onChange={(e) => updateLine(l.key, { batch_no: e.target.value || null })} />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-xs text-muted-foreground">Sells at</Label>
+                                    <Input type="number" inputMode="decimal" step="0.01" placeholder="Product's price"
+                                      className="h-9 px-2 text-sm tabular-nums" value={l.selling_price ?? ""}
+                                      onChange={(e) => {
+                                        const v = e.target.value;
+                                        updateLine(l.key, { selling_price: v === "" ? null : (parseFloat(v) || 0) });
+                                      }} />
+                                  </div>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          ) : null,
+                        ])}
                       </TableBody>
                     </Table>
                   </div>
@@ -1587,6 +1641,29 @@ export default function Purchases() {
                               }} />
                           </div>
                         </div>
+                        {trackLots && !l.is_service && (
+                          <div className="grid grid-cols-2 gap-2 pt-1 border-t">
+                            <div className="space-y-1">
+                              <Label className="text-xs text-muted-foreground">Expires</Label>
+                              <DateInput value={l.expiry_date ?? ""} className="h-11 text-base"
+                                onChange={(e) => updateLine(l.key, { expiry_date: e.target.value || null })} />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs text-muted-foreground">Batch</Label>
+                              <Input value={l.batch_no ?? ""} placeholder="Batch no." className="h-11 text-base"
+                                onChange={(e) => updateLine(l.key, { batch_no: e.target.value || null })} />
+                            </div>
+                            <div className="space-y-1 col-span-2">
+                              <Label className="text-xs text-muted-foreground">Sells at</Label>
+                              <Input type="number" inputMode="decimal" step="0.01" placeholder="Product's price"
+                                className="h-11 text-base tabular-nums" value={l.selling_price ?? ""}
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  updateLine(l.key, { selling_price: v === "" ? null : (parseFloat(v) || 0) });
+                                }} />
+                            </div>
+                          </div>
+                        )}
                         <div className="flex items-center justify-between gap-3 text-sm pt-1 border-t">
                           <span className="text-muted-foreground">{t("purchases.lineTotal")}</span>
                           {l.is_service ? (
@@ -2079,7 +2156,7 @@ export default function Purchases() {
           onPickMany={(picks) => {
             // Skip any already on the purchase rather than firing one
             // "already added" toast per tick.
-            const fresh = picks.filter((p) => !lines.some((l) => l.key === p.id));
+            const fresh = picks.filter((p) => !lines.some((l) => l.variant_id === p.id));
             for (const p of fresh) {
               const variant = variantPicker.variants?.find((x) => x.id === p.id) ?? null;
               if (variant) pushLine(variantPicker, variant);

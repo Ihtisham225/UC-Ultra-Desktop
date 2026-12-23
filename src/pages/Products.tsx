@@ -39,6 +39,8 @@ import { usePageMeta } from "@/hooks/usePageMeta";
 import { useProductsWithVariants } from "@/hooks/useProductsWithVariants";
 import { upsertLocal, deleteLocal, notifyChange, getAll } from "@/lib/localDb";
 import { syncNow } from "@/lib/syncEngine";
+import { isHospital } from "@/lib/hospital";
+import { draftToFees, feesToDraft, type ProductFees, type ProductFeesDraft } from "@/lib/product-fees";
 import { CategorySelect, flattenCategories, type CategoryDto, type CategoryOption } from "@/components/CategorySelect";
 import { BrandSelect, type BrandDto } from "@/components/BrandSelect";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -124,6 +126,8 @@ interface LocalRecipeLine {
 }
 
 interface EditingProduct extends Partial<Product> {
+  /** Test fees as typed text (hospital shops); null while they haven't loaded. */
+  fees?: ProductFeesDraft | null;
   /** The recipe, held as typed strings while the form is open (cafe shops). */
   recipe?: RecipeDraft;
   variants?: Variant[];
@@ -374,6 +378,13 @@ export default function Products() {
         })
         .catch(() => { /* nothing synced yet */ });
     }
+    // Nor are a test's fees: null until they arrive, so nothing is saved over them.
+    if (isHospital(currentShop) && (p as { is_lab_test?: boolean }).is_lab_test) {
+      setEditing((e) => (e && e.id === p.id ? { ...e, fees: null } : e));
+      rpc<{ fees: ProductFees | null } | null>("getProductAction", p.id)
+        .then((row) => { if (row) setEditing((e) => (e && e.id === p.id ? { ...e, fees: feesToDraft(row.fees) } : e)); })
+        .catch(() => { /* offline — the form says so */ });
+    }
     // Factors aren't part of the offline catalog, so fetch them for the form.
     // (Without this the builder would open empty and wipe them on save.)
     if ((p as { is_lab_test?: boolean }).is_lab_test) {
@@ -601,6 +612,21 @@ export default function Products() {
         if (!res.ok) toast.warning(res.error ?? "Test factors could not be saved");
       } catch {
         toast.warning("Saved, but the test's factors need a connection — reopen this test once online.");
+      }
+    }
+
+    // A test's fees live on the server too. Untouched (null) when they never loaded.
+    const isTest = !!(editing as { is_lab_test?: boolean }).is_lab_test;
+    const wasTest = !!(items.find((p) => p.id === editing.id) as { is_lab_test?: boolean } | undefined)?.is_lab_test;
+    if (isHospital(currentShop) && (isTest ? !!editing.fees : wasTest)) {
+      try {
+        await syncNow();
+        const res = await rpc<{ ok: boolean; error?: string }>(
+          "saveProductFeesAction", productId, isTest ? draftToFees(editing.fees!) : null,
+        );
+        if (!res.ok) toast.warning(res.error ?? "Test fees could not be saved");
+      } catch {
+        toast.warning("Saved, but the test's fees need a connection — reopen this test once online.");
       }
     }
 
