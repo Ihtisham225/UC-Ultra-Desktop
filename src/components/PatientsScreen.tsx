@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { capitalName, capitalNamesOn } from "@/lib/capital-names";
 import { useShop } from "@/contexts/ShopContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -250,6 +251,9 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
     toast.success(`Exported ${rows.length}`);
   };
 
+  // The form shows what will be stored: the server capitalises on save, so a
+  // box that stayed mixed-case would promise something the register will not keep.
+  const capsOn = capitalNamesOn(currentShop);
   useAddNew({ patient: (isLabEnabled(currentShop) || hospital) && (() => setEditing({ name: "" })) });
 
   if (!isLabEnabled(currentShop) && !hospital) {
@@ -432,10 +436,10 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
                 </div>
               )}
               <div className="space-y-1.5"><Label>Name *</Label>
-                <Input value={editing.name ?? ""} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
+                <Input value={editing.name ?? ""} onChange={(e) => setEditing({ ...editing, name: capitalName(e.target.value, capsOn) })} className={capsOn ? "uppercase" : undefined} /></div>
               {hospital && (
                 <div className="space-y-1.5"><Label>Guardian / next of kin</Label>
-                  <Input value={editing.guardian_name ?? ""} onChange={(e) => setEditing({ ...editing, guardian_name: e.target.value })} placeholder="Father or husband's name" /></div>
+                  <Input value={editing.guardian_name ?? ""} onChange={(e) => setEditing({ ...editing, guardian_name: capitalName(e.target.value, capsOn) })} className={capsOn ? "uppercase" : undefined} placeholder="Father or husband's name" /></div>
               )}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5"><Label>Age</Label>
