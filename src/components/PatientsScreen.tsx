@@ -33,6 +33,10 @@ import { isHospital } from "@/lib/hospital";
 import { useAddNew } from "@/hooks/useAddNew";
 import { fmtDate } from "@/lib/date-format";
 
+/** The error of a failed result. Read loosely: the desktop compiles with
+ *  strict off, where TypeScript won't narrow the ok/error union. */
+const failure = (r: { ok: boolean }) => (r as { error?: string }).error ?? "Something went wrong";
+
 type Patient = PatientDto;
 
 /** A picker that keeps showing the archived name a patient is already filed under. */
@@ -65,7 +69,7 @@ function RegisterSelect({
  * on their own tabs, because those exist only to fill this form.
  */
 export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav }) {
-  const { currentShop, role, hasPerm } = useShop();
+  const { currentShop, hasPerm } = useShop();
   const params = useMemo(() => new URLSearchParams(nav.query), [nav.query]);
   const hospital = isHospital(currentShop);
   const [items, setItems] = useState<Patient[]>([]);
@@ -181,7 +185,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
       if (created.ok) issuedMr = created.patient.mr_no;
       result = created.ok ? { ok: true } : created;
     }
-    if (!result.ok) return toast.error(result.error);
+    if (!result.ok) return toast.error(failure(result));
     toast.success(issuedMr ? `Registered — MR ${issuedMr}` : "Saved");
     setEditing(null);
     load();
@@ -189,7 +193,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
 
   const issueCath = async (p: Patient) => {
     const res = await api.issueCathNumber(p.id);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     toast.success(`Cath number ${res.cath_id}`);
     load();
   };
@@ -202,7 +206,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
     });
     if (!ok) return;
     const result = await api.removeMany([id]);
-    if (!result.ok) return toast.error(result.error);
+    if (!result.ok) return toast.error(failure(result));
     load();
   };
 
@@ -217,7 +221,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
     });
     if (!ok) return;
     const result = await api.removeMany(sel.ids);
-    if (!result.ok) return toast.error(result.error);
+    if (!result.ok) return toast.error(failure(result));
     toast.success(`Deleted ${sel.count}`);
     sel.clear();
     load();

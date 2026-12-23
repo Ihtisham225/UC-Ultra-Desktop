@@ -19,6 +19,10 @@ export type RevealResult =
   | { ok: false; error: string };
 import TodayClock from "@/components/TodayClock";
 
+/** The error of a failed result. Read loosely: the desktop compiles with
+ *  strict off, where TypeScript won't narrow the ok/error union. */
+const failure = (r: { ok: boolean }) => (r as { error?: string }).error ?? "Something went wrong";
+
 /**
  * The overview a hospital needs: what the cases earned and what was left after
  * everything they consumed. No sales and no till — a hospital records a
@@ -76,7 +80,7 @@ export default function HospitalDashboard({
     const res = await reveal(token, key).catch(
       (e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : "Failed" }),
     );
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.error(failure(res));
     setShown((r) => ({ ...r, [key]: res.fields }));
   };
   /** A money figure, or •••••• when it is this person's own to unlock. */
