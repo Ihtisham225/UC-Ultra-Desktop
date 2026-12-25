@@ -64,6 +64,7 @@ import { isPlainEnter, matchPosShortcut, shortcutLabel } from "@/lib/pos-shortcu
 import { useIsMac } from "@/hooks/useIsMac";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useBarcodeWedge } from "@/hooks/useBarcodeWedge";
+import { useProductArrows } from "@/hooks/useProductArrows";
 import { useAddNew } from "@/hooks/useAddNew";
 import { ProductThumb } from "@/components/ProductLook";
 import { normalizeColor } from "@/lib/product-look";
@@ -753,6 +754,9 @@ export default function POS() {
     }
     toast.error(`No product with barcode ${code}`);
   };
+
+  /** ← → ↑ ↓ from the search box highlight a product; Enter adds it. */
+  const arrows = useProductArrows();
 
   const filtered = useMemo(() => {
     // Lab-enabled pharmacies keep tests on their own tab so the goods grid
@@ -1537,6 +1541,9 @@ export default function POS() {
   // Rendered inline below, or inside the pop-up — the same fields, the same
   // Enter chain (lib/checkout-keys), only where they sit differs.
 
+  // An item that left the list (a refresh, a sale elsewhere) can't be added.
+  const arrowPick = arrows.highlighted ? filtered.find((p) => p.id === arrows.highlighted) ?? null : null;
+
   const searchBar = (
     <>
         {labEnabled && (
@@ -1556,8 +1563,10 @@ export default function POS() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
             <Input
               autoFocus data-pos="search" placeholder={t("pos.searchProducts")} value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); arrows.clear(); }}
+              onBlur={arrows.clear}
               onKeyDown={(e) => {
+                if (arrows.onArrow(e)) return;
                 // Only a plain Enter adds: Ctrl/Cmd+Enter is the checkout
                 // shortcut and must not also drop a product into the cart.
                 if (isPlainEnter(e.nativeEvent)) {
@@ -1571,6 +1580,13 @@ export default function POS() {
                     setSearch("");
                     if (!(p.variants && p.variants.length > 0)) focusSoon(qtySel(p.id));
                   };
+                  // Picked with the arrow keys: that one, whatever is typed.
+                  if (arrowPick) {
+                    e.preventDefault();
+                    arrows.clear();
+                    addAndFocus(arrowPick);
+                    return;
+                  }
                   if (code) {
                     const hit = findByCode(code);
                     if (hit?.v) { pushToCart(hit.p, hit.v); setSearch(""); focusSoon(qtySel(hit.v.id)); return; }
@@ -1603,7 +1619,7 @@ export default function POS() {
           </Button>
         </div>
         <p className="mb-3 px-1 text-[11px] text-muted-foreground">
-          Enter on an empty search → {inline ? "customer" : "checkout"}
+          {inline ? "↑ ↓" : "← ↑ ↓ →"} to pick a product, Enter to add it · Enter on an empty search → {inline ? "customer" : "checkout"}
         </p>
 
         {/* Online / offline status bar */}
@@ -1628,7 +1644,7 @@ export default function POS() {
   );
 
   const productGrid = (
-        <div className="md:flex-1 md:overflow-y-auto pr-1">
+        <div ref={arrows.listRef} className="md:flex-1 md:overflow-y-auto pr-1">
           {filtered.length === 0 ? (
             <Card className="p-12 text-center text-muted-foreground">{t("common.noResults")}</Card>
           ) : (
@@ -1643,9 +1659,10 @@ export default function POS() {
                 return (
                   <button
                     key={p.id}
+                    data-pos-product={p.id}
                     onClick={() => handleProductClick(p)}
                     disabled={!p.is_service && totalStock <= 0 && !allowNegativeStock}
-                    className="text-start p-3 rounded-xl border bg-card hover:border-primary hover:shadow-card transition-all disabled:opacity-40 disabled:cursor-not-allowed group relative overflow-hidden w-full min-w-0"
+                    className={`text-start p-3 rounded-xl border bg-card hover:border-primary hover:shadow-card transition-all disabled:opacity-40 disabled:cursor-not-allowed group relative overflow-hidden w-full min-w-0 ${arrowPick?.id === p.id ? "border-primary shadow-card outline outline-2 -outline-offset-2 outline-primary" : ""}`}
                   >
                     {/* A photo or colour to spot it by; cards with neither stay as they were. */}
                     {lookOn && (p.image_url || normalizeColor(p.color)) && (
@@ -1707,7 +1724,7 @@ export default function POS() {
 
   /** On-screen checkout: rows, so a long catalogue reads like a price list. */
   const productList = (
-        <div className="md:flex-1 md:overflow-y-auto pr-1">
+        <div ref={arrows.listRef} className="md:flex-1 md:overflow-y-auto pr-1">
           {filtered.length === 0 ? (
             <Card className="p-12 text-center text-muted-foreground">{t("common.noResults")}</Card>
           ) : (
@@ -1718,14 +1735,16 @@ export default function POS() {
                   ? p.variants!.reduce((s, v) => s + Number(v.stock), 0)
                   : Number(p.stock);
                 const st = expiryStatus(p.expiry_date);
-                // Enter in the search box adds the first match — show which.
-                const next = !!search && i === 0;
+                // Enter in the search box adds the arrow-key pick, else the first
+                // match — show which.
+                const next = arrowPick ? p.id === arrowPick.id : !!search && i === 0;
                 return (
                   <button
                     key={p.id}
+                    data-pos-product={p.id}
                     onClick={() => handleProductClick(p)}
                     disabled={!p.is_service && totalStock <= 0 && !allowNegativeStock}
-                    className={`w-full text-start block px-3 py-2 hover:bg-primary/5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed group ${next ? "bg-primary/10" : ""}`}
+                    className={`w-full text-start block px-3 py-2 hover:bg-primary/5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed group ${next ? "bg-primary/10" : ""} ${arrowPick?.id === p.id ? "outline outline-2 -outline-offset-2 outline-primary" : ""}`}
                   >
                     {/* Name gets the whole width; price and stock sit under it,
                         so the column can stay narrow and the bill gets the room. */}

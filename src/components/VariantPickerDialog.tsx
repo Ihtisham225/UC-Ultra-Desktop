@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -117,6 +117,19 @@ export const VariantPickerDialog = ({
     onClose();
   };
 
+  /** ↑ ↓ walk the rows that can be picked; Up from the first goes back to the search. */
+  const onArrows = (e: KeyboardEvent<HTMLElement>) => {
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.nativeEvent.isComposing) return;
+    const rows = Array.from(
+      e.currentTarget.querySelectorAll<HTMLElement>("[data-variant-search], [data-variant-row]:not(:disabled)"),
+    );
+    if (rows.length === 0) return;
+    e.preventDefault();
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    const to = at < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)));
+    rows[to].focus();
+  };
+
   const addPicked = () => {
     const chosen = variants.filter((v) => picked.has(v.id));
     if (chosen.length === 0) return;
@@ -126,7 +139,7 @@ export const VariantPickerDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent data-enter-chain="off" className="sm:max-w-lg md:max-w-2xl lg:max-w-3xl">
+      <DialogContent data-enter-chain="off" onKeyDown={onArrows} className="sm:max-w-lg md:max-w-2xl lg:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Package className="size-5 text-primary" />
@@ -143,6 +156,7 @@ export const VariantPickerDialog = ({
             <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
             <Input
               autoFocus
+              data-variant-search
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -176,10 +190,11 @@ export const VariantPickerDialog = ({
                 <button
                   key={v.id}
                   type="button"
+                  data-variant-row
                   autoFocus={!showSearch && i === firstPickable}
                   onClick={() => pick(v, disabled)}
                   disabled={disabled}
-                  className={`flex items-center justify-between gap-3 rounded-lg border p-3 text-start transition-colors hover:border-primary hover:bg-primary/5 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-border disabled:hover:bg-transparent ${picked.has(v.id) ? "border-primary bg-primary/5" : ""}`}
+                  className={`flex items-center justify-between gap-3 rounded-lg border p-3 text-start transition-colors hover:border-primary hover:bg-primary/5 focus-visible:border-primary focus-visible:bg-primary/5 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-border disabled:hover:bg-transparent ${picked.has(v.id) ? "border-primary bg-primary/5" : ""}`}
                 >
                   {multiSelect && (
                     <span
