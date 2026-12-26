@@ -10,6 +10,7 @@
  * Pure — ⚠️ COPIED verbatim to the desktop, whose till works offline.
  */
 import { posCosts, type PosCostBasis, type PosCostLine } from "./pos-cost";
+import { usedItemsOf } from "./used-items";
 
 export interface MarginLine {
   product_id: string | null;
@@ -18,6 +19,8 @@ export interface MarginLine {
   quantity: number;
   /** A service with no cost is simply all margin — nothing to warn about. */
   is_service?: boolean;
+  /** A procedure: what one of it uses (lib/used-items) — its cost is theirs. */
+  used_items?: unknown;
 }
 
 export interface CartCost {
@@ -38,7 +41,13 @@ export function cartCost(
   const byVariant = posCosts(purchases.filter((p) => p.variant_id).map((p) => ({ ...p, product_id: p.variant_id! })), basis, false);
   const byProduct = posCosts(purchases, basis, false);
   let cost = 0, uncosted = 0;
-  for (const l of cart) {
+  const lines = cart.flatMap((l): MarginLine[] => {
+    const used = usedItemsOf(l.used_items);
+    return used
+      ? used.map((u) => ({ product_id: u.product_id, variant_id: null, quantity: u.quantity * l.quantity }))
+      : [l];
+  });
+  for (const l of lines) {
     if (!(l.quantity > 0)) continue;
     const unit =
       (l.variant_id ? byVariant.get(l.variant_id) : undefined) ??

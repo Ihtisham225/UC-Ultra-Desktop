@@ -28,6 +28,7 @@
 
 import { expandMadeToOrder, soldFromIngredients, type RecipeBook } from "./recipe";
 import { storedLineGoods } from "./purchase-line";
+import { usedItemsCost, usedItemsOf } from "./used-items";
 
 type Num = number | string | null | undefined;
 const n = (v: Num) => {
@@ -36,7 +37,11 @@ const n = (v: Num) => {
 };
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
-interface Line { product_id?: string | null; variant_id?: string | null; quantity: Num; line_total?: Num }
+interface Line {
+  product_id?: string | null; variant_id?: string | null; quantity: Num; line_total?: Num;
+  /** A procedure's line: what one of it used (lib/used-items). Costed from this, not from today's list. */
+  used_items?: unknown;
+}
 
 export interface PnlInput {
   sales: { subtotal: Num; tax: Num; total: Num; items: Line[] }[];
@@ -157,6 +162,16 @@ export function computePnl(input: PnlInput): Pnl {
     billed += n(s.total);
     tax += n(s.tax);
     for (const it of s.items) {
+      const used = usedItemsOf(it.used_items);
+      if (used) {
+        const c = usedItemsCost(used, avg);
+        cogsSold += n(it.quantity) * c.cost;
+        if (!c.known) {
+          uncosted.lines += 1;
+          uncosted.salesValue += n(it.line_total);
+        }
+        continue;
+      }
       const k = keyOf(it);
       const unit = k ? avg.get(k) : undefined;
       if (unit === undefined) {
@@ -175,6 +190,8 @@ export function computePnl(input: PnlInput): Pnl {
   for (const r of input.returns) {
     returns += n(r.total_refund);
     for (const it of r.items) {
+      // A refunded procedure's items are used up: the money goes back, they don't.
+      if (it.product_id && input.serviceIds?.has(it.product_id) && input.recipes?.recipes.has(it.product_id)) continue;
       const k = keyOf(it);
       cogsReturned += n(it.quantity) * (k ? avg.get(k) ?? 0 : 0);
     }

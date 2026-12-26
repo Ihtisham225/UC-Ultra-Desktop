@@ -12,6 +12,7 @@ import { Store, Plus, ArrowRight, Lock, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/Logo";
 import { STORE_TYPES, type StoreType } from "@/lib/store-types";
+import { HOSPITAL_SETUPS } from "@/lib/hospital-services";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "AED", "SAR", "KWD", "BHD", "OMR", "QAR", "JOD", "EGP", "INR", "PKR", "NGN", "KES", "ZAR", "BRL", "MXN"];
 
@@ -25,6 +26,7 @@ export default function Onboarding() {
   const [currency, setCurrency] = useState("USD");
   // Starts empty: a guess left standing would set the store up as the wrong business.
   const [storeType, setStoreType] = useState<StoreType | "">("");
+  const [hospitalSetup, setHospitalSetup] = useState("");
   const [showCreate, setShowCreate] = useState(false);
 
   const hasShops = shops.length > 0;
@@ -55,6 +57,7 @@ export default function Onboarding() {
     e.preventDefault();
     if (!user) return;
     if (!storeType) return toast.error(t("onboarding.businessTypeRequired"));
+    if (storeType === "hospital" && !hospitalSetup) return toast.error(t("onboarding.hospitalSetupRequired"));
     const fd = new FormData(e.currentTarget);
     setBusy(true);
     let shopId: string;
@@ -63,6 +66,7 @@ export default function Onboarding() {
         name: String(fd.get("name")),
         currency,
         storeType,
+        ...(storeType === "hospital" ? { hospitalSetup } : {}),
         taxRate: parseFloat(String(fd.get("tax") || "0")),
         receiptFooter: String(fd.get("footer") || ""),
       });
@@ -186,6 +190,21 @@ export default function Onboarding() {
                 </Select>
               </div>
             </div>
+
+            {storeType === "hospital" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="hospitalSetup">{t("onboarding.hospitalSetup")}</Label>
+                <Select value={hospitalSetup} onValueChange={setHospitalSetup}>
+                  <SelectTrigger id="hospitalSetup"><SelectValue placeholder={t("onboarding.hospitalSetupPlaceholder")} /></SelectTrigger>
+                  <SelectContent>
+                    {HOSPITAL_SETUPS.map((s) => (
+                      <SelectItem key={s.key} value={s.key}>{t(`onboarding.hospitalSetups.${s.key}`)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">{t("onboarding.hospitalSetupHint")}</p>
+              </div>
+            )}
 
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">

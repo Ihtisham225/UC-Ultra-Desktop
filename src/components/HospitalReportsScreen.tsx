@@ -9,7 +9,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   BadgeDollarSign, Building2, ClipboardList, Download, FileBarChart, FlaskConical,
-  Landmark, Printer, ScrollText, Stethoscope, Syringe, Wallet,
+  Landmark, Printer, ShoppingCart, ScrollText, Stethoscope, Syringe, Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useShop } from "@/contexts/ShopContext";
@@ -19,10 +19,10 @@ import { downloadCsv, type CsvColumn } from "@/lib/csv";
 import { DateInput } from "@/components/DateInput";
 import { dateFormatOf, fmtDate } from "@/lib/date-format";
 import {
-  AccountsReportTab, AssetsReport, ChequesReport, PayrollReportTab, type MoreReportProps,
+  AccountsReportTab, AssetsReport, ChequesReport, PaymentsReport, PayrollReportTab, type MoreReportProps,
 } from "@/components/reports/MoreReports";
 import type { MoreReportsApi } from "@/lib/more-reports";
-import type { HospitalReports, HospitalReportsApi } from "@/lib/hospital-reports";
+import { hospitalNet, type HospitalReports, type HospitalReportsApi } from "@/lib/hospital-reports";
 
 const todayISO = () => format(new Date(), "yyyy-MM-dd");
 const daysAgoISO = (n: number) => format(subDays(new Date(), n), "yyyy-MM-dd");
@@ -114,7 +114,11 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
     if (!currentShop || !ISO_DAY.test(range.from) || !ISO_DAY.test(range.to)) return;
     setLoading(true);
     try {
-      setData(await api.reports(range.from, range.to));
+      setData(await api.reports(
+        range.from, range.to,
+        new Date(`${range.from}T00:00:00`).toISOString(),
+        new Date(`${range.to}T23:59:59.999`).toISOString(),
+      ));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not load the reports");
     }
@@ -143,6 +147,8 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
   };
 
   const s = data?.statement;
+  const till = data?.till ?? null;
+  const net = data ? hospitalNet(data) : 0;
   const money = (v: number) => formatMoney(v, cur);
   const pct = (v: number) => `${v.toFixed(1)}%`;
 
@@ -178,6 +184,8 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
       <Tabs defaultValue="statement" className="space-y-4">
         <TabsList className="flex-wrap h-auto print:hidden">
           <TabsTrigger value="statement"><FileBarChart className="size-3.5 mr-1.5" />Statement</TabsTrigger>
+          {till && <TabsTrigger value="till"><ShoppingCart className="size-3.5 mr-1.5" />Till</TabsTrigger>}
+          {till && <TabsTrigger value="payments"><Wallet className="size-3.5 mr-1.5" />Payments</TabsTrigger>}
           <TabsTrigger value="cases"><ClipboardList className="size-3.5 mr-1.5" />Cases</TabsTrigger>
           <TabsTrigger value="procedures"><Stethoscope className="size-3.5 mr-1.5" />Procedures</TabsTrigger>
           <TabsTrigger value="consumables"><Syringe className="size-3.5 mr-1.5" />Consumables</TabsTrigger>
@@ -194,14 +202,18 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
         {/* ---------------- statement ---------------- */}
         <TabsContent value="statement" className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-4">
-            <KPI label="Cases" value={String(s?.caseCount ?? 0)} sub="discharged in range" />
-            <KPI label="Procedures earned" value={money(s?.procedures ?? 0)} sub="before anything paid out" />
+            {till
+              ? <KPI label="Till sales" value={money(till.pnl.netSales)} sub={`${till.pnl.billCount} bill${till.pnl.billCount === 1 ? "" : "s"}, after returns`} />
+              : <KPI label="Cases" value={String(s?.caseCount ?? 0)} sub="discharged in range" />}
+            <KPI label="Procedures earned" value={money(s?.procedures ?? 0)} sub={till ? `${s?.caseCount ?? 0} discharged` : "before anything paid out"} />
             <KPI label="Net from cases" value={money(s?.netFromCases ?? 0)} sub={`${pct(s?.margin ?? 0)} of the fee`} />
-            <KPI label="Net profit" value={money(s?.netProfit ?? 0)} sub="after expenses and salaries" />
+            <KPI label="Net profit" value={money(net)} sub="after expenses and salaries" />
           </div>
           <Card className="shadow-card p-5">
             {loading || !s ? <Empty msg={loading ? "Loading…" : "No cases in this range."} /> : (
               <div className="max-w-xl space-y-1 text-sm tabular-nums">
+                {/* A clinic that discharges nobody has no cases side to show. */}
+                {(!till || s.caseCount > 0) && (<>
                 <Line label="Procedures earned" value={money(s.procedures)} strong />
                 {s.includedCost > 0 && <Line label="Goods included with the procedure (at cost)" value={`− ${money(s.includedCost)}`} muted />}
                 {s.additionalCost > 0 && <Line label="Goods added on top (at cost)" value={`− ${money(s.additionalCost)}`} muted />}
@@ -211,6 +223,15 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
                 {s.staffCharges > 0 && <Line label="Staff charges" value={`− ${money(s.staffCharges)}`} muted />}
                 {s.otherCharges > 0 && <Line label="Other charges" value={`− ${money(s.otherCharges)}`} muted />}
                 <Line label="Net from cases" value={money(s.netFromCases)} total danger={s.netFromCases < 0} />
+                </>)}
+                {till && (
+                  <>
+                    <div className="pt-2" />
+                    <Line label="Till sales" value={money(till.pnl.netSales)} strong />
+                    <Line label="What the goods and procedures' items cost" value={`− ${money(till.pnl.cogs)}`} muted />
+                    <Line label="Profit at the till" value={money(till.pnl.grossProfit)} total danger={till.pnl.grossProfit < 0} />
+                  </>
+                )}
                 <div className="pt-2" />
                 <Line label="Expenses" value={`− ${money(s.expenses)}`} muted />
                 {s.payroll > 0 && <Line label="Salaries paid" value={`− ${money(s.payroll)}`} muted />}
@@ -222,7 +243,7 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
                     muted
                   />
                 )}
-                <Line label="Net profit" value={money(s.netProfit)} total danger={s.netProfit < 0} />
+                <Line label="Net profit" value={money(net)} total danger={net < 0} />
 
                 {s.consumablesBilled > 0 && (
                   <p className="text-[11px] text-muted-foreground pt-3">
@@ -235,6 +256,12 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
                     ⚠️ {s.uncosted.lines} line{s.uncosted.lines === 1 ? "" : "s"} had no cost behind them
                     (never bought through the app, or no batch chosen), so their goods count as free and the net
                     above reads high.
+                  </p>
+                )}
+                {till && till.pnl.uncosted.lines > 0 && (
+                  <p className="text-[11px] text-muted-foreground pt-2">
+                    ⚠️ {till.pnl.uncosted.lines} line{till.pnl.uncosted.lines === 1 ? "" : "s"} sold at the till had no
+                    purchase cost behind them, so the profit at the till reads high.
                   </p>
                 )}
                 {s.expensesByCategory.length > 0 && (
@@ -253,6 +280,90 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
             )}
           </Card>
         </TabsContent>
+
+        {/* ---------------- till ---------------- */}
+        {till && (
+          <TabsContent value="till" className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-4">
+              <KPI label="Sales" value={money(till.pnl.netSales)} sub={`${till.pnl.billCount} bill${till.pnl.billCount === 1 ? "" : "s"}, after returns and tax`} />
+              <KPI label="Discounts" value={money(till.pnl.discounts)} />
+              <KPI label="Cost" value={money(till.pnl.cogs)} />
+              <KPI label="Profit" value={money(till.pnl.grossProfit)} sub={`${pct(till.pnl.margin)} of sales`} />
+            </div>
+            <Toolbar
+              title="Sold at the till"
+              rows={till.items}
+              filename={`till-${range.from}-to-${range.to}`}
+              columns={[
+                { header: "Item", value: (r) => r.name },
+                { header: "Kind", value: (r) => r.kind },
+                { header: "Quantity", value: (r) => String(r.quantity) },
+                { header: "Sales", value: (r) => String(r.sales) },
+                { header: "Cost", value: (r) => String(r.cost) },
+                { header: "Profit", value: (r) => String(r.profit) },
+              ]}
+            />
+            <Card className="shadow-card overflow-x-auto">
+              {loading ? <Empty msg="Loading…" /> : !till.items.length ? <Empty msg="Nothing sold in this range." /> : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Item</TableHead><TableHead>Kind</TableHead>
+                      <TableHead className="text-end">Quantity</TableHead>
+                      <TableHead className="text-end">Sales</TableHead>
+                      <TableHead className="text-end">Cost</TableHead>
+                      <TableHead className="text-end">Profit</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {till.items.map((r) => (
+                      <TableRow key={r.id}>
+                        <TableCell className="font-medium">{r.name}</TableCell>
+                        <TableCell className="text-sm text-muted-foreground">{r.kind}</TableCell>
+                        <TableCell className="text-end tabular-nums">{r.quantity}</TableCell>
+                        <TableCell className="text-end tabular-nums">{money(r.sales)}</TableCell>
+                        <TableCell className="text-end tabular-nums text-muted-foreground">{money(r.cost)}</TableCell>
+                        <TableCell className={`text-end tabular-nums font-semibold ${r.profit < 0 ? "text-destructive" : ""}`}>{money(r.profit)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </Card>
+            {till.used.length > 0 && (
+              <>
+                <h3 className="font-semibold pt-2">Used by procedures at the till</h3>
+                <Card className="shadow-card overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Item</TableHead>
+                        <TableHead className="text-end">Used</TableHead>
+                        <TableHead className="text-end">Cost</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {till.used.map((r) => (
+                        <TableRow key={r.id}>
+                          <TableCell className="font-medium">{r.name}</TableCell>
+                          <TableCell className="text-end tabular-nums">{r.quantity} {r.unit ?? ""}</TableCell>
+                          <TableCell className="text-end tabular-nums">{money(r.cost)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Card>
+              </>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Sales by item are before any discount on the whole bill, so they can add up to more than the total above.
+              Procedures on a discharge are not here; they are under Cases and Procedures.
+            </p>
+          </TabsContent>
+        )}
+        {till && (
+          <TabsContent value="payments"><ServerReport report={PaymentsReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+        )}
 
         {/* ---------------- cases ---------------- */}
         <TabsContent value="cases" className="space-y-3">
@@ -364,6 +475,7 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
             A case can carry more than one procedure, and its goods, tests and charges belong to the case. Cost is
             therefore shared between a case&apos;s procedures in proportion to their fees, never counted against each
             of them in full.
+            {till && " Procedures billed at the till are on the Till tab."}
           </p>
         </TabsContent>
 

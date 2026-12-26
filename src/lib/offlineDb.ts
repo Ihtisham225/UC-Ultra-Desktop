@@ -20,6 +20,9 @@ export interface CachedProduct {
   shelf_location?: string | null
   is_service?: boolean
   is_lab_test?: boolean
+  /** Hospitals: a procedure, and what one of it uses (lib/used-items). */
+  is_procedure?: boolean
+  uses?: import('@/lib/used-items').TillUse[]
   /** A deal / combo (cafe recipes) — marked on the till's card. */
   is_deal?: boolean
   /** Photo / colour to spot it by — only set while the shop has the switch on. */

@@ -41,6 +41,8 @@ export interface ProcedureProductOption {
   name: string;
   sku: string | null;
   unit: string | null;
+  /** On the shelf now, so the till can say when there isn't enough. */
+  stock: number;
 }
 
 type Saved = { ok: true; id: string } | { ok: false; error: string };

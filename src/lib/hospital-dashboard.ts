@@ -47,6 +47,17 @@ export interface HospitalDashboard {
   month_expenses: number;
   month_label: string;
   patients_total: number;
+  /** Whether patients are admitted here (Settings → services). Missing = yes, as it always was. */
+  admissions?: boolean;
+  /**
+   * The till (lib/hospital-services). Null when the hospital has none; the two
+   * profits are also null when this person may not see profit.
+   */
+  till_today_sales?: number | null;
+  till_today_bills?: number | null;
+  till_month_sales?: number | null;
+  till_today_profit?: number | null;
+  till_month_profit?: number | null;
   /** Lots within the shop's expiry window, and those already past it. */
   expiring_lots: number;
   expired_lots: number;

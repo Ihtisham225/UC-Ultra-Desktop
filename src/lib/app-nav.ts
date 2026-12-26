@@ -1,10 +1,11 @@
 import type { LucideIcon } from "lucide-react";
+import type { HospitalServices } from "./hospital-services";
 import {
   RotateCcw, ClipboardList,
   BadgeDollarSign, BarChart3, BookOpenCheck, Boxes, Car, CarFront, ClipboardCheck, Factory, FileBarChart, FlaskConical,
   FolderTree, HandCoins, HeartPulse, Landmark, LayoutDashboard, LifeBuoy, Package, PackageOpen, Receipt,
   FileCheck2, ScanBarcode, Scissors, ScrollText, Settings, ShieldCheck, Tag, TrendingUp, Truck, Undo2, UserPlus, Users,
-  Stethoscope, ClipboardPlus, CalendarCheck, CalendarClock, CalendarOff,
+  Stethoscope, NotebookPen, ClipboardPlus, CalendarCheck, CalendarClock, CalendarOff,
   Wallet, FileText, Banknote, SlidersHorizontal, KeyRound, MapPin, Building2, HandHeart, ChefHat, PackageMinus, Wheat, Globe, ShoppingBag,
 } from "lucide-react";
 
@@ -77,6 +78,10 @@ export interface NavContext {
    * shop. Optional so older callers still type.
    */
   hospital?: boolean;
+  /** Which services the hospital runs (lib/hospital-services); null for everyone else. */
+  hospitalServices?: HospitalServices | null;
+  /** The hospital takes money over a counter: a pharmacy, a lab or walk-in procedures. */
+  hospitalTill?: boolean;
   /** Settings → Track lots: the lot ledger, and so Inventory Health. */
   trackLots?: boolean;
   /**
@@ -125,9 +130,9 @@ export function navPages(ctx: NavContext): NavPage[] {
   // A page shows when the role may VIEW its module (Staff → Roles). The owner sees all.
   const v = (m: string) => ctx.hasPerm(m, "view");
   // Takes money over a counter, bill by bill: everything except a workshop
-  // (which never sells through the app) and a hospital (which bills on a
-  // discharge instead). The one test for every till-shaped page.
-  const sellsAtTill = !craft && !ctx.hospital;
+  // (which never sells through the app) and a hospital that only bills on a
+  // discharge. The one test for every till-shaped page.
+  const sellsAtTill = !craft && (!ctx.hospital || !!ctx.hospitalTill);
   const pages: (NavPage & { show: boolean })[] = [
     { to: "/dashboard", label: t("nav.dashboard"), icon: LayoutDashboard, section: "Overview", show: true, keywords: ["home"] },
     // About the person signed in, so it follows their login, not their role.
@@ -161,6 +166,8 @@ export function navPages(ctx: NavContext): NavPage[] {
     // own heading, because there the patient register IS the front desk, and
     // the doctor and area lists live on its tabs.
     { to: "/patients", label: "Patients", icon: HeartPulse, section: ctx.hospital ? "Hospital" : "Lab", show: labView || hospitalPage(ctx, "patients"), keywords: ["mr number", "register", "doctors", "areas"] },
+    // The doctor's page: the day's visits, a patient's history, and what is ordered.
+    { to: "/visits", label: "Consultations", icon: NotebookPen, section: "Hospital", show: !!ctx.hospitalServices?.consultations && hospitalPage(ctx, "consultations"), keywords: ["opd", "visit", "doctor", "prescription", "history", "order", "token", "checkup"] },
     { to: "/procedures", label: "Procedures", icon: Stethoscope, section: "Hospital", show: hospitalPage(ctx, "procedures"), keywords: ["operations", "surgery", "angiography", "packages"] },
     // The case sheet. ⚠️ It bills nobody — see lib/discharge.ts — so it is not
     // filed under Selling however much it looks like an invoice.
@@ -210,7 +217,7 @@ export function navPages(ctx: NavContext): NavPage[] {
     { to: "/support", label: t("nav.support"), icon: LifeBuoy, section: "Store", show: true, keywords: ["help", "contact"] },
   ];
   const shown = pages.filter((p) => p.show);
-  return ctx.hospital ? shown.filter((p) => HOSPITAL_PAGES.has(p.to)) : shown;
+  return ctx.hospital ? shown.filter((p) => hospitalOffers(ctx, p.to)) : shown;
 }
 
 /**
@@ -256,6 +263,25 @@ const HOSPITAL_PAGES = new Set([
 ]);
 
 /**
+ * What a till brings with it: the counter, its bills and returns, where the
+ * money went, and who still owes. ⚠️ Not /customers — the patient is the
+ * customer here, and a second register of the same people is two records of one.
+ */
+const HOSPITAL_TILL_PAGES = new Set(["/pos", "/sales", "/returns", "/returns/new", "/accounts", "/debts"]);
+const HOSPITAL_LAB_PAGES = new Set(["/lab", "/lab-results"]);
+
+/** Whether this hospital's menu has the page, by the services it runs. */
+function hospitalOffers(ctx: NavContext, to: string): boolean {
+  const s = ctx.hospitalServices;
+  if (to === "/visits") return !!s?.consultations;
+  if (to === "/procedures") return s?.procedures !== false;
+  if (to === "/discharges") return s?.admissions !== false;
+  return HOSPITAL_PAGES.has(to)
+    || (!!ctx.hospitalTill && HOSPITAL_TILL_PAGES.has(to))
+    || (!!s?.lab && HOSPITAL_LAB_PAGES.has(to));
+}
+
+/**
  * Everything the Add new popup offers. Each `id` must be registered with
  * `useAddNew` by the page at `to`, or choosing it only opens the page.
  */
@@ -265,9 +291,9 @@ export function newActions(ctx: NavContext): NewAction[] {
   // Offered when the role may CREATE in that module (Staff → Roles).
   const c = (m: string) => ctx.hasPerm(m, "create");
   // Takes money over a counter, bill by bill: everything except a workshop
-  // (which never sells through the app) and a hospital (which bills on a
-  // discharge instead). The one test for every till-shaped page.
-  const sellsAtTill = !craft && !ctx.hospital;
+  // (which never sells through the app) and a hospital that only bills on a
+  // discharge. The one test for every till-shaped page.
+  const sellsAtTill = !craft && (!ctx.hospital || !!ctx.hospitalTill);
   const actions: (NewAction & { show: boolean })[] = [
     // Workshop (handicraft) shops
     { id: "daybook-entry", label: "Roznamcha entry", icon: BookOpenCheck, to: "/daybook", show: craft ? c("daybook") : !!ctx.daybookEnabled && c("daybook"), keywords: ["daybook"] },
@@ -286,6 +312,7 @@ export function newActions(ctx: NavContext): NewAction[] {
     { id: "vehicle", label: "Vehicle", icon: CarFront, to: "/vehicles", show: oil && c("vehicles"), keywords: ["car", "register"] },
     { id: "wastage", label: "Wastage / used in shop", icon: PackageMinus, to: "/write-offs", show: !!ctx.cafe && c("write_offs"), keywords: ["waste", "spilt", "write off"] },
     { id: "batch", label: "Batch (production)", icon: ChefHat, to: "/production", show: !!ctx.cafe && c("production"), keywords: ["make", "kitchen"] },
+    { id: "visit", label: "Consultation", icon: NotebookPen, to: "/visits", show: !!ctx.hospital && !!ctx.hospitalServices?.consultations && c("consultations"), keywords: ["visit", "opd", "prescription", "doctor"] },
     { id: "patient", label: "Patient", icon: HeartPulse, to: "/patients", show: labView || (!!ctx.hospital && c("patients")) },
 
     // Stock
@@ -315,5 +342,5 @@ export function newActions(ctx: NavContext): NewAction[] {
   // action that opens a page a hospital has no menu entry for is a dead end
   // dressed up as a shortcut — it was offering a cardiac centre a delivery
   // order and a money account.
-  return ctx.hospital ? offered.filter((a) => HOSPITAL_PAGES.has(a.to)) : offered;
+  return ctx.hospital ? offered.filter((a) => hospitalOffers(ctx, a.to)) : offered;
 }

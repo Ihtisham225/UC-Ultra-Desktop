@@ -151,7 +151,10 @@ export default function LabClient() {
               </TableRow>
             ) : orders.map((o) => (
               <TableRow key={o.id}>
-                <TableCell className="font-mono font-semibold">{o.token_number}</TableCell>
+                <TableCell>
+                  <div className="font-mono font-semibold">{o.token_number}</div>
+                  {o.order_number && <div className="text-xs text-muted-foreground">Order {o.order_number}</div>}
+                </TableCell>
                 <TableCell>{o.test_name}</TableCell>
                 <TableCell>
                   {o.patient_name || <span className="text-muted-foreground">Walk-in</span>}

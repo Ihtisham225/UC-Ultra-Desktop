@@ -26,10 +26,13 @@
 
 import { isHandicraft } from "./handicraft";
 import { isHospital } from "./hospital";
+import { hospitalHasTill } from "./hospital-services";
 
 /** Just enough of the shop to decide. */
 export interface SectionShop {
   store_type?: string | null;
+  /** Which services a hospital runs — one with a till gets the till's settings too. */
+  hospital_services?: unknown;
 }
 
 /** The top-level tabs down the side of Settings. */
@@ -102,6 +105,17 @@ const HOSPITAL: {
   features: ["negative_stock", "attendance", "lots", "capitals"],
 };
 
+/**
+ * What a hospital with a till needs on top (lib/hospital-services): its slips,
+ * its order numbers and the cost on the till's cards. Everything else a shop
+ * has — salesmen, discounted prices, order types — stays out until one asks.
+ */
+const HOSPITAL_TILL: { shop: ShopSection[]; receipt: ReceiptSection[]; features: FeatureKey[] } = {
+  shop: ["numbering"],
+  receipt: ["sale", "return", "other"],
+  features: ["pos_cost"],
+};
+
 /** The registers belong to a hospital and to nobody else. */
 const HOSPITAL_ONLY_SHOP_SECTIONS: ShopSection[] = ["registers"];
 /** The footer notes are a hospital's own papers. */
@@ -115,17 +129,23 @@ export function settingsTabFor(shop: SectionShop | null | undefined, tab: Settin
 }
 
 export function shopSectionFor(shop: SectionShop | null | undefined, section: ShopSection): boolean {
-  if (isHospital(shop)) return HOSPITAL.shop.includes(section);
+  if (isHospital(shop)) {
+    return HOSPITAL.shop.includes(section) || (hospitalHasTill(shop) && HOSPITAL_TILL.shop.includes(section));
+  }
   return !HOSPITAL_ONLY_SHOP_SECTIONS.includes(section);
 }
 
 export function receiptSectionFor(shop: SectionShop | null | undefined, section: ReceiptSection): boolean {
-  if (isHospital(shop)) return HOSPITAL.receipt.includes(section);
+  if (isHospital(shop)) {
+    return HOSPITAL.receipt.includes(section) || (hospitalHasTill(shop) && HOSPITAL_TILL.receipt.includes(section));
+  }
   return !HOSPITAL_ONLY_RECEIPT_SECTIONS.includes(section);
 }
 
 export function featureFor(shop: SectionShop | null | undefined, key: FeatureKey): boolean {
-  if (isHospital(shop)) return HOSPITAL.features.includes(key);
+  if (isHospital(shop)) {
+    return HOSPITAL.features.includes(key) || (hospitalHasTill(shop) && HOSPITAL_TILL.features.includes(key));
+  }
   return true;
 }
 

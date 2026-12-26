@@ -26,6 +26,8 @@ type WithVariants<T> = T & { product_variants: LocalVariantRow[] }
 
 export function useProductsWithVariants<T extends { id: string }>(
   shopId: string | null | undefined,
+  /** A hospital's procedures are products only for the till; lists leave them out. */
+  withProcedures = false,
 ): { data: WithVariants<T>[]; loading: boolean; refresh: () => Promise<void> } {
   const [data, setData] = useState<WithVariants<T>[]>([])
   const [loading, setLoading] = useState(true)
@@ -64,7 +66,7 @@ export function useProductsWithVariants<T extends { id: string }>(
     for (const arr of byProduct.values()) {
       arr.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
     }
-    const joined = prods.map((p) => ({
+    const joined = prods.filter((p) => withProcedures || !(p as { is_procedure?: boolean }).is_procedure).map((p) => ({
       ...p,
       product_variants: byProduct.get(p.id) ?? [],
     }))
@@ -72,7 +74,7 @@ export function useProductsWithVariants<T extends { id: string }>(
       setData(joined)
       setLoading(false)
     }
-  }, [shopId])
+  }, [shopId, withProcedures])
 
   useEffect(() => {
     mounted.current = true

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useShop } from "@/contexts/ShopContext";
+import { servicesFor } from "@/lib/hospital-services";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,6 +38,8 @@ const emptyDraft = (): Draft => ({ name: "", cost: "", lines: [] });
  */
 export function ProceduresScreen({ api }: { api: ProceduresApi }) {
   const { currentShop, role } = useShop();
+  /** Billed at the till as well as on a discharge. */
+  const atTill = !!servicesFor(currentShop)?.walk_in_procedures;
   const [items, setItems] = useState<ProcedureDto[]>([]);
   const [products, setProducts] = useState<{ id: string; name: string; sku: string | null; unit: string | null }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -269,7 +272,9 @@ export function ProceduresScreen({ api }: { api: ProceduresApi }) {
                   </Button>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  These come off stock when the discharge is raised, and are billed at zero — the price above already covers them.
+                  {atTill
+                    ? "For one run, in the item's stock unit. A part-used vial is easiest when stock is counted in units. These come off stock when it is billed at the till or discharged; the price above already covers them."
+                    : "These come off stock when the discharge is raised, and are billed at zero — the price above already covers them."}
                 </p>
                 {draft.lines.length === 0 ? (
                   <div className="text-sm text-muted-foreground border rounded-lg p-4 text-center">

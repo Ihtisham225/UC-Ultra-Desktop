@@ -5,6 +5,7 @@ import { useShop } from "@/contexts/ShopContext";
 import { usePermissions } from "@/hooks/usePermissions";
 import { isHandicraft } from "@/lib/handicraft";
 import { isHospital } from "@/lib/hospital";
+import { hospitalHasTill, servicesFor } from "@/lib/hospital-services";
 import { isOil } from "@/lib/oil";
 import { isLabEnabled } from "@/lib/lab";
 import { navPages, newActions, type NavContext } from "@/lib/app-nav";
@@ -26,6 +27,8 @@ export function useAppNav() {
       oil: isOil(currentShop),
       cafe: isCafe(currentShop),
       hospital: isHospital(currentShop),
+      hospitalServices: servicesFor(currentShop),
+      hospitalTill: hospitalHasTill(currentShop),
       trackLots: !!currentShop?.track_lots,
       attendanceEnabled: !!currentShop?.attendance_enabled,
       rawMaterials: usesRawMaterials(currentShop),

@@ -4,6 +4,7 @@ import { syncNow } from '@/lib/syncEngine'
 import type { CachedProduct, CachedVariant } from '@/lib/offlineDb'
 import { locationPath, type LocationRow } from '@/lib/storage-locations'
 import { bookFromRows, makeableCount } from '@/lib/recipe'
+import { defaultUsedItems } from '@/lib/used-items'
 import { productSellingPrice, variantSellingPrice } from '@/lib/discount'
 
 // Raw synced rows (snake_case, from /api/sync/pull) as they land in the local store.
@@ -18,7 +19,7 @@ interface VariantRow { id: string; product_id: string; name: string; sku: string
  * background; this hook just assembles them into the CachedProduct shape POS
  * expects and re-reads whenever the local store changes. Works fully offline.
  */
-export function useOfflineProducts(shopId: string | undefined, discountsOn = false) {
+export function useOfflineProducts(shopId: string | undefined, discountsOn = false, proceduresOn = false) {
   const [products, setProducts] = useState<CachedProduct[]>([])
   const [isOnline, setIsOnline] = useState(navigator.onLine)
   const [lastSynced, setLastSynced] = useState<Date | null>(null)
@@ -89,7 +90,8 @@ export function useOfflineProducts(shopId: string | undefined, discountsOn = fal
     }
     const merged: CachedProduct[] = prods
       // "Sold at the till" off = raw materials and shop-use items (cafe shops).
-      .filter((p) => p.is_active !== false && p.is_sellable !== false)
+      // A hospital's procedures are here only while it bills them at the till.
+      .filter((p) => p.is_active !== false && p.is_sellable !== false && (proceduresOn || !(p as { is_procedure?: boolean }).is_procedure))
       .map((p) => {
         const sp = productSellingPrice(discountsOn, p.price, (p as { discounted_price?: number | string | null }).discounted_price)
         return {
@@ -115,6 +117,13 @@ export function useOfflineProducts(shopId: string | undefined, discountsOn = fal
           (p as { shelf_location?: string | null }).shelf_location ?? null,
         is_service: (p as { is_service?: boolean }).is_service ?? false,
         is_lab_test: (p as { is_lab_test?: boolean }).is_lab_test ?? false,
+        ...((p as { is_procedure?: boolean }).is_procedure ? {
+          is_procedure: true,
+          uses: defaultUsedItems(book, p.id).map((u) => {
+            const item = prodById.get(u.product_id) as (ProductRow & { unit?: string | null }) | undefined
+            return { ...u, name: item?.name ?? 'Item', unit: item?.unit ?? null, stock: Number(item?.stock ?? 0) }
+          }),
+        } : {}),
         // A deal / combo (cafe recipes) — marked on the till's card.
         is_deal: (p as { recipe_mode?: string | null }).recipe_mode === "deal",
         // Photo / colour (Settings → Shop); the till shows them only while the switch is on.
@@ -128,7 +137,7 @@ export function useOfflineProducts(shopId: string | undefined, discountsOn = fal
       })
       .sort((a, b) => a.name.localeCompare(b.name))
     setProducts(merged)
-  }, [shopId, discountsOn])
+  }, [shopId, discountsOn, proceduresOn])
 
   // Force a pull+push, then re-read from the store.
   const refresh = useCallback(async () => {

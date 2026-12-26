@@ -77,6 +77,8 @@ export interface EditableSale {
   customer_id: string | null;
   customer_name?: string | null;
   customer_phone?: string | null;
+  /** Set when the bill is made out to a patient (lab, clinic): they stay on it. */
+  patient_name?: string | null;
   account_id?: string | null;
   /** The tenders as they stand, so a split bill opens showing its split. */
   payments?: Array<{ account_id: string | null; amount: number }>;
@@ -574,8 +576,10 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
-            <Label className="text-xs">Customer</Label>
-            <CustomerPicker value={customer} onChange={setCustomer} />
+            <Label className="text-xs">{sale?.patient_name ? "Patient" : "Customer"}</Label>
+            {sale?.patient_name
+              ? <p className="flex h-9 items-center text-sm font-medium">{sale.patient_name}</p>
+              : <CustomerPicker value={customer} onChange={setCustomer} />}
           </div>
           {sale?.created_at && (
             <div className="space-y-1">
@@ -719,7 +723,7 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
           )}
         </div>
 
-        {owed > 0 && !sale?.customer_id && (
+        {owed > 0 && !sale?.customer_id && !sale?.patient_name && (
           <p className="text-xs text-destructive">
             This bill would be left part-unpaid, so it needs a customer to record the balance
             against. Set one on the sale first, or mark it fully paid.

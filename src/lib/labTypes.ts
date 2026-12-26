@@ -12,6 +12,8 @@ export interface LabOrderDto {
   id: string;
   test_name: string;
   token_number: string;
+  /** The bill's order number: what the patient has in their hand. */
+  order_number?: string | null;
   patient_id: string | null;
   patient_name: string | null;
   patient_phone: string | null;

@@ -17,7 +17,11 @@ export interface PatientLite {
   phone: string | null;
   age: string | null;
   gender: string | null;
+  mr_no?: string | null;
 }
+
+/** What a row is matched on. The MR number also keeps two patients of one name apart. */
+const rowValue = (p: PatientLite) => [p.name, p.phone, p.mr_no].filter(Boolean).join(" ");
 
 /**
  * Patient selector for the lab side of POS. Offline-first like CustomerPicker
@@ -30,6 +34,7 @@ export const PatientPicker = ({
   onChange,
   step,
   onPicked,
+  allowNone,
 }: {
   value: PatientLite | null;
   onChange: (p: PatientLite | null) => void;
@@ -37,6 +42,8 @@ export const PatientPicker = ({
   step?: number;
   /** Called once a patient is chosen and the dropdown has closed. */
   onPicked?: () => void;
+  /** Offer "no patient" first — a hospital's counter also sells to people off the street. */
+  allowNone?: boolean;
 }) => {
   const { currentShop } = useShop();
   const [open, setOpen] = useState(false);
@@ -44,8 +51,8 @@ export const PatientPicker = ({
   const [form, setForm] = useState({ name: "", phone: "", age: "", gender: "" });
   const [busy, setBusy] = useState(false);
   /**
-   * See CustomerPicker: advance when the dropdown finishes closing. There is no
-   * "no patient" choice — a lab sale must be billed to one.
+   * See CustomerPicker: advance when the dropdown finishes closing. "No
+   * patient" is offered only when asked for — a lab sale must be billed to one.
    */
   const pickedRef = useRef(false);
   const advanceOnClose = (e: Event) => {
@@ -103,23 +110,30 @@ export const PatientPicker = ({
                   {summary && <span className="block text-[10px] font-normal text-muted-foreground">{summary}</span>}
                 </span>
               ) : (
-                <span className="text-muted-foreground">Select patient</span>
+                <span className="text-muted-foreground">{allowNone ? "Walk-in (no patient)" : "Select patient"}</span>
               )}
             </Button>
           </PopoverTrigger>
           <PopoverContent className="p-0 w-72" align="start" onCloseAutoFocus={advanceOnClose}>
-            <Command defaultValue={value ? value.name + " " + (value.phone ?? "") : undefined}>
+            <Command defaultValue={value ? rowValue(list.find((p) => p.id === value.id) ?? value) : undefined}>
               <CommandInput placeholder="Search patients…" />
               <CommandList>
                 <CommandEmpty>No patients found</CommandEmpty>
                 <CommandGroup>
+                  {/* First, so Enter-ing past the picker never bills whoever is listed first. */}
+                  {allowNone && (
+                    <CommandItem value="Walk-in (no patient)" onSelect={() => { onChange(null); pickedRef.current = true; setOpen(false); }}>
+                      <Check className={"size-3.5 mr-2 " + (value ? "opacity-0" : "opacity-100")} />
+                      Walk-in (no patient)
+                    </CommandItem>
+                  )}
                   {[...list].sort((a, b) => a.name.localeCompare(b.name)).map((p) => (
-                    <CommandItem key={p.id} value={p.name + " " + (p.phone ?? "")} onSelect={() => { onChange(p); pickedRef.current = true; setOpen(false); }}>
+                    <CommandItem key={p.id} value={rowValue(p)} onSelect={() => { onChange(p); pickedRef.current = true; setOpen(false); }}>
                       <Check className={"size-3.5 mr-2 " + (value?.id === p.id ? "opacity-100" : "opacity-0")} />
                       <div>
                         <div>{p.name}</div>
                         <div className="text-xs text-muted-foreground">
-                          {[p.age, p.gender, p.phone].filter(Boolean).join(" · ") || "—"}
+                          {[p.mr_no, p.age, p.gender, p.phone].filter(Boolean).join(" · ") || "—"}
                         </div>
                       </div>
                     </CommandItem>

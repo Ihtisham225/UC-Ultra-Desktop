@@ -13,7 +13,7 @@ import { printCurrentPageA4 } from "@/lib/printA4";
  * lays the page out on the chosen printer's default paper.
  */
 const api: HospitalReportsApi = {
-  reports: (from, to) => rpc("hospitalReportsAction", from, to),
+  reports: (from, to, fromISO, toISO) => rpc("hospitalReportsAction", from, to, fromISO, toISO),
   // ⚠️ `get…` on purpose: the till's READ_ONLY pattern must not treat this as a
   // write and kick off a sync.
   firstDay: () => rpc("getFirstRecordDayAction"),

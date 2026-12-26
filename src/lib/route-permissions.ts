@@ -18,10 +18,17 @@ const ROUTES: [string, string][] = [
   ["/expenses", "expenses"], ["/debts", "debts"], ["/cheques", "cheques"], ["/accounts", "accounts"],
   ["/payroll", "payroll"], ["/assets", "assets"], ["/investors", "investors"], ["/zakat", "zakat"], ["/daybook", "daybook"],
   ["/analytics", "analytics"], ["/reports", "reports"], ["/activity", "activity"],
+  ["/visits", "consultations"],
   ["/staff", "staff"],
 ];
 
-export function moduleForPath(pathname: string): string | null {
+/**
+ * `hospital`: its patient register is its own permission ("patients"). In a
+ * pharmacy the register belongs to the lab, so it goes with "lab" there — a row
+ * a hospital's role editor doesn't even show without a lab.
+ */
+export function moduleForPath(pathname: string, hospital = false): string | null {
+  if (hospital && (pathname === "/patients" || pathname.startsWith("/patients/"))) return "patients";
   let best: [string, string] | null = null;
   for (const r of ROUTES) {
     if ((pathname === r[0] || pathname.startsWith(r[0] + "/")) && (!best || r[0].length > best[0].length)) best = r;

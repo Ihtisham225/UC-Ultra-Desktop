@@ -21,6 +21,7 @@ import { ANALYTICS_PRESETS, analyticsWindow, chartBucket, daysIn, localDay, matc
 import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { averageCostsWithRecipes, computePnl } from "@/lib/pnl";
+import { hospitalHasTill } from "@/lib/hospital-services";
 import { ProfitExplainer } from "@/components/ProfitExplainer";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -80,6 +81,7 @@ export default function Analytics() {
   /** Weighted average cost per product_id or variant_id, derived from all purchase_items. */
   const [avgCost, setAvgCost] = useState<Map<string, number>>(new Map());
   const [customerCount, setCustomerCount] = useState(0);
+  const [caseNet, setCaseNet] = useState<number | null>(null);
   const [pnlExtra, setPnlExtra] = useState<{ returns: any[]; purchaseItems: any[]; serviceIds: Set<string>; recipes?: RecipeBook; writeOffs?: { shopUse: number; wastage: number }; rawMaterials?: number }>({
     returns: [], purchaseItems: [], serviceIds: new Set(),
   });
@@ -149,7 +151,7 @@ export default function Analytics() {
         .map((sl) => ({ ...sl, sale_items: itemsBySale.get(sl.id) ?? [] }));
       setSales(salesData);
       setItems(salesData.flatMap((sl: any) => (sl.sale_items ?? []).map((it: any) => ({ ...it, created_at: sl.created_at }))));
-      setProducts(allProducts.filter((p) => p.is_active !== false));
+      setProducts(allProducts.filter((p) => p.is_active !== false && !p.is_procedure));
       setExpenses(allExpenses.filter((e) => dayIn(e.expense_date)));
       // Customers are parties flagged as customers (the legacy customers table is frozen).
       setCustomerCount(allCustomers.filter((p: any) => p.is_customer && !p.is_archived).length);
@@ -174,6 +176,15 @@ export default function Analytics() {
         setPayroll([]);
         setAssetEffects({ depreciation: 0, disposal_gain: 0 });
       }
+
+      // A hospital with a till: its discharged cases are no sale, and none of
+      // the case register is kept here, so what they kept comes from the server.
+      let kept: number | null = null;
+      if (hospitalHasTill(currentShop) && perms.canSeeProfit && navigator.onLine) {
+        kept = await rpc<number | null>("getHospitalCaseNetAction", new Date(since).toISOString(), new Date(until).toISOString()).catch(() => null);
+      }
+      if (stale) return;
+      setCaseNet(kept);
 
       // Weighted average landed cost, key = variant_id || product_id — the
       // P&L's own basis (lib/pnl), so batch-made and made-to-order items are
@@ -218,10 +229,10 @@ export default function Analytics() {
       margin: pnl.margin,
       txnCount,
       avgTicket: txnCount > 0 ? pnl.billed / txnCount : 0,
-      netProfit: pnl.netProfit,
+      netProfit: pnl.netProfit + (caseNet ?? 0),
       overheads: pnl.overheads,
     };
-  }, [sales, pnl]);
+  }, [sales, pnl, caseNet]);
 
   const dailySeries = useMemo(() => {
     if (!DAY.test(from) || !DAY.test(to)) return [];
@@ -392,7 +403,7 @@ export default function Analytics() {
         <KPI icon={DollarSign} label={t("analytics.netSales", { defaultValue: "Net sales" })} value={formatMoney(stats.revenue, cur)} sub={`${formatMoney(pnl.billed, cur)} billed`} tone="primary" />
         <KPI icon={TrendingUp} label={t("analytics.grossProfit")} value={formatMoney(stats.profit, cur)} sub={t("analytics.margin", { value: stats.margin.toFixed(1) })} tone="accent" />
         <KPI icon={ShoppingCart} label={t("analytics.transactions")} value={String(stats.txnCount)} sub={t("analytics.avg", { value: formatMoney(stats.avgTicket, cur) })} tone="default" />
-        <KPI icon={Users} label={t("analytics.netProfit")} value={formatMoney(stats.netProfit, cur)} sub={`after ${formatMoney(stats.overheads, cur)} expenses & salaries`} tone={stats.netProfit >= 0 ? "primary" : "warning"} />
+        <KPI icon={Users} label={t("analytics.netProfit")} value={formatMoney(stats.netProfit, cur)} sub={`${caseNet ? `with ${formatMoney(caseNet, cur)} from discharges, ` : ""}after ${formatMoney(stats.overheads, cur)} expenses & salaries`} tone={stats.netProfit >= 0 ? "primary" : "warning"} />
       </div>
 
       <ProfitExplainer pnl={pnl} format={(n) => formatMoney(n, cur)} />

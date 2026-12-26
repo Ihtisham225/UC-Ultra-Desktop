@@ -22,6 +22,8 @@ import { isOil } from "@/lib/oil";
 import { isCafe } from "@/lib/cafe";
 import { isHandicraft } from "@/lib/handicraft";
 import { isHospital } from "@/lib/hospital";
+import { servicesFor } from "@/lib/hospital-services";
+import { isLabEnabled } from "@/lib/lab";
 import { useAddNew } from "@/hooks/useAddNew";
 
 type Member = { user_id: string; role: "owner" | "manager" | "cashier"; disabled: boolean; display_name: string | null };
@@ -35,10 +37,10 @@ export default function Staff() {
   /** Which pages this store has, so the role editor only lists those. */
   const features = {
     oil: isOil(currentShop), cafe: isCafe(currentShop), craft: isHandicraft(currentShop),
-    lab: !!currentShop?.lab_tests_enabled, investors: !!currentShop?.investors_enabled,
+    lab: isLabEnabled(currentShop), investors: !!currentShop?.investors_enabled,
     cheques: !!currentShop?.cheques_enabled, daybook: !!currentShop?.daybook_enabled,
     onlineStore: !!currentShop?.online_store,
-    hospital: isHospital(currentShop), attendance: !!currentShop?.attendance_enabled,
+    hospital: isHospital(currentShop), consultations: !!servicesFor(currentShop)?.consultations, attendance: !!currentShop?.attendance_enabled,
   };
   const { confirm, dialog: confirmDialog } = useConfirm();
 

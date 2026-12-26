@@ -87,10 +87,11 @@ export const DASHBOARD_FIELDS: Record<string, string[]> = {
  * `top_procedures_earned` (what each procedure earned this month).
  */
 export const HOSPITAL_DASHBOARD_FIELDS: Record<string, string[]> = {
-  "dashboard.sales": ["today_procedures", "month_procedures", "top_procedures_earned"],
+  "dashboard.sales": ["today_procedures", "month_procedures", "top_procedures_earned", "till_today_sales", "till_month_sales"],
   "dashboard.profit": [
     "today_net", "month_net", "month_margin",
     "month_consumables", "month_tests", "month_charges", "recent_net",
+    "till_today_profit", "till_month_profit",
   ],
   "dashboard.spending": ["month_purchases", "month_expenses"],
 };
@@ -112,12 +113,12 @@ export function privateDetailsFor(storeType: string | null | undefined): Private
   if (storeType !== "hospital") return PRIVATE_DETAILS;
   const asHospital: Record<string, Pick<PrivateItem, "label" | "hint">> = {
     "dashboard.sales": {
-      label: "What the cases earned",
-      hint: "Procedure income on the dashboard, today and this month",
+      label: "What the hospital earned",
+      hint: "Procedure income and till sales on the dashboard, today and this month",
     },
     "dashboard.profit": {
       label: "What the hospital kept",
-      hint: "Net from cases, the margin, and what the goods, tests and charges cost",
+      hint: "Net from cases, the till's profit, the margin, and what the goods, tests and charges cost",
     },
     "dashboard.spending": {
       label: "Purchases & expenses",

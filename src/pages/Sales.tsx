@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { orderNumberLabel } from "@/lib/format";
 import { useEffect, useMemo, useState } from "react";
 import { useLandingParams } from "@/hooks/useLandingParams";
@@ -12,6 +13,10 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SaleKindBadges } from "@/components/SaleKindBadges";
+import { UnbilledOrders } from "@/components/visits/UnbilledOrders";
+import { listUnbilledOrders } from "@/lib/visitCalls";
+import { servicesFor } from "@/lib/hospital-services";
+import type { ScreenLink } from "@/lib/screen-link";
 import { isOilChangeBill, orderTypeLabel, parseFilter, paymentStatus, PAYMENT_LABELS, saleFilterOptions, saleMatchesFilter } from "@/lib/order-types";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
@@ -136,6 +141,8 @@ const deliveryApi: DeliveryOrdersApi = {
   slip: (id: string) => rpc<OrderSlipDto | null>("getDeliveryOrderSlipAction", id),
 };
 
+const ScreenLinkTo: ScreenLink = ({ href, className, children }) => <Link to={href} className={className}>{children}</Link>;
+
 export default function Sales() {
   const [manualOpen, setManualOpen] = useState(false);
   usePageMeta({ title: "Sales History — UCU", description: "Browse past sales, view receipts, filter by date and export to CSV.", path: "/sales" });
@@ -209,7 +216,8 @@ export default function Sales() {
         ? allParties.find((c: any) => c.id === s.customer_id) ??
           allLegacyCustomers.find((c: any) => c.id === s.customer_id)
         : null;
-      const customer_name = party?.name ?? null;
+      // A hospital bills a patient, who is no party.
+      const customer_name = party?.name ?? s.patient_name ?? null;
       const customer_phone = party?.phone ?? null;
       return {
         ...s, sale_items: items, returnStatus, payments, balance_due, customer_name, customer_phone,
@@ -327,6 +335,7 @@ export default function Sales() {
       payment_method: String(sale.payment_method ?? "cash"),
       customer_id: (sale as { customer_id?: string | null }).customer_id ?? null,
       customer_name: sale.customer_name ?? null,
+      patient_name: (sale as { patient_name?: string | null }).patient_name ?? null,
       customer_phone:
         (allParties.find((c: any) => c.id === (sale as any).customer_id)?.phone ??
           allLegacyCustomers.find((c: any) => c.id === (sale as any).customer_id)?.phone) ?? null,
@@ -562,6 +571,10 @@ export default function Sales() {
           <div className="text-[10px] text-muted-foreground mt-0.5">refunded: {formatMoney(grandRefunded, cur)}</div>
         </Card>
       </div>
+
+      {servicesFor(currentShop)?.consultations && !query && kind === "all" && (
+        <UnbilledOrders load={listUnbilledOrders} from={range.from} to={range.to} link={ScreenLinkTo} canOpen={hasPerm("consultations", "view")} />
+      )}
 
       <Card className="shadow-card overflow-hidden">
         {loading ? (
