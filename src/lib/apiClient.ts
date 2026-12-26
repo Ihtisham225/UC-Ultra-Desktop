@@ -463,6 +463,23 @@ async function uploadSmallImage(route: "upload-product-image", file: Blob, fileN
   return (body as { url: string }).url;
 }
 
+/** A patient's before / after photo. The server files it with the session or visit, so there is no URL to save. */
+export async function uploadPatientPhoto(on: string, recordId: string, label: string, file: Blob): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!navigator.onLine) return { ok: false, error: "You're offline. Connect to add a photo." };
+  const form = new FormData();
+  form.append("file", new File([file], `photo.${file.type === "image/webp" ? "webp" : "jpg"}`, { type: file.type }));
+  form.append("on", on);
+  form.append("record_id", recordId);
+  form.append("label", label);
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${API_BASE}/api/desktop/upload-patient-photo`, { method: "POST", headers, body: form });
+  if (res.ok) return { ok: true };
+  const body = await res.json().catch(() => ({}));
+  return { ok: false, error: (body as { error?: string }).error || `HTTP ${res.status}` };
+}
+
 /** A product photo (compressed WebP). */
 export const uploadProductImage = (file: Blob, fileName: string) => uploadSmallImage("upload-product-image", file, fileName);
 

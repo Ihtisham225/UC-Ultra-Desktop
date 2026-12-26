@@ -16,6 +16,7 @@ import { fmtDate, fmtTime } from "@/lib/date-format";
 import { servicesFor } from "@/lib/hospital-services";
 import type { ScreenNav } from "@/lib/screen-nav";
 import { lastDoctor, ORDER_STATE_LABEL, type OrderState, type VisitRowDto, type VisitsApi } from "@/lib/visits";
+import { WaitingList } from "./WaitingList";
 import { OrderStateBadge } from "./OrderStateBadge";
 import { VisitPage } from "./VisitPage";
 
@@ -87,7 +88,7 @@ function VisitList({ api, nav }: { api: VisitsApi; nav: ScreenNav }) {
     if (!patient || busy) return;
     setBusy(true);
     try {
-      const res = await api.start({ patient_id: patient.id, doctor_id: lastDoctor() });
+      const res = await api.start({ patient_id: patient.id, doctor_id: lastDoctor(), in_room: true });
       if (!res.ok) return void toast.error(failure(res));
       if (res.existing) toast.info(`Carrying on with today's order ${res.number}`);
       nav.setQuery(`visit=${res.id}`);
@@ -109,6 +110,8 @@ function VisitList({ api, nav }: { api: VisitsApi; nav: ScreenNav }) {
           <Plus className="me-2 size-4" /> {canStart ? "New consultation" : "Open a patient"}
         </Button>
       </header>
+
+      <WaitingList api={api} onOpen={(id) => nav.setQuery(`visit=${id}`)} />
 
       <div className="space-y-3">
         <div className="relative">

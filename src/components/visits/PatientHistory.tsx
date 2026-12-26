@@ -6,7 +6,7 @@ import { fmtDate } from "@/lib/date-format";
 import { formatMoney } from "@/lib/format";
 import { vitalsText, type PatientRecordDto, type VisitItemDto } from "@/lib/visits";
 
-type Tab = "visits" | "tests" | "bills" | "discharges";
+type Tab = "visits" | "tests" | "bills" | "stays" | "discharges";
 
 /** One line of a past prescription, as it was written. */
 const itemText = (i: VisitItemDto) =>
@@ -29,6 +29,7 @@ export function PatientHistory({ record, currentVisitId, currency, onReuse, onOp
     { key: "visits", label: "Visits", count: visits.length },
     { key: "tests", label: "Lab results", count: record.tests.length },
     { key: "bills", label: "Bills", count: record.bills.length },
+    ...(record.stays?.length ? [{ key: "stays" as const, label: "Stays", count: record.stays.length }] : []),
     ...(record.discharges.length ? [{ key: "discharges" as const, label: "Discharges", count: record.discharges.length }] : []),
   ];
   const [tab, setTab] = useState<Tab>("visits");
@@ -116,6 +117,22 @@ export function PatientHistory({ record, currentVisitId, currency, onReuse, onOp
           ))}
         </ul>
       ))}
+
+      {tab === "stays" && (
+        <ul className="divide-y">
+          {(record.stays ?? []).map((s) => (
+            <li key={s.id} className="space-y-1 p-3 text-sm">
+              <div className="flex flex-wrap items-center gap-2 font-medium">
+                {fmtDate(s.admitted_at)} to {s.discharged_at ? fmtDate(s.discharged_at) : "now"}
+                {s.status === "admitted" && <Badge>In now</Badge>}
+                <span className="text-xs font-normal text-muted-foreground">{[`No. ${s.number}`, s.ward, s.bed && `Bed ${s.bed}`].filter(Boolean).join(" · ")}</span>
+              </div>
+              {s.reason && <div className="text-muted-foreground">{s.reason}</div>}
+              {s.notes.map((n, i) => <div key={i} className="whitespace-pre-wrap"><span className="text-xs text-muted-foreground">{fmtDate(n.created_at)}</span> {n.text}</div>)}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {tab === "discharges" && (
         <ul className="divide-y">

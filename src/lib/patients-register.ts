@@ -29,6 +29,9 @@ export interface PatientDto {
   address_name: string | null;
   procedure_id: string | null;
   procedure_name: string | null;
+  /** Their ledger account, once they have owed something, and what they owe on it. Sent only to a role that sees the ledger. */
+  party_id?: string | null;
+  balance?: number;
 }
 
 export interface PatientInput {
@@ -55,11 +58,16 @@ export interface RegisterEntryDto {
   /** Hidden from the patient form's picker; patients who named it keep it. */
   is_archived: boolean;
   patient_count: number;
+  /** Doctors: the staff login they sign in with. */
+  user_id?: string | null;
+  user_name?: string | null;
 }
 
 export interface RegisterEntryInput {
   id?: string;
   name: string;
+  /** Doctors only. Left out = unchanged, null = no login. */
+  user_id?: string | null;
 }
 
 /** What the patient's visit list shows: the lab orders raised for them. */
@@ -80,6 +88,8 @@ export interface RegisterApi {
   save: (input: RegisterEntryInput) => Promise<Saved>;
   setArchived: (id: string, archived: boolean) => Promise<Done>;
   remove: (id: string) => Promise<Done>;
+  /** Staff logins an entry can be linked to; only the doctors have it. */
+  logins?: () => Promise<{ id: string; name: string }[]>;
 }
 
 /** Each app passes its own: server actions on the web, `rpc()` on a terminal. */
@@ -104,6 +114,8 @@ export interface PatientsApi {
   visits: (patientId: string) => Promise<PatientVisitDto[]>;
   doctors: RegisterApi;
   areas: RegisterApi;
+  /** Open a patient's account on the ledger. */
+  openLedger?: (partyId: string, name: string) => void;
   /** The procedures a patient can be admitted for; empty for a lab shop. */
   procedures: () => Promise<ProcedureDto[]>;
   /** Hospitals with consultations: open the doctor's page, start a visit, print its number. */

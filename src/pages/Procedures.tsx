@@ -1,6 +1,7 @@
 import { ProceduresScreen } from "@/components/ProceduresScreen";
 import { rpc } from "@/lib/apiClient";
 import type { ProceduresApi } from "@/lib/procedures";
+import { packageCatalogueApi } from "@/lib/sessionCalls";
 
 /**
  * Procedures (hospital shops). Server-side over RPC with no offline store, the
@@ -17,6 +18,7 @@ const api: ProceduresApi = {
   setArchived: (id, archived) => rpc("setProcedureArchivedAction", id, archived),
   remove: (id) => rpc("deleteProcedureAction", id),
   productOptions: () => rpc("listProcedureProductOptionsAction"),
+  packages: packageCatalogueApi,
 };
 
 export default function Procedures() {

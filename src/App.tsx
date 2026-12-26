@@ -53,6 +53,8 @@ const PatientsRouter = lazy(() => import("./pages/PatientsRouter"));
 // screens — a hospital runs on a desk with a line, not a market stall.
 const Visits = lazy(() => import("./pages/Visits"));
 const Procedures = lazy(() => import("./pages/Procedures"));
+const Sessions = lazy(() => import("./pages/Sessions"));
+const Admissions = lazy(() => import("./pages/Admissions"));
 const Discharges = lazy(() => import("./pages/Discharges"));
 const InventoryHealth = lazy(() => import("./pages/InventoryHealth"));
 // HR, behind Settings → Attendance. Every store type, not just hospitals.
@@ -262,6 +264,8 @@ const App = () => {
               <Route path="/patients" element={<SubShell><PatientsRouter /></SubShell>} />
               <Route path="/visits" element={<SubShell><Visits /></SubShell>} />
               <Route path="/procedures" element={<SubShell><RequireRole roles={["owner", "manager"]}><Procedures /></RequireRole></SubShell>} />
+              <Route path="/sessions" element={<SubShell><Sessions /></SubShell>} />
+              <Route path="/admissions" element={<SubShell><Admissions /></SubShell>} />
               <Route path="/discharges" element={<SubShell><Discharges /></SubShell>} />
               <Route path="/inventory-health" element={<SubShell><RequireRole roles={["owner", "manager"]}><InventoryHealth /></RequireRole></SubShell>} />
               {/* ⚠️ Attendance takes no role: staff check themselves in, and

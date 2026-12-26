@@ -6,6 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { RowActions } from "@/components/RowActions";
 import { Plus, Trash2, Edit2, Archive, ArchiveRestore } from "lucide-react";
 import { toast } from "sonner";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useConfirm } from "@/components/ConfirmDialog";
 import type { RegisterApi, RegisterEntryDto } from "@/lib/patients-register";
 
@@ -40,7 +42,16 @@ export function NameRegister({
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<RegisterEntryDto | null>(null);
   const [editName, setEditName] = useState("");
+  const [logins, setLogins] = useState<{ id: string; name: string }[]>([]);
+  const [login, setLogin] = useState<string | null>(null);
   const { confirm, dialog } = useConfirm();
+
+  const edit = (e: RegisterEntryDto) => {
+    setEditing(e);
+    setEditName(e.name);
+    setLogin(e.user_id ?? null);
+    api.logins?.().then(setLogins).catch(() => setLogins([]));
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -72,7 +83,7 @@ export function NameRegister({
     if (!editing) return;
     const name = editName.trim();
     if (!name) return toast.error("Name is required");
-    const res = await api.save({ id: editing.id, name });
+    const res = await api.save({ id: editing.id, name, ...(api.logins ? { user_id: login } : {}) });
     if (!res.ok) return toast.error(failure(res));
     setEditing(null);
     load();
@@ -131,12 +142,13 @@ export function NameRegister({
                   </div>
                   <div className="text-xs text-muted-foreground">
                     {e.patient_count === 0 ? "No patients" : `${e.patient_count} patient(s)`}
+                    {e.user_name && ` · signs in as ${e.user_name}`}
                   </div>
                 </div>
                 {canEdit && (
                   <RowActions
                     actions={[
-                      { label: "Edit", icon: Edit2, onClick: () => { setEditing(e); setEditName(e.name); } },
+                      { label: "Edit", icon: Edit2, onClick: () => edit(e) },
                       {
                         label: e.is_archived ? "Restore" : "Archive",
                         icon: e.is_archived ? ArchiveRestore : Archive,
@@ -154,13 +166,30 @@ export function NameRegister({
 
       {editing && (
         <Card className="p-4 space-y-3 shadow-card">
-          <div className="text-sm font-semibold">Rename {noun}</div>
+          <div className="text-sm font-semibold">Edit {noun}</div>
           <Input
             value={editName}
             autoFocus
             onChange={(ev) => setEditName(ev.target.value)}
             onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); saveEdit(); } }}
           />
+          {api.logins && (
+            <div className="space-y-1.5">
+              <Label>Signs in as</Label>
+              <Select value={login ?? "none"} onValueChange={(v) => setLogin(v === "none" ? null : v)}>
+                <SelectTrigger aria-label="Signs in as"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No login</SelectItem>
+                  {[...logins, ...(login && !logins.some((l) => l.id === login) ? [{ id: login, name: editing.user_name ?? "Staff" }] : [])].map((l) => (
+                    <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Consultations then opens on this doctor&apos;s own waiting patients. Add the login under Staff, with a role that has Consultations ticked.
+              </p>
+            </div>
+          )}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
             <Button onClick={saveEdit} className="bg-gradient-primary hover:opacity-90 text-primary-foreground">Save</Button>

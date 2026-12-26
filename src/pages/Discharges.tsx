@@ -14,7 +14,7 @@ import { printDocumentA4 } from "@/lib/printA4";
  */
 const api: DischargesApi = {
   list: (page, pageSize, filters) => rpc("listDischargesAction", page, pageSize, filters),
-  formData: () => rpc("loadDischargeFormDataAction"),
+  formData: (of) => rpc("loadDischargeFormDataAction", of),
   save: (input) => rpc("saveDischargeAction", input),
   remove: (id) => rpc("deleteDischargeAction", id),
   print: (html, name) => printDocumentA4(html, name),

@@ -18,7 +18,7 @@ const ROUTES: [string, string][] = [
   ["/expenses", "expenses"], ["/debts", "debts"], ["/cheques", "cheques"], ["/accounts", "accounts"],
   ["/payroll", "payroll"], ["/assets", "assets"], ["/investors", "investors"], ["/zakat", "zakat"], ["/daybook", "daybook"],
   ["/analytics", "analytics"], ["/reports", "reports"], ["/activity", "activity"],
-  ["/visits", "consultations"],
+  ["/visits", "consultations"], ["/sessions", "procedures"], ["/admissions", "discharge"],
   ["/staff", "staff"],
 ];
 

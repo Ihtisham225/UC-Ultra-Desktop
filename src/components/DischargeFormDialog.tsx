@@ -14,6 +14,7 @@ import { DateInput } from "@/components/DateInput";
 import { formatMoney, formatQty } from "@/lib/format";
 import { fmtDate, type DateFormatId } from "@/lib/date-format";
 import { dischargeMoney, testLineTotal } from "@/lib/discharge";
+import type { StayDto } from "@/lib/admissions";
 import type { DischargeDto, DischargeFormData, SaveDischargeInput } from "@/lib/discharges";
 
 const uid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -45,7 +46,7 @@ interface ProcRow {
   procedure_id: string;
   cost: number;
   /** The products this procedure brings with it — consumed, never billed. */
-  products: { uid: string; product_id: string; purchase_item_id: string; quantity: number }[];
+  products: { uid: string; product_id: string; purchase_item_id: string; quantity: number; variant_id?: string | null; unit_cost?: number }[];
 }
 interface ItemRow {
   uid: string;
@@ -53,6 +54,9 @@ interface ItemRow {
   purchase_item_id: string;
   quantity: number;
   unit_price: number;
+  /** From a recorded stay: known even when no batch is behind it. */
+  variant_id?: string | null;
+  unit_cost?: number;
 }
 interface TestRow {
   uid: string;
@@ -82,6 +86,7 @@ export function DischargeFormDialog({
   onOpenChange,
   data,
   editing,
+  stay = null,
   currency,
   dateFormat,
   onSave,
@@ -91,6 +96,8 @@ export function DischargeFormDialog({
   onOpenChange: (v: boolean) => void;
   data: DischargeFormData | null;
   editing: DischargeDto | null;
+  /** The stay being closed: a new case sheet starts from its patient and what it used. */
+  stay?: StayDto | null;
   currency: string;
   dateFormat?: DateFormatId;
   onSave: (input: SaveDischargeInput) => Promise<boolean>;
@@ -113,7 +120,12 @@ export function DischargeFormDialog({
   const products = useMemo(() => data?.products ?? [], [data]);
   const procedures = data?.procedures ?? [];
   const lotById = useMemo(() => new Map(lots.map((l) => [l.id, l])), [lots]);
-  const productName = useMemo(() => new Map(products.map((p) => [p.id, p.name])), [products]);
+  const productName = useMemo(() => new Map([
+    ...(stay?.items ?? editing?.items ?? []).map((i) => [i.product_id, i.product_name] as [string, string]),
+    ...products.map((p) => [p.id, p.name] as [string, string]),
+  ]), [products, stay, editing]);
+  // A stay can use stock from before batches were kept; any other line names its batch.
+  const mayBeLoose = !!stay || !!editing?.admission_id;
 
   /**
    * What a lot can still give this case. When editing, the quantities this very
@@ -123,12 +135,12 @@ export function DischargeFormDialog({
    */
   const heldByThisCase = useMemo(() => {
     const m = new Map<string, number>();
-    for (const i of editing?.items ?? []) {
+    for (const i of editing?.items ?? stay?.items ?? []) {
       if (!i.purchase_item_id) continue;
       m.set(i.purchase_item_id, (m.get(i.purchase_item_id) ?? 0) + i.quantity);
     }
     return m;
-  }, [editing]);
+  }, [editing, stay]);
   const availableOf = (lotId: string) =>
     (lotById.get(lotId)?.remaining_qty ?? 0) + (heldByThisCase.get(lotId) ?? 0);
 
@@ -140,12 +152,15 @@ export function DischargeFormDialog({
   useEffect(() => {
     if (!open) return;
     if (!editing) {
-      setPatientId("");
+      setPatientId(stay?.patient.id ?? "");
       setDischargedAt(todayISO());
       setPaymentMethod("Paid");
       setNotes("");
       setProcs([]);
-      setItems([]);
+      setItems((stay?.items ?? []).map((i) => ({
+        uid: uid(), product_id: i.product_id, purchase_item_id: i.purchase_item_id ?? "", quantity: i.quantity,
+        unit_price: i.unit_price, variant_id: i.variant_id, unit_cost: i.unit_cost,
+      })));
       setTests([]);
       setStaffLines([]);
       setDoctorCharges(0);
@@ -189,6 +204,8 @@ export function DischargeFormDialog({
         purchase_item_id: i.purchase_item_id ?? "",
         quantity: i.quantity,
         unit_price: i.unit_price,
+        variant_id: i.variant_id,
+        unit_cost: i.unit_cost,
       };
       const owner = i.source_procedure_id
         ? procRows.find((pr) => pr.procedure_id === i.source_procedure_id)
@@ -198,7 +215,7 @@ export function DischargeFormDialog({
     }
     setProcs(procRows);
     setItems(extras);
-  }, [open, editing]);
+  }, [open, editing, stay]);
 
   // ---- procedures -------------------------------------------------------
   const addProcedure = (procedureId: string | null) => {
@@ -238,12 +255,14 @@ export function DischargeFormDialog({
   const patchItem = (key: string, patch: Partial<ItemRow>) =>
     setItems((prev) => prev.map((i) => (i.uid === key ? { ...i, ...patch } : i)));
   const pickProduct = (key: string, productId: string | null) => {
-    if (!productId) return patchItem(key, { product_id: "", purchase_item_id: "" });
+    if (!productId) return patchItem(key, { product_id: "", purchase_item_id: "", variant_id: null, unit_cost: 0 });
     const lotId = firstLotFor(productId);
     const lot = lotId ? lotById.get(lotId) : null;
     patchItem(key, {
       product_id: productId,
       purchase_item_id: lotId,
+      variant_id: null,
+      unit_cost: 0,
       unit_price: lot?.selling_price ?? products.find((p) => p.id === productId)?.price ?? 0,
     });
   };
@@ -281,14 +300,14 @@ export function DischargeFormDialog({
         p.products.map((l) => ({
           quantity: l.quantity,
           unit_price: 0,
-          unit_cost: lotById.get(l.purchase_item_id)?.unit_cost ?? 0,
+          unit_cost: lotById.get(l.purchase_item_id)?.unit_cost ?? l.unit_cost ?? 0,
           source_procedure_id: p.procedure_id || p.uid,
         })),
       ),
       ...items.map((i) => ({
         quantity: i.quantity,
         unit_price: i.unit_price,
-        unit_cost: lotById.get(i.purchase_item_id)?.unit_cost ?? 0,
+        unit_cost: lotById.get(i.purchase_item_id)?.unit_cost ?? i.unit_cost ?? 0,
         source_procedure_id: null,
       })),
     ],
@@ -319,6 +338,7 @@ export function DischargeFormDialog({
           .map((l) => ({
             product_id: l.product_id,
             purchase_item_id: l.purchase_item_id || null,
+            variant_id: l.variant_id ?? null,
             quantity: l.quantity,
             unit_price: 0,
             source_procedure_id: p.procedure_id || null,
@@ -329,18 +349,20 @@ export function DischargeFormDialog({
         .map((i) => ({
           product_id: i.product_id,
           purchase_item_id: i.purchase_item_id || null,
+          variant_id: i.variant_id ?? null,
           quantity: i.quantity,
           unit_price: i.unit_price,
           source_procedure_id: null,
         })),
     ];
     for (const l of lines) {
-      if (!l.purchase_item_id) {
+      if (!l.purchase_item_id && !mayBeLoose) {
         return toast.error(`${productName.get(l.product_id) ?? "A product"} has no batch with stock left.`);
       }
     }
     const ok = await onSave({
       id: editing?.id ?? null,
+      admission_id: editing ? null : stay?.id ?? null,
       patient_id: patientId,
       notes: notes.trim() || null,
       payment_method: paymentMethod,
@@ -383,7 +405,7 @@ export function DischargeFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-5xl max-h-[92vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{editing ? `Edit case ${editing.number ?? ""}`.trim() : "New discharge"}</DialogTitle>
+          <DialogTitle>{editing ? `Edit case ${editing.number ?? ""}`.trim() : stay ? `Discharge ${stay.patient.name}` : "New discharge"}</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-5">
@@ -393,11 +415,13 @@ export function DischargeFormDialog({
               <Label>Patient</Label>
               <SearchSelect
                 value={patientId || null}
+                disabled={mayBeLoose}
                 onChange={(v) => setPatientId(v ?? "")}
-                options={(data?.patients ?? []).map((p) => ({
-                  id: p.id,
-                  label: p.mr_no ? `${p.name} · ${p.mr_no}` : p.name,
-                }))}
+                options={[
+                  // The list holds the newest patients; the one being discharged may be older.
+                  ...(stay && !data?.patients.some((p) => p.id === stay.patient.id) ? [{ id: stay.patient.id, label: stay.patient.name }] : []),
+                  ...(data?.patients ?? []).map((p) => ({ id: p.id, label: p.mr_no ? `${p.name} · ${p.mr_no}` : p.name })),
+                ]}
                 noneLabel="Pick a patient"
                 searchPlaceholder="Name, MR number…"
               />
@@ -450,7 +474,7 @@ export function DischargeFormDialog({
                         <div key={l.uid} className="grid grid-cols-[1fr_1fr_6rem_2.25rem] gap-2 items-center">
                           <span className="text-sm truncate">{productName.get(l.product_id) ?? "Item"}</span>
                           <Select value={l.purchase_item_id} onValueChange={(v) => patchProcProduct(p.uid, l.uid, { purchase_item_id: v })}>
-                            <SelectTrigger className="h-9"><SelectValue placeholder="Batch" /></SelectTrigger>
+                            <SelectTrigger className="h-9"><SelectValue placeholder={mayBeLoose ? "No batch" : "Batch"} /></SelectTrigger>
                             <SelectContent>
                               {lotsFor(l.product_id).map((lot) => (
                                 <SelectItem key={lot.id} value={lot.id}>{lotLabel(lot.id)}</SelectItem>
@@ -494,12 +518,15 @@ export function DischargeFormDialog({
                   <SearchSelect
                     value={i.product_id || null}
                     onChange={(v) => pickProduct(i.uid, v)}
-                    options={products.map((p) => ({ id: p.id, label: p.name }))}
+                    options={[
+                      ...(i.product_id && !products.some((p) => p.id === i.product_id) ? [{ id: i.product_id, label: productName.get(i.product_id) ?? "Item" }] : []),
+                      ...products.map((p) => ({ id: p.id, label: p.name })),
+                    ]}
                     noneLabel="Pick a product"
                     searchPlaceholder="Product"
                   />
                   <Select value={i.purchase_item_id} onValueChange={(v) => pickLot(i.uid, v)} disabled={!i.product_id}>
-                    <SelectTrigger className="h-9"><SelectValue placeholder="Batch" /></SelectTrigger>
+                    <SelectTrigger className="h-9"><SelectValue placeholder={mayBeLoose ? "No batch" : "Batch"} /></SelectTrigger>
                     <SelectContent>
                       {lotsFor(i.product_id).map((lot) => (
                         <SelectItem key={lot.id} value={lot.id}>{lotLabel(lot.id)}</SelectItem>

@@ -8,6 +8,8 @@
  * browser to call a function that only exists on the server.
  */
 
+import type { PackageCatalogueApi } from "@/lib/packages";
+
 export interface ProcedureProductDto {
   product_id: string;
   product_name: string;
@@ -55,4 +57,5 @@ export interface ProceduresApi {
   setArchived: (id: string, archived: boolean) => Promise<Done>;
   remove: (id: string) => Promise<Done>;
   productOptions: () => Promise<ProcedureProductOption[]>;
+  packages: PackageCatalogueApi;
 }

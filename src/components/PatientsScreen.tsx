@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { RowActions } from "@/components/RowActions";
-import { Plus, HeartPulse, Trash2, Search, Eye, Edit2, Stethoscope, MapPin, Hash, History, NotebookPen } from "lucide-react";
+import { Plus, HeartPulse, Trash2, Search, Eye, Edit2, Stethoscope, MapPin, Hash, BookText, History, NotebookPen } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -35,6 +35,7 @@ import { servicesFor } from "@/lib/hospital-services";
 import { buildOrderSlipHtml } from "@/lib/visit-print";
 import { useAddNew } from "@/hooks/useAddNew";
 import { fmtDate } from "@/lib/date-format";
+import { formatMoney } from "@/lib/format";
 
 /** The error of a failed result. Read loosely: the desktop compiles with
  *  strict off, where TypeScript won't narrow the ok/error union. */
@@ -85,6 +86,8 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
   const [areas, setAreas] = useState<RegisterEntryDto[]>([]);
   const [procedures, setProcedures] = useState<ProcedureDto[]>([]);
   const [tab, setTab] = useState(params.get("tab") ?? "patients");
+  const [sending, setSending] = useState<{ patient: Patient; doctor: string | null } | null>(null);
+  const [starting, setStarting] = useState(false);
   const { confirm, dialog: confirmDialog } = useConfirm();
   const sel = useRowSelection();
 
@@ -205,21 +208,32 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
   const seesHistory = consults && hasPerm("consultations", "view");
   const startsVisits = consults && (hasPerm("consultations", "create") || hasPerm("patients", "create"));
   /** The desk gives the patient a number; whoever may read the visit goes to it. */
-  const startVisit = async (p: Patient) => {
+  const startVisit = async (p: Patient, doctorId: string | null = p.doctor_id) => {
+    if (starting) return;
+    setStarting(true);
     try {
-      const res = await api.consult!.start({ patient_id: p.id, doctor_id: p.doctor_id });
+      // Whoever opens the visit has the patient with them; a desk's patient waits.
+      const res = await api.consult!.start({ patient_id: p.id, doctor_id: doctorId, in_room: seesHistory && hasPerm("consultations", "create") });
       if (!res.ok) return void toast.error(failure(res));
       if (res.existing) toast.info(`Carrying on with today's order ${res.number}`);
       else toast.success(`Order ${res.number} for ${p.name}`);
       if (seesHistory) return api.consult!.open(`visit=${res.id}`);
       if (!currentShop) return;
       await api.consult!.printSlip(buildOrderSlipHtml({
-        number: res.number, created_at: new Date().toISOString(), doctor_name: p.doctor_name, items: [],
+        number: res.number, created_at: new Date().toISOString(), doctor_name: doctors.find((d) => d.id === doctorId)?.name ?? null, items: [],
         patient: { id: p.id, name: p.name, phone: p.phone, age: p.age, gender: p.gender, mr_no: p.mr_no, guardian_name: p.guardian_name, notes: null },
       }, { name: currentShop.name, phone: currentShop.phone }));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not start the consultation.");
+    } finally {
+      setStarting(false);
     }
+  };
+  const working = doctors.filter((d) => !d.is_archived);
+  /** With more than one doctor, the desk says whose waiting list. */
+  const askDoctor = (p: Patient) => {
+    if (seesHistory || working.length < 2) return void startVisit(p);
+    setSending({ patient: p, doctor: working.some((d) => d.id === p.doctor_id) ? p.doctor_id : null });
   };
 
   const remove = async (id: string) => {
@@ -344,6 +358,11 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
                       {p.mr_no && <span className="font-mono text-xs text-muted-foreground shrink-0">{p.mr_no}</span>}
                       <span className="truncate">{p.name}</span>
                       {p.cath_id && <Badge variant="outline" className="shrink-0 font-mono">{p.cath_id}</Badge>}
+                      {!!p.balance && (
+                        <Badge variant={p.balance > 0 ? "destructive" : "secondary"} className="shrink-0">
+                          {p.balance > 0 ? "Owes" : "Credit"} {formatMoney(Math.abs(p.balance), currentShop?.currency)}
+                        </Badge>
+                      )}
                     </div>
                     <div className="text-xs text-muted-foreground">
                       {[
@@ -357,8 +376,9 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
                   <RowActions
                     actions={[
                       { label: "Details", icon: Eye, onClick: () => setDetails(p) },
-                      { label: "Start consultation", icon: NotebookPen, onClick: () => void startVisit(p), hidden: !startsVisits },
+                      { label: "Start consultation", icon: NotebookPen, onClick: () => askDoctor(p), hidden: !startsVisits },
                       { label: "Visits and history", icon: History, onClick: () => api.consult?.open(`patient=${p.id}`), hidden: !seesHistory },
+                      { label: "Ledger account", icon: BookText, onClick: () => api.openLedger?.(p.party_id!, p.name), hidden: !p.party_id || !api.openLedger },
                       { label: "Edit", icon: Edit2, onClick: () => setEditing(p) },
                       {
                         label: "Issue cath number",
@@ -419,6 +439,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
               canEdit={canEditRegisters}
               api={{
                 list: api.doctors.list,
+                logins: servicesFor(currentShop)?.consultations ? api.doctors.logins : undefined,
                 save: async (i) => { const r = await api.doctors.save(i); if (r.ok) loadRegisters(); return r; },
                 setArchived: async (id, a) => { const r = await api.doctors.setArchived(id, a); if (r.ok) loadRegisters(); return r; },
                 remove: async (id) => { const r = await api.doctors.remove(id); if (r.ok) loadRegisters(); return r; },
@@ -441,6 +462,18 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
           </TabsContent>
         </Tabs>
       ) : patientList}
+
+      <Dialog open={!!sending} onOpenChange={(o) => !o && setSending(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader><DialogTitle>Which doctor is {sending?.patient.name} here to see?</DialogTitle></DialogHeader>
+          <RegisterSelect value={sending?.doctor} options={working} placeholder="Any doctor"
+            onChange={(id) => setSending((s) => (s ? { ...s, doctor: id } : s))} />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSending(null)}>Cancel</Button>
+            <Button disabled={starting} onClick={() => { const s = sending!; setSending(null); void startVisit(s.patient, s.doctor); }}>Give a number</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent data-add-new="patient" className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
