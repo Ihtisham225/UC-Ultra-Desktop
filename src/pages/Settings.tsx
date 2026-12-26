@@ -38,6 +38,8 @@ import { AppearanceSettings } from "@/components/appearance/AppearanceSettings";
 import { JobProcessesSection } from "@/components/JobProcessesSection";
 import { isHandicraft } from "@/lib/handicraft";
 import { isHospital } from "@/lib/hospital";
+import { DEFAULT_HOSPITAL_SERVICES, hospitalServicesOf, type HospitalServices } from "@/lib/hospital-services";
+import { HospitalServicesSettings } from "@/components/settings/HospitalServicesSettings";
 import { featureFor, receiptSectionFor, settingsTabFor, shopSectionFor, firstVisible } from "@/lib/settings-sections";
 import { numberFormats, type NumberFormat, type RegisterSequence } from "@/lib/number-format";
 import { printNotesOf, type PrintNotes } from "@/lib/print-notes";
@@ -132,6 +134,7 @@ export default function Settings() {
   const [showCostInPos, setShowCostInPos] = useState(false);
   const [costBasis, setCostBasis] = useState<PosCostBasis>("average");
   const [labTests, setLabTests] = useState(false);
+  const [hospitalServices, setHospitalServices] = useState<HospitalServices>(DEFAULT_HOSPITAL_SERVICES);
   const [imeiMode, setImeiMode] = useState<"sale" | "product">("sale");
   const [showCustomer, setShowCustomer] = useState(false);
   const [showImei, setShowImei] = useState(false);
@@ -172,6 +175,7 @@ export default function Settings() {
       setShowTax(currentShop.show_tax_line ?? true);
       setStoreType(currentShop.store_type ?? "other");
       setLabTests(!!currentShop.lab_tests_enabled);
+      setHospitalServices(hospitalServicesOf(currentShop.hospital_services));
       setAllowNegative(!!currentShop.allow_negative_stock);
       setRegisterFormats(numberFormats(currentShop.number_formats));
       setPrintNotes(printNotesOf(currentShop.print_notes));
@@ -258,6 +262,7 @@ export default function Settings() {
         address: address || null, phone: phone || null, email: email || null,
         store_type: storeType,
         lab_tests_enabled: labTests,
+        ...(storeType === "hospital" ? { hospital_services: hospitalServices } : {}),
         allow_negative_stock: allowNegative,
         // The hospital's registers and the footer notes on its own papers.
         // Sent by every store type, as the browser does: the server writes a
@@ -668,6 +673,9 @@ export default function Settings() {
                   </Select>
                   <p className="text-[11px] text-muted-foreground">Tailors the app to your business — e.g. a Phone Shop can capture IMEI numbers.</p>
                 </div>
+                {storeType === "hospital" && (
+                  <HospitalServicesSettings value={hospitalServices} onChange={setHospitalServices} disabled={!canEditShop} />
+                )}
                 {storeType === "handicraft" && (
                   <div className="rounded-lg border p-3 text-xs text-muted-foreground space-y-1.5">
                     <p className="font-medium text-foreground">What changes for a handicraft shop</p>

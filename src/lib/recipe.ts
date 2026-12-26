@@ -46,8 +46,12 @@ export interface RecipeLineInput {
   ingredient_id: string;
   /** For `recipe_yield` of the product, in `unit`. */
   quantity: number;
+  /** Empty = the ingredient's own stock unit, whatever that is or becomes (a hospital's procedures). */
   unit: string;
 }
+
+const inStockUnit = (qty: number, unit: string, stockUnit: string | null) =>
+  unit ? convertQty(qty, unit, stockUnit) : qty;
 
 export interface IngredientInfo {
   name: string;
@@ -88,7 +92,7 @@ export function recipeUsage(
   for (const l of lines) {
     const ing = ingredients.get(l.ingredient_id);
     if (!ing) continue;
-    const q = convertQty(n(l.quantity) * per, l.unit, ing.unit);
+    const q = inStockUnit(n(l.quantity) * per, l.unit, ing.unit);
     if (q === null) {
       unconvertible.push(ing.name);
       continue;
@@ -121,7 +125,7 @@ export function recipeUnitCost(
   for (const l of lines) {
     const ing = ingredients.get(l.ingredient_id);
     if (!ing) continue;
-    const q = convertQty(n(l.quantity) * per, l.unit, ing.unit);
+    const q = inStockUnit(n(l.quantity) * per, l.unit, ing.unit);
     if (q === null) unconvertible.push(ing.name);
     else if (ing.cost == null || !(ing.cost > 0)) uncosted.push(ing.name);
     else cost += q * ing.cost;

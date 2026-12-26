@@ -9,6 +9,7 @@
  */
 
 import type { ProcedureDto } from "@/lib/procedures";
+import type { StartVisitInput, StartVisitResult } from "@/lib/visits";
 
 export interface PatientDto {
   id: string;
@@ -105,4 +106,10 @@ export interface PatientsApi {
   areas: RegisterApi;
   /** The procedures a patient can be admitted for; empty for a lab shop. */
   procedures: () => Promise<ProcedureDto[]>;
+  /** Hospitals with consultations: open the doctor's page, start a visit, print its number. */
+  consult?: {
+    open: (query: string) => void;
+    start: (input: StartVisitInput) => Promise<StartVisitResult>;
+    printSlip: (html: string) => Promise<void> | void;
+  };
 }

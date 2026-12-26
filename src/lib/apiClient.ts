@@ -114,6 +114,8 @@ export interface DeviceShop {
   plan?: { code: string; name: string; features: string[]; limits: Record<string, number | null> } | null;
   investors_enabled?: boolean;
   lab_tests_enabled?: boolean;
+  /** Hospitals: which services are on (lib/hospital-services). Null = never set. */
+  hospital_services?: unknown;
   /** Oil shops: let the till sell stock the system doesn't know about yet. */
   allow_negative_stock?: boolean;
   /** Put each product's average landed cost on the POS card. Off by default. */

@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { RowActions } from "@/components/RowActions";
-import { Plus, HeartPulse, Trash2, Search, Eye, Edit2, Stethoscope, MapPin, Hash } from "lucide-react";
+import { Plus, HeartPulse, Trash2, Search, Eye, Edit2, Stethoscope, MapPin, Hash, History, NotebookPen } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -31,6 +31,8 @@ import type { ScreenNav } from "@/lib/screen-nav";
 import { NameRegister } from "@/components/NameRegister";
 import { isLabEnabled } from "@/lib/lab";
 import { isHospital } from "@/lib/hospital";
+import { servicesFor } from "@/lib/hospital-services";
+import { buildOrderSlipHtml } from "@/lib/visit-print";
 import { useAddNew } from "@/hooks/useAddNew";
 import { fmtDate } from "@/lib/date-format";
 
@@ -199,6 +201,27 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
     load();
   };
 
+  const consults = !!api.consult && !!servicesFor(currentShop)?.consultations;
+  const seesHistory = consults && hasPerm("consultations", "view");
+  const startsVisits = consults && (hasPerm("consultations", "create") || hasPerm("patients", "create"));
+  /** The desk gives the patient a number; whoever may read the visit goes to it. */
+  const startVisit = async (p: Patient) => {
+    try {
+      const res = await api.consult!.start({ patient_id: p.id, doctor_id: p.doctor_id });
+      if (!res.ok) return void toast.error(failure(res));
+      if (res.existing) toast.info(`Carrying on with today's order ${res.number}`);
+      else toast.success(`Order ${res.number} for ${p.name}`);
+      if (seesHistory) return api.consult!.open(`visit=${res.id}`);
+      if (!currentShop) return;
+      await api.consult!.printSlip(buildOrderSlipHtml({
+        number: res.number, created_at: new Date().toISOString(), doctor_name: p.doctor_name, items: [],
+        patient: { id: p.id, name: p.name, phone: p.phone, age: p.age, gender: p.gender, mr_no: p.mr_no, guardian_name: p.guardian_name, notes: null },
+      }, { name: currentShop.name, phone: currentShop.phone }));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not start the consultation.");
+    }
+  };
+
   const remove = async (id: string) => {
     const ok = await confirm({
       title: "Delete patient",
@@ -334,6 +357,8 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
                   <RowActions
                     actions={[
                       { label: "Details", icon: Eye, onClick: () => setDetails(p) },
+                      { label: "Start consultation", icon: NotebookPen, onClick: () => void startVisit(p), hidden: !startsVisits },
+                      { label: "Visits and history", icon: History, onClick: () => api.consult?.open(`patient=${p.id}`), hidden: !seesHistory },
                       { label: "Edit", icon: Edit2, onClick: () => setEditing(p) },
                       {
                         label: "Issue cath number",

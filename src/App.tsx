@@ -51,6 +51,7 @@ const Customers = lazy(() => import("./pages/CustomersRouter"));
 const PatientsRouter = lazy(() => import("./pages/PatientsRouter"));
 // Hospital shops. Server-side over RPC with no offline store, like the craft
 // screens — a hospital runs on a desk with a line, not a market stall.
+const Visits = lazy(() => import("./pages/Visits"));
 const Procedures = lazy(() => import("./pages/Procedures"));
 const Discharges = lazy(() => import("./pages/Discharges"));
 const InventoryHealth = lazy(() => import("./pages/InventoryHealth"));
@@ -259,6 +260,7 @@ const App = () => {
               <Route path="/reports" element={<SubShell><RequireRole roles={["owner", "manager"]}><Reports /></RequireRole></SubShell>} />
               <Route path="/inventory" element={<SubShell><RequireRole roles={["owner", "manager"]}><Inventory /></RequireRole></SubShell>} />
               <Route path="/patients" element={<SubShell><PatientsRouter /></SubShell>} />
+              <Route path="/visits" element={<SubShell><Visits /></SubShell>} />
               <Route path="/procedures" element={<SubShell><RequireRole roles={["owner", "manager"]}><Procedures /></RequireRole></SubShell>} />
               <Route path="/discharges" element={<SubShell><Discharges /></SubShell>} />
               <Route path="/inventory-health" element={<SubShell><RequireRole roles={["owner", "manager"]}><InventoryHealth /></RequireRole></SubShell>} />

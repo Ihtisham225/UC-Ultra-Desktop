@@ -24,7 +24,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
-import { ScanBarcode, Search, Plus, Minus, X, Trash2, Receipt, Layers, Tag, WifiOff, RefreshCw, FlaskConical, Car, UserRound, Droplet, History, Undo2, PauseCircle, FolderOpen } from "lucide-react";
+import { ScanBarcode, Search, Plus, Minus, X, Trash2, NotebookPen, Receipt, Layers, Tag, WifiOff, RefreshCw, FlaskConical, Car, UserRound, Droplet, History, Undo2, PauseCircle, FolderOpen } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { useOfflineProducts } from "@/hooks/useOfflineProducts";
 import { upsertLocal, notifyChange, getAll } from "@/lib/localDb";
@@ -70,6 +70,11 @@ import { ProductThumb } from "@/components/ProductLook";
 import { normalizeColor } from "@/lib/product-look";
 import { fmtDate, fmtDateTime, fmtTime } from "@/lib/date-format";
 import { MarginButton } from "@/components/pos/MarginButton";
+import { DoctorOrdersDialog, type OrderPick } from "@/components/pos/DoctorOrdersDialog";
+import type { CounterOrderDto } from "@/lib/visits";
+import { UsedItemsDialog } from "@/components/pos/UsedItemsDialog";
+import { shortItems, type TillUse } from "@/lib/used-items";
+import { servicesFor, TILL_KIND_LABEL, tillKindOf, tillKindsFor, type TillKind } from "@/lib/hospital-services";
 import { localCartCost } from "@/lib/localCartCost";
 import { useCheckoutMode } from "@/components/appearance/useCheckoutMode";
 
@@ -110,6 +115,8 @@ interface Product {
   shelf_location?: string | null;
   is_service?: boolean;
   is_lab_test?: boolean;
+  is_procedure?: boolean;
+  uses?: TillUse[];
   /** What stock is counted in — the unit a bare quantity means. */
   unit?: string | null;
   /** Other units it can be billed in, e.g. a 4-litre bottle of a litre oil. */
@@ -145,6 +152,9 @@ interface CartItem {
   is_service?: boolean;
   /** Lab tests are billed to a patient, not a customer. */
   is_lab_test?: boolean;
+  /** Hospitals: a procedure, and what ONE of it uses on this patient (lib/used-items). */
+  is_procedure?: boolean;
+  uses?: TillUse[];
   /** Phone shops: accessories don't carry a serial, so no IMEI prompt. */
   tracks_imei?: boolean;
   /**
@@ -183,6 +193,15 @@ interface CartItem {
    */
   returned?: number;
 }
+
+/** A doctor's order on the till: the bill takes its number from it. */
+interface TillVisit { id: string; number: string; patient_id: string }
+
+/** The orders live on the server, so finding one needs a connection; selling doesn't. */
+const loadDoctorOrders = async (q: string): Promise<CounterOrderDto[]> => {
+  if (!lineUsable()) throw new Error("Finding a doctor's order needs a connection. You can still sell without it.");
+  return rpc<CounterOrderDto[]>("searchCounterOrdersAction", q);
+};
 
 const round2Top = (n: number) => Math.round(n * 100) / 100;
 
@@ -228,6 +247,8 @@ interface HeldCart {
   commission_override?: CommissionTerms;
   /** The delivery order this bill is being made from. */
   delivery_order?: { id: string; number: string } | null;
+  /** The doctor\'s order it is being given from. */
+  visit?: TillVisit | null;
 }
 
 
@@ -249,7 +270,9 @@ export default function POS() {
   });
   const formatMoney = useFormatMoney();
   const weakLine = useWeakLine();
-  const { products, isOnline, lastSynced, refresh } = useOfflineProducts(currentShop?.id, !!currentShop?.discount_prices_enabled);
+  const { products, isOnline, lastSynced, refresh } = useOfflineProducts(
+    currentShop?.id, !!currentShop?.discount_prices_enabled, !!servicesFor(currentShop)?.walk_in_procedures,
+  );
   // Settings → Shop → "Product photo or colour": off, the till looks as it always did.
   const lookOn = !!currentShop?.product_look_enabled;
   // For the photo / colour on cart lines.
@@ -344,6 +367,10 @@ export default function POS() {
   const [commissionOverride, setCommissionOverride] = useState<CommissionTerms | undefined>(undefined);
   /** "Convert to bill" on a delivery order: Charge closes it along with the bill. */
   const [deliveryOrder, setDeliveryOrder] = useState<{ id: string; number: string } | null>(null);
+  /** The doctor's order on the till (hospitals with consultations). */
+  const [visit, setVisit] = useState<TillVisit | null>(null);
+  /** The orders pop-up: null = closed, else what to search for. */
+  const [ordersFor, setOrdersFor] = useState<string | null>(null);
   const isMac = useIsMac();
   /**
    * Per person (Settings → Appearance): finish the sale on the screen, in three
@@ -422,6 +449,25 @@ export default function POS() {
   // Pharmacies with a lab split the catalog: goods vs lab tests.
   const labEnabled = isLabEnabled(currentShop);
   const [posTab, setPosTab] = useState<"products" | "lab">("products");
+  // A hospital's tabs follow the services it runs (lib/hospital-services), and
+  // whoever it bills is a patient, not a customer.
+  const services = servicesFor(currentShop);
+  const kinds = useMemo(() => (services ? tillKindsFor(services) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- worked out from the shop each render
+    [currentShop?.store_type, currentShop?.hospital_services]);
+  const [pickedKind, setPickedKind] = useState<TillKind | null>(null);
+  const kind = pickedKind && kinds.includes(pickedKind) ? pickedKind : kinds[0];
+  /** The procedure line whose items are being changed. */
+  const [usesFor, setUsesFor] = useState<string | null>(null);
+  /** What a procedure can use: stock items, from this till's own store. */
+  const loadUsableItems = useCallback(async (): Promise<TillUse[]> => {
+    if (!currentShop) return [];
+    const rows = await getAll<{ id: string; name: string; unit?: string | null; stock: number | string; is_active?: boolean; is_service?: boolean; recipe_mode?: string | null }>("products", currentShop.id);
+    return rows
+      .filter((p) => p.is_active !== false && !p.is_service && p.recipe_mode !== "at_sale" && p.recipe_mode !== "deal")
+      .map((p) => ({ product_id: p.id, quantity: 1, name: p.name, unit: p.unit ?? null, stock: Number(p.stock) || 0 }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [currentShop]);
   /** The product's own flag, synced with the catalog, so this works offline. */
   const isLabTest = useCallback(
     (p: { is_lab_test?: boolean }) => labEnabled && !!p.is_lab_test,
@@ -521,6 +567,7 @@ export default function POS() {
         imei2: imeiOnProduct ? (src.imei2 ?? undefined) : undefined,
         is_service: p.is_service,
         is_lab_test: isLabTest(p),
+        ...(p.is_procedure ? { is_procedure: true, uses: p.uses ?? [] } : {}),
         tracks_imei: p.tracks_imei !== false,
         base_unit: p.unit ?? null,
         units: p.units ?? [],
@@ -763,12 +810,16 @@ export default function POS() {
     // stays clean; everyone else sees one combined catalog.
     // In a lab-enabled pharmacy the Service toggle *is* the lab-test marker,
     // so the offline cache doesn't need a separate flag.
-    const base = labEnabled
+    // A hospital's tab only sorts the browsing: a typed search looks everywhere
+    // the till sells from, so nobody has to know which tab a thing is under.
+    const base = kinds.length > 0
+      ? products.filter((p) => (search.trim() ? kinds.includes(tillKindOf(p)) : tillKindOf(p) === kind))
+      : labEnabled
       ? products.filter((p) => (posTab === "lab" ? isLabTest(p) : !isLabTest(p)))
       : products;
     // Names match by words; barcodes and SKUs only from their start (lib/product-search).
     return searchProducts(base, search);
-  }, [products, search, labEnabled, posTab, isLabTest]);
+  }, [products, search, labEnabled, posTab, isLabTest, kinds, kind]);
 
   const subtotal = cart.reduce((a, c) => a + lineAmountOf(c), 0);
   // Returns inside this open bill: what was taken, and what came back.
@@ -797,7 +848,9 @@ export default function POS() {
   // A cart holding lab tests is billed to a patient, so the counter collects
   // the clinical details here — the lab shouldn't have to chase them later.
   const hasLabTests = cart.some((c) => c.is_lab_test);
-  const payer = hasLabTests ? patient : customer;
+  const hasProcedures = cart.some((c) => c.is_procedure);
+  const toPatient = hasLabTests || !!services;
+  const payer = toPatient ? patient : customer;
 
   useEffect(() => {
     if (!currentShop) return;
@@ -858,9 +911,22 @@ export default function POS() {
   const completeSale = async () => {
     if (!user || !currentShop || cart.length === 0) return;
     if (hasLabTests && !patient) return toast.error("Select a patient for the lab test");
+    if (hasProcedures && !patient) return toast.error("Select the patient the procedure is for");
+    // What the procedures use, together with the same items sold on this bill.
+    if (hasProcedures && !allowNegativeStock) {
+      const uses = cart.flatMap((c) => (c.uses ?? []).map((u) => ({ ingredient_id: u.product_id, quantity: u.quantity * netQty(c) })));
+      const items = new Map(cart.flatMap((c) => (c.uses ?? []).map((u) => [u.product_id, u] as const)));
+      const sold = cart.filter((c) => !c.is_service && items.has(c.product_id))
+        .map((c) => ({ ingredient_id: c.product_id, quantity: netQty(c) * c.unit_factor }));
+      const short = shortItems([...uses, ...sold], (id) => items.get(id)?.stock ?? 0)[0];
+      if (short) {
+        const item = items.get(short.product_id);
+        return toast.error(`Not enough ${item?.name}: this bill uses ${formatQty(short.need)}, with ${formatQty(short.have)} ${item?.unit ?? ""} in stock.`);
+      }
+    }
     if (owed > 0 && !payer) {
       return toast.error(
-        hasLabTests
+        toPatient
           ? "Part of this sale is unpaid — select a patient"
           : "Part of this sale is unpaid — select a customer so the balance is recorded",
       );
@@ -906,14 +972,14 @@ export default function POS() {
       id: saleId,
       shop_id: currentShop.id,
       cashier_id: user.id,
-      customer_id: hasLabTests ? null : (customer?.id ?? null),
+      customer_id: toPatient ? null : (customer?.id ?? null),
       // Snapshotted with the sale so the lab order raised on sync (and the
       // printed report) keeps the patient even if the register changes.
-      patient_id: hasLabTests ? (patient?.id ?? null) : null,
-      patient_name: hasLabTests ? (patient?.name ?? null) : null,
-      patient_phone: hasLabTests ? (patient?.phone ?? null) : null,
-      patient_age: hasLabTests ? (patient?.age ?? null) : null,
-      patient_gender: hasLabTests ? (patient?.gender ?? null) : null,
+      patient_id: toPatient ? (patient?.id ?? null) : null,
+      patient_name: toPatient ? (patient?.name ?? null) : null,
+      patient_phone: toPatient ? (patient?.phone ?? null) : null,
+      patient_age: toPatient ? (patient?.age ?? null) : null,
+      patient_gender: toPatient ? (patient?.gender ?? null) : null,
       subtotal, tax, discount, total,
       amount_paid: effectivePaid,
       change_due: change,
@@ -937,6 +1003,8 @@ export default function POS() {
         : {}),
       // Not a column: the push closes the delivery order with it.
       ...(deliveryOrder ? { delivery_order_id: deliveryOrder.id } : {}),
+      // A column: the push numbers the bill from the doctor's order (1045, 1045-2).
+      ...(visit ? { visit_id: visit.id } : {}),
       updated_at: now,
       created_at: now,
     };
@@ -970,6 +1038,8 @@ export default function POS() {
       // IMEI(s) of the specific unit sold, entered at checkout (phone shops).
       imei1: c.imei1?.trim() || null,
       imei2: c.imei2?.trim() || null,
+      // What ONE of the procedure used; the push takes it off stock.
+      ...(c.uses ? { used_items: c.uses.map((u) => ({ product_id: u.product_id, quantity: u.quantity })) } : {}),
       created_at: now,
     }));
 
@@ -1007,7 +1077,7 @@ export default function POS() {
         // Ledger and the receipt both add up BY PARTY ID. A patient isn't a
         // party, so a lab sale carries only the bill.
         sale_id: saleId,
-        party_id: hasLabTests ? null : (customer?.id ?? null),
+        party_id: toPatient ? null : (customer?.id ?? null),
         person_name: payer.name,
         phone: payer.phone ?? null,
         amount: owed,
@@ -1205,7 +1275,7 @@ export default function POS() {
     setDueDate("");
     setTableLabel("");
     setReturnOpen({}); setReturnDraft({});
-    setSalesmanPick(undefined); setCommissionOverride(undefined); setDeliveryOrder(null);
+    setSalesmanPick(undefined); setCommissionOverride(undefined); setDeliveryOrder(null); setVisit(null);
     if (heldId) {
       if (heldNotClosed) toast.warning(`"${heldLabel}" is still under Open bills — discard it there once this till is online.`, { duration: 10000 });
       setHeldId(null); setHeldLabel(""); refreshHeld();
@@ -1244,7 +1314,7 @@ export default function POS() {
     // bill stays saved under Open bills. Discarding it is done from that list.
     if (heldId) { setHeldId(null); setHeldLabel(""); }
     // The delivery order stays open on its page; what is rung up next isn't it.
-    setDeliveryOrder(null);
+    setDeliveryOrder(null); setVisit(null);
     focusSoon(SEARCH);
   };
 
@@ -1280,7 +1350,7 @@ export default function POS() {
     if (cart.length === 0) return;
     setHoldName(
       heldLabel ||
-      (hasLabTests ? patient?.name : customer?.name) ||
+      (toPatient ? patient?.name : customer?.name) ||
       (chosenType === "dine_in" && tableLabel.trim() ? `Table ${tableLabel.trim()}` : "") ||
       `Bill ${heldBills.length + 1}`,
     );
@@ -1307,6 +1377,7 @@ export default function POS() {
       salesman_id: salesmanPick,
       commission_override: commissionOverride,
       delivery_order: deliveryOrder,
+      visit,
     };
     setHolding(true);
     try {
@@ -1328,7 +1399,7 @@ export default function POS() {
       setTendersTouched(false);
       setTenders((prev) => (prev.length > 0 ? [{ ...prev[0], amount: "" }] : prev));
       setHeldId(null); setHeldLabel("");
-      setSalesmanPick(undefined); setCommissionOverride(undefined); setDeliveryOrder(null);
+      setSalesmanPick(undefined); setCommissionOverride(undefined); setDeliveryOrder(null); setVisit(null);
       refreshHeld();
       focusSoon(SEARCH);
     } finally {
@@ -1354,7 +1425,12 @@ export default function POS() {
       const p = products.find((x) => x.id === l.product_id);
       const v = l.variant_id ? p?.variants?.find((x) => x.id === l.variant_id) : null;
       const stock = v ? Number(v.stock) || 0 : p ? Number(p.stock) || 0 : l.stock;
-      return { ...l, stock };
+      // An item on a procedure's list: today's shelf too, wherever we know it.
+      const uses = l.uses?.map((u) => {
+        const now = products.flatMap((x) => (x.id === u.product_id ? [{ stock: Number(x.stock) || 0 }] : (x.uses ?? []).filter((y) => y.product_id === u.product_id)))[0];
+        return now ? { ...u, stock: now.stock } : u;
+      });
+      return { ...l, stock, ...(uses ? { uses } : {}) };
     });
     setCart(lines);
     setQtyDraft({}); setAmountDraft({}); setReturnDraft({});
@@ -1374,6 +1450,7 @@ export default function POS() {
     setSalesmanPick(c.salesman_id);
     setCommissionOverride(c.commission_override);
     setDeliveryOrder(c.delivery_order ?? null);
+    setVisit(c.visit ?? null);
     setHeldId(bill.id);
     setHeldLabel(bill.label);
     setOpenBillsOpen(false);
@@ -1408,6 +1485,7 @@ export default function POS() {
         imei2: imeiOnProduct ? (src.imei2 ?? undefined) : undefined,
         is_service: p.is_service,
         is_lab_test: isLabTest(p),
+        ...(p.is_procedure ? { is_procedure: true, uses: p.uses ?? [] } : {}),
         tracks_imei: p.tracks_imei !== false,
         base_unit: p.unit ?? null,
         units: p.units ?? [],
@@ -1430,10 +1508,86 @@ export default function POS() {
     }
     focusSoon(SEARCH);
   };
+  /**
+   * Put a doctor's order on the till. What is ticked joins whatever is already
+   * there, so a shampoo picked up on the way goes on the same bill.
+   */
+  const loadDoctorOrder = (o: CounterOrderDto, picks: OrderPick[]) => {
+    if (visit && visit.id !== o.id) return void toast.error(`Order ${visit.number} is on the till. Charge, hold or clear it first.`);
+    if (patient && patient.id !== o.patient.id && cart.length > 0) return void toast.error(`The bill on the till is for ${patient.name}. Charge, hold or clear it first.`);
+    const again = visit?.id === o.id;
+    const missing: string[] = [];
+    const lines = picks.flatMap(({ item: i, quantity }): CartItem[] => {
+      const p = products.find((x) => x.id === i.product_id);
+      const v = i.variant_id ? p?.variants?.find((x) => x.id === i.variant_id) : null;
+      if (!p || (i.variant_id && !v)) { missing.push(i.name); return []; }
+      const price = v ? Number(v.price_override ?? p.price) : Number(p.price);
+      return [{
+        key: v?.id ?? p.id,
+        product_id: p.id,
+        variant_id: v?.id ?? null,
+        product_name: v ? `${p.name} — ${v.name}` : p.name,
+        unit_price: price,
+        quantity,
+        stock: Number(v ? v.stock : p.stock) || 0,
+        is_service: p.is_service,
+        is_lab_test: isLabTest(p),
+        ...(p.is_procedure ? { is_procedure: true, uses: p.uses ?? [] } : {}),
+        tracks_imei: p.tracks_imei !== false,
+        base_unit: p.unit ?? null,
+        units: p.units ?? [],
+        unit_label: null,
+        unit_factor: 1,
+        base_price: price,
+        list_price: (v ? v.list_price : p.list_price) ?? null,
+      }];
+    });
+    if (missing.length) toast.error(`Not sold at this till, so left off the bill: ${missing.join(", ")}`, { duration: 10000 });
+    if (!lines.length) return;
+    setCart((prev) => {
+      const out = [...prev];
+      for (const l of lines) {
+        const at = out.findIndex((c) => c.key === l.key);
+        if (at < 0) out.push(l);
+        // Opened a second time, the order's figure replaces its line instead of doubling it.
+        else out[at] = { ...out[at], amount: undefined, quantity: again ? l.quantity / out[at].unit_factor : out[at].quantity + l.quantity / out[at].unit_factor };
+      }
+      return out;
+    });
+    setQtyDraft({}); setAmountDraft({});
+    setPatient({ id: o.patient.id, name: o.patient.name, phone: o.patient.phone, age: o.patient.age, gender: o.patient.gender });
+    setVisit({ id: o.id, number: o.number, patient_id: o.patient.id });
+    setOrdersFor(null);
+    focusSoon(SEARCH);
+  };
+  /** Another patient on the bill means it is no longer for the order. */
+  const choosePatient = (p: PatientLite | null) => {
+    setPatient(p);
+    if (visit && p?.id !== visit.patient_id) {
+      setVisit(null);
+      toast.info(`This bill is no longer for order ${visit.number}.`);
+    }
+  };
+  // Every line taken off again: the next bill isn't for that order or patient.
+  const tillEmpty = cart.length === 0;
+  useEffect(() => {
+    if (!tillEmpty || !visit) return;
+    setVisit(null);
+    setPatient(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only as the till empties
+  }, [tillEmpty]);
   // ⚠️ HashRouter: the query lives in the router, not in window.location.search.
   const [searchParams, setSearchParams] = useSearchParams();
   const fromDo = searchParams.get("from_do");
   const productsReady = products.length > 0;
+  // "Bill at the till" on a consultation: open that order over the till.
+  const fromVisit = searchParams.get("order");
+  useEffect(() => {
+    if (!fromVisit || !productsReady) return;
+    setSearchParams((p) => { p.delete("order"); return p; }, { replace: true });
+    setOrdersFor(fromVisit);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the till first has its products
+  }, [fromVisit, productsReady]);
   useEffect(() => {
     if (!fromDo || !productsReady) return;
     setSearchParams((p) => { p.delete("from_do"); return p; }, { replace: true });
@@ -1466,7 +1620,7 @@ export default function POS() {
    */
   const scanSnap = useRef<{ cart: CartItem[]; qty: Record<string, string>; amount: Record<string, string>; ret: Record<string, string> } | null>(null);
   useBarcodeWedge({
-    enabled: !chargeOpen && !completedSale && !variantPicker && !scannerOpen,
+    enabled: !chargeOpen && !completedSale && !variantPicker && !scannerOpen && !usesFor && ordersFor === null,
     onRunStart: () => {
       scanSnap.current = { cart, qty: qtyDraft, amount: amountDraft, ret: returnDraft };
     },
@@ -1546,7 +1700,20 @@ export default function POS() {
 
   const searchBar = (
     <>
-        {labEnabled && (
+        {kinds.length > 1 && (
+          <div className="inline-flex max-w-full overflow-x-auto rounded-lg border bg-muted/40 p-1 mb-3 self-start" role="tablist" aria-label="What to sell">
+            {kinds.map((k) => (
+              <button
+                key={k} type="button" role="tab" aria-selected={kind === k}
+                onClick={() => { setPickedKind(k); setSearch(""); arrows.clear(); }}
+                className={`shrink-0 px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${kind === k ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {TILL_KIND_LABEL[k]}
+              </button>
+            ))}
+          </div>
+        )}
+        {labEnabled && !services && (
           <div className="inline-flex rounded-lg border bg-muted/40 p-1 mb-3 self-start">
             <button type="button" onClick={() => setPosTab("products")}
               className={`px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${posTab === "products" ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
@@ -1606,11 +1773,18 @@ export default function POS() {
                     return;
                   }
                   if (filtered[0]) addAndFocus(filtered[0]);
+                  // No such product, but it reads like an order number: find the order.
+                  else if (services?.consultations && /\d/.test(code)) { setOrdersFor(code); setSearch(""); }
                 }
               }}
               className="ps-9 h-12 text-base"
             />
           </div>
+          {services?.consultations && (
+            <Button variant="outline" size="lg" onClick={() => setOrdersFor("")} title="What the doctor ordered, by order number or patient">
+              <NotebookPen className="size-5 sm:me-2" /> <span className="hidden sm:inline">Doctor&apos;s orders</span>
+            </Button>
+          )}
           <Button variant="outline" size="lg" onClick={() => setScannerOpen(true)} aria-label={t("pos.scanBarcode")}>
             <ScanBarcode className="size-5" />
           </Button>
@@ -1977,6 +2151,17 @@ export default function POS() {
                       )}
                     </div>
                   )}
+                  {c.is_procedure && (
+                    <p className="mt-1.5 text-[11px] text-muted-foreground">
+                      {c.uses?.length
+                        ? `Uses ${c.uses.map((u) => `${formatQty(u.quantity)}${u.unit ? ` ${u.unit}` : " ×"} ${u.name}`).join(", ")}`
+                        : "Uses nothing from stock"}
+                      {" · "}
+                      <button type="button" className="text-primary underline underline-offset-2" onClick={() => setUsesFor(c.key)}>
+                        Change
+                      </button>
+                    </p>
+                  )}
                   {c.unit_label && (
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       = {formatQty(c.quantity * c.unit_factor)} {c.base_unit || "pcs"} off stock
@@ -2057,8 +2242,8 @@ export default function POS() {
                     )}
                   </div>
                 )}
-                {hasLabTests
-                  ? <PatientPicker value={patient} onChange={setPatient} step={STEP.customer} onPicked={() => advancePastPicker(STEP.customer)} />
+                {toPatient
+                  ? <PatientPicker allowNone={!hasLabTests && !hasProcedures} value={patient} onChange={choosePatient} step={STEP.customer} onPicked={() => advancePastPicker(STEP.customer)} />
                   : <CustomerPicker value={customer} onChange={setCustomer} step={STEP.customer} onPicked={() => advancePastPicker(STEP.customer)} />}
 
                 {currentShop?.salesmen_enabled && (
@@ -2326,7 +2511,7 @@ export default function POS() {
 
   // What leaves the shop, in stock units — the margin button prices these.
   const marginLines = cart
-    .map((c) => ({ product_id: c.product_id, variant_id: c.variant_id, quantity: netQty(c) * (c.unit_factor || 1), is_service: c.is_service }))
+    .map((c) => ({ product_id: c.product_id, variant_id: c.variant_id, quantity: netQty(c) * (c.unit_factor || 1), is_service: c.is_service, ...(c.uses ? { used_items: c.uses } : {}) }))
     .filter((l) => l.quantity > 0);
 
   const settleSummary = (
@@ -2389,6 +2574,10 @@ export default function POS() {
           <span className="truncate" title="Charging this bill closes the delivery order">
             From <span className="text-primary">{deliveryOrder.number}</span>
           </span>
+        ) : visit ? (
+          <span className="truncate" title="This bill takes its number from the doctor's order">
+            Order <span className="text-primary">{visit.number}</span> · {patient?.name}
+          </span>
         ) : t("pos.cart")}
       </div>
       <Button
@@ -2414,9 +2603,32 @@ export default function POS() {
     </div>
   );
 
+  const usesLine = usesFor ? cart.find((c) => c.key === usesFor) : undefined;
+
   const extraDialogs = (
     <>
       <BarcodeScanner open={scannerOpen} onClose={() => { setScannerOpen(false); focusSoon(SEARCH); }} onDetected={handleScanned} />
+      {ordersFor !== null && <DoctorOrdersDialog
+        initial={ordersFor}
+        load={loadDoctorOrders}
+        allowShort={allowNegativeStock}
+        stockOf={(pid, vid) => {
+          const p = products.find((x) => x.id === pid);
+          const v = vid ? p?.variants?.find((x) => x.id === vid) : null;
+          if (!p || (vid && !v)) return undefined;
+          return p.is_service ? null : Number(v ? v.stock : p.stock) || 0;
+        }}
+        onPick={loadDoctorOrder}
+        onClose={() => setOrdersFor(null)}
+      />}
+      {usesLine && <UsedItemsDialog
+        name={usesLine.product_name}
+        quantity={usesLine.quantity}
+        uses={usesLine.uses ?? []}
+        loadItems={loadUsableItems}
+        onSave={(uses) => setCart((prev) => prev.map((c) => (c.key === usesFor ? { ...c, uses } : c)))}
+        onClose={() => { setUsesFor(null); focusSoon(SEARCH); }}
+      />}
       {variantPicker && (
         <VariantPickerDialog
           open={!!variantPicker}
@@ -2531,7 +2743,7 @@ export default function POS() {
         <h1 className="sr-only">Point of Sale</h1>
 
         {/* 1 · Products */}
-        <div className="flex flex-col min-h-0">
+        <div className={`flex flex-col min-h-0 ${services ? "min-w-0" : ""}`}>
           {searchBar}
           {productList}
         </div>
@@ -2545,7 +2757,7 @@ export default function POS() {
           {/* 2 · Who it's for, and the car on an oil shop */}
           <Card className="flex flex-col min-h-0 overflow-hidden">
             <div className="p-4 border-b bg-muted/30 font-semibold flex items-center gap-2">
-              <UserRound className="size-4" /> {hasLabTests ? "Patient" : "Customer"}{showVehicle ? " & vehicle" : ""}
+              <UserRound className="size-4" /> {toPatient ? "Patient" : "Customer"}{showVehicle ? " & vehicle" : ""}
             </div>
             <div className="p-4 space-y-3 xl:overflow-y-auto xl:flex-1">
               {customerSection}
@@ -2589,7 +2801,7 @@ export default function POS() {
   return (
     <div className="max-w-7xl mx-auto grid md:grid-cols-[1fr_380px] lg:grid-cols-[1fr_420px] gap-4 md:gap-6 md:h-[calc(100vh-9rem)] md:min-h-[620px]">
       <h1 className="sr-only">Point of Sale</h1>
-      <div className="flex flex-col min-h-0 order-2 md:order-1">
+      <div className={`flex flex-col min-h-0 order-2 md:order-1 ${services ? "min-w-0" : ""}`}>
         {searchBar}
         {productGrid}
       </div>

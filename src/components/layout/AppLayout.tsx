@@ -1,5 +1,6 @@
 import { ReactNode, useState, useSyncExternalStore } from "react";
 import { moduleForPath } from "@/lib/route-permissions";
+import { isHospital } from "@/lib/hospital";
 import { NavLink, useLocation, Link, useNavigate } from "react-router-dom";
 import { NotificationBell, setNotificationsLoader } from "@/components/NotificationBell";
 import { rpc } from "@/lib/apiClient";
@@ -99,7 +100,7 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
   // up "/lab" when you're on "/lab-results" — and only the CLOSEST match, so
   // "/returns/new" lights Point of Return, not Returns as well.
   /** The module whose View the open page needs (lib/route-permissions). */
-  const pageModule = moduleForPath(loc.pathname);
+  const pageModule = moduleForPath(loc.pathname, isHospital(currentShop));
   const matches = (to: string) => loc.pathname === to || (to !== "/" && loc.pathname.startsWith(to + "/"));
   const activeTo = nav.filter((i) => matches(i.to)).sort((a, b) => b.to.length - a.to.length)[0]?.to ?? null;
 

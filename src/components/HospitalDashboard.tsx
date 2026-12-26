@@ -9,6 +9,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { usePrivacy } from "@/components/security/PrivacyProvider";
 import { MASK, RevealButton } from "@/components/security/PrivateGate";
 import { PRIVATE_DETAILS } from "@/lib/privacy";
+import { hospitalHasTill } from "@/lib/hospital-services";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { dateFormatOf, fmtDate } from "@/lib/date-format";
 import type { HospitalDashboard as Stats } from "@/lib/hospital-dashboard";
@@ -88,6 +89,9 @@ export default function HospitalDashboard({
   const showBtn = (key: string) =>
     hidden(key) ? <RevealButton onClick={() => void open(key)} /> : null;
   const pct = (v: number) => `${v.toFixed(1)}%`;
+  // Older servers send neither field: a hospital that admits, with no till.
+  const admits = stats.admissions !== false;
+  const hasTill = stats.till_today_sales != null;
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
@@ -95,7 +99,7 @@ export default function HospitalDashboard({
         <div>
           <h1 className="text-3xl font-bold">{currentShop?.name ?? "Dashboard"}</h1>
           <p className="text-muted-foreground mt-1">
-            What the cases earned, and what was left after everything they used.
+            {admits ? "What the cases earned, and what was left after everything they used." : "Today at the counter, and this month so far."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -103,13 +107,64 @@ export default function HospitalDashboard({
           <Button variant="outline" asChild>
             <Link href="/patients"><Users className="size-4 mr-2" /> Patients</Link>
           </Button>
-          <Button asChild className="bg-gradient-primary text-primary-foreground hover:opacity-90">
-            <Link href="/discharges"><Plus className="size-4 mr-2" /> New discharge</Link>
-          </Button>
+          {admits && (
+            <Button asChild variant={hasTill ? "outline" : "default"} className={hasTill ? undefined : "bg-gradient-primary text-primary-foreground hover:opacity-90"}>
+              <Link href="/discharges"><Plus className="size-4 mr-2" /> New discharge</Link>
+            </Button>
+          )}
+          {hasTill && hospitalHasTill(currentShop) && perms.can("pos", "view") && (
+            <Button asChild className="bg-gradient-primary text-primary-foreground hover:opacity-90">
+              <Link href="/pos"><Plus className="size-4 mr-2" /> New bill</Link>
+            </Button>
+          )}
         </div>
       </header>
 
+      {/* ---- the till, when there is one ---- */}
+      {hasTill && (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Card className="shadow-card p-4 border-primary/40">
+            <div className="text-xs text-muted-foreground">Till sales today</div>
+            <div className="flex items-center gap-2 mt-1">
+              <div className="text-2xl font-bold text-primary">{money(stats.till_today_sales ?? 0, "dashboard.sales")}</div>
+              {showBtn("dashboard.sales")}
+            </div>
+            <div className="text-[11px] text-muted-foreground mt-0.5">
+              {stats.till_today_bills ?? 0} bill{stats.till_today_bills === 1 ? "" : "s"}
+              {!admits && ` · ${stats.today_patients} patient${stats.today_patients === 1 ? "" : "s"} registered`}
+            </div>
+          </Card>
+          {stats.till_today_profit != null && (
+            <Card className="shadow-card p-4">
+              <div className="text-xs text-muted-foreground">Till profit today</div>
+              <div className="flex items-center gap-2 mt-1">
+                <div className={`text-2xl font-bold ${stats.till_today_profit < 0 ? "text-destructive" : ""}`}>
+                  {money(stats.till_today_profit, "dashboard.profit")}
+                </div>
+                {showBtn("dashboard.profit")}
+              </div>
+              <div className="text-[11px] text-muted-foreground mt-0.5">after what the goods cost</div>
+            </Card>
+          )}
+          <Card className="shadow-card p-4">
+            <div className="text-xs text-muted-foreground">Till sales this month</div>
+            <div className="text-2xl font-bold mt-1">{money(stats.till_month_sales ?? 0, "dashboard.sales")}</div>
+            <div className="text-[11px] text-muted-foreground mt-0.5">after returns, without tax</div>
+          </Card>
+          {stats.till_month_profit != null && (
+            <Card className="shadow-card p-4">
+              <div className="text-xs text-muted-foreground">Till profit this month</div>
+              <div className={`text-2xl font-bold mt-1 ${stats.till_month_profit < 0 ? "text-destructive" : ""}`}>
+                {money(stats.till_month_profit, "dashboard.profit")}
+              </div>
+              <div className="text-[11px] text-muted-foreground mt-0.5">before expenses and salaries</div>
+            </Card>
+          )}
+        </div>
+      )}
+
       {/* ---- today ---- */}
+      {(admits || stats.month_cases > 0) && (<>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="shadow-card p-4 border-primary/40">
           <div className="text-xs text-muted-foreground">Discharged today</div>
@@ -216,6 +271,7 @@ export default function HospitalDashboard({
           </p>
         )}
       </Card>
+      </>)}
 
       {/* ---- what needs attention ---- */}
       {(stats.expired_lots > 0 || stats.expiring_lots > 0 || stats.low_stock > 0) && (
@@ -256,6 +312,7 @@ export default function HospitalDashboard({
         </div>
       )}
 
+      {(admits || stats.month_cases > 0) && (
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="shadow-card p-5">
           <h2 className="font-semibold flex items-center gap-2 mb-3">
@@ -309,6 +366,7 @@ export default function HospitalDashboard({
           </Button>
         </Card>
       </div>
+      )}
     </div>
   );
 }

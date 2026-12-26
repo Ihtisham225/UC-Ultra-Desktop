@@ -679,6 +679,17 @@ const en = {
     businessType: "Business type",
     businessTypePlaceholder: "Choose your business",
     businessTypeRequired: "Choose your business type",
+    hospitalSetup: "What does it do?",
+    hospitalSetupPlaceholder: "Pick the closest one",
+    hospitalSetupHint: "You can change this at any time in Settings.",
+    hospitalSetupRequired: "Please pick what your clinic or hospital does",
+    hospitalSetups: {
+      clinic: "Clinic",
+      clinic_pharmacy: "Clinic + pharmacy",
+      skin: "Skin / aesthetic clinic",
+      diagnostic: "Diagnostic centre",
+      full: "Full hospital",
+    },
     storeTypes: {
       phone: "Phone Shop",
       computer: "Computer Shop",

@@ -14,6 +14,7 @@ import type { ReturnLedgerInfo } from "@/lib/return-ledger";
 import { averageCosts } from "@/lib/pnl";
 import { useLocalStore } from "@/hooks/useLocalStore";
 import { useProductsWithVariants } from "@/hooks/useProductsWithVariants";
+import { servicesFor } from "@/lib/hospital-services";
 import { useAddNew } from "@/hooks/useAddNew";
 import { pushNow, syncNow } from "@/lib/syncEngine";
 import { withinDeadline } from "@/lib/connectivity";
@@ -42,7 +43,7 @@ export default function NewReturn() {
     if (!navigator.onLine) toast.info("You're offline — a return saves on the server, so it needs a connection to complete.");
   }, []);
 
-  const { data: catalogue } = useProductsWithVariants<{ id: string; name: string; price: number; unit: string | null; is_service?: boolean; barcode?: string | null }>(currentShop?.id);
+  const { data: catalogue } = useProductsWithVariants<{ id: string; name: string; price: number; unit: string | null; is_service?: boolean; barcode?: string | null }>(currentShop?.id, !!servicesFor(currentShop)?.walk_in_procedures);
   // Average landed cost from the local purchases — the default price when goods
   // go back to a supplier (lib/pnl, the same basis as the P&L).
   const { data: localPurchaseItems } = useLocalStore<any>("purchase_items", currentShop?.id);

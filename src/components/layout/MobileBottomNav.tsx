@@ -7,6 +7,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { isHandicraft } from "@/lib/handicraft";
+import { isHospital } from "@/lib/hospital";
+import { hospitalHasTill } from "@/lib/hospital-services";
 import { useAppNav } from "@/hooks/useAppNav";
 import { NAV_SECTION_LABEL } from "@/lib/app-nav";
 import { useShop } from "@/contexts/ShopContext";
@@ -22,8 +24,9 @@ export const MobileBottomNav = () => {
   const { isSuperAdmin } = useIsSuperAdmin();
   const { t } = useTranslation();
   const { currentShop } = useShop();
-  // Same rule as the sidebar: a handicraft shop has no till and no stock.
-  const craft = isHandicraft(currentShop);
+  // Same rule as the sidebar: a handicraft shop has no till and no
+  // stock, and a hospital has one only for the services that need it.
+  const craft = isHandicraft(currentShop) || (isHospital(currentShop) && !hospitalHasTill(currentShop));
 
   const [menuOpen, setMenuOpen] = useState(false);
 

@@ -706,7 +706,9 @@ export function ProductFormFields<T extends ProductFormValue>({
               </Label>
               <p className="text-xs text-muted-foreground mt-1">
                 {isHospitalShop
-                  ? "A diagnostic test: it can be charged on a discharge, with its own fee split below."
+                  ? isLabEnabled(currentShop)
+                    ? "A diagnostic test: sold on the till's Lab tests tab, or charged on a discharge with its own fee split below."
+                    : "A diagnostic test: it can be charged on a discharge, with its own fee split below."
                   : "Sells on the POS Lab Tests tab and raises a token in the Lab queue."}
               </p>
             </div>

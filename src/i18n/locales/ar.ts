@@ -682,6 +682,17 @@ const ar: Translations = {
     businessType: "نوع النشاط",
     businessTypePlaceholder: "اختر نوع نشاطك",
     businessTypeRequired: "اختر نوع النشاط",
+    hospitalSetup: "ما نوع العمل؟",
+    hospitalSetupPlaceholder: "اختر الأقرب",
+    hospitalSetupHint: "يمكنك تغيير ذلك في أي وقت من الإعدادات.",
+    hospitalSetupRequired: "يرجى اختيار نوع عمل العيادة أو المستشفى",
+    hospitalSetups: {
+      clinic: "عيادة",
+      clinic_pharmacy: "عيادة + صيدلية",
+      skin: "عيادة جلدية / تجميل",
+      diagnostic: "مركز تشخيص",
+      full: "مستشفى كامل",
+    },
     storeTypes: {
       phone: "محل هواتف",
       computer: "محل كمبيوتر",

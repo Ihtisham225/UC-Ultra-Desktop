@@ -12,12 +12,16 @@
  * src/test/bill-profit.test.ts), which feeds it the offline store.
  */
 
+import { usedItemsCost, usedItemsOf } from "./used-items";
+
 type Num = number | string | null | undefined;
 
 export interface ProfitLine {
   product_id?: string | null;
   variant_id?: string | null;
   quantity: Num;
+  /** A procedure's line: what one of it used (lib/used-items). */
+  used_items?: unknown;
 }
 
 export interface ProfitBill {
@@ -56,7 +60,16 @@ export function billProfit(
   serviceIds?: ReadonlySet<string>,
 ): BillProfit {
   let cost = 0, uncosted = 0;
+  const procedures = new Set<string>();
   for (const l of bill.items) {
+    const used = usedItemsOf(l.used_items);
+    if (used) {
+      if (l.product_id) procedures.add(l.product_id);
+      const c = usedItemsCost(used, costs);
+      if (!c.known) uncosted++;
+      cost += n(l.quantity) * c.cost;
+      continue;
+    }
     const unit = lineUnitCost(l, costs);
     if (unit === undefined) {
       if (!(l.product_id && serviceIds?.has(l.product_id))) uncosted++;
@@ -67,7 +80,8 @@ export function billProfit(
   let refunded = 0;
   for (const r of bill.returns ?? []) {
     refunded += n(r.total_refund);
-    for (const l of r.items) cost -= n(l.quantity) * (lineUnitCost(l, costs) ?? 0);
+    // A refunded procedure's items are used up, as in the P&L.
+    for (const l of r.items) if (!(l.product_id && procedures.has(l.product_id))) cost -= n(l.quantity) * (lineUnitCost(l, costs) ?? 0);
   }
   const net = n(bill.total) - n(bill.tax) - refunded;
   const profit = r2(net - cost);

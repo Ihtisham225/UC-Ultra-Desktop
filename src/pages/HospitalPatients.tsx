@@ -1,7 +1,9 @@
 import { useMemo } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { PatientsScreen } from "@/components/PatientsScreen";
 import { rpc } from "@/lib/apiClient";
+import { printRollSlip } from "@/lib/print-receipt";
+import { startVisit } from "@/lib/visitCalls";
 import type { PatientsApi } from "@/lib/patients-register";
 
 /**
@@ -12,7 +14,7 @@ import type { PatientsApi } from "@/lib/patients-register";
  * number and the cath number, both issued atomically on the server, so this one
  * needs a line; a lab's does not and must not lose its offline entry.
  */
-const api: PatientsApi = {
+const base: PatientsApi = {
   list: () => rpc("listPatientsAction"),
   create: (input) => rpc("createPatientAction", input),
   update: (id, input) => rpc("updatePatientAction", id, input),
@@ -46,5 +48,10 @@ export default function HospitalPatients() {
     }),
     [query, setParams],
   );
+  const navigate = useNavigate();
+  const api = useMemo<PatientsApi>(() => ({
+    ...base,
+    consult: { open: (q) => navigate(`/visits?${q}`), start: startVisit, printSlip: printRollSlip },
+  }), [navigate]);
   return <PatientsScreen api={api} nav={nav} />;
 }
