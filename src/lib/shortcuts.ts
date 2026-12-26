@@ -5,7 +5,7 @@
  *   Ctrl/Cmd+E         Add something new
  *   Ctrl/Cmd+K         Search (SearchContext owns it)
  *   Ctrl/Cmd+/         The shortcut sheet
- *   Ctrl/Cmd+B         Show or hide the sidebar
+ *   Ctrl/Cmd+B         Shrink the sidebar to icons, or open it
  *   Ctrl/Cmd+J         Open or minimise the calculator
  *   Ctrl/Cmd+Shift+L   Switch between light and dark
  *   /                  Jump to the page's search box

@@ -304,6 +304,103 @@ html[data-glass="off"] .app-chrome {
 .app-chrome:hover ::-webkit-scrollbar-thumb { background-color: hsl(var(--foreground) / 0.18); }
 .app-chrome ::-webkit-scrollbar-thumb:hover { background-color: hsl(var(--foreground) / 0.32); }
 
+/* --- Sidebar rows, and the sidebar shrunk to icons (data-rail) ---
+ * Rows are pills. With data-rail only the icons show, as circles, and the row
+ * under the pointer (or keyboard focus) grows into a pill with its name, out
+ * over the page. COPIED between the web and the desktop.
+ *
+ * The list must still scroll, and a scrolling box clips what sticks out of it.
+ * So in the rail the scrolling box itself is wider than the panel, lets the
+ * pointer through to the page, and only the 40px list inside it takes it.
+ */
+.side-panel { width: 16rem; overflow: hidden; }
+.side-panel[data-animate] { transition: width 0.38s cubic-bezier(0.22, 1, 0.36, 1); }
+.side-panel[data-rail] { width: 4rem; overflow: visible; z-index: 40; }
+
+.side-scroll { overflow-x: hidden; overflow-y: auto; padding: 8px 11px 12px; }
+.side-panel[data-rail] .side-scroll { width: 22rem; pointer-events: none; scrollbar-width: none; }
+.side-panel[data-rail] .side-scroll::-webkit-scrollbar { display: none; }
+.side-panel[data-rail] .side-list { width: 40px; pointer-events: auto; }
+
+.side-slot { position: relative; height: 40px; }
+.side-slot + .side-slot { margin-top: 2px; }
+.side-item {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 40px;
+  border-radius: 9999px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: start;
+  font-size: 14px;
+  font-weight: 500;
+  color: hsl(var(--sidebar-foreground) / 0.78);
+  outline: none;
+  transition: width 0.32s cubic-bezier(0.3, 1.35, 0.5, 1), height 0.22s ease, top 0.22s ease, background-color 0.16s, color 0.16s;
+}
+.side-item:hover { background-color: hsl(var(--sidebar-accent)); color: hsl(var(--sidebar-accent-foreground)); }
+.side-item:focus-visible { box-shadow: inset 0 0 0 2px hsl(var(--primary)); }
+.side-item[data-active="true"] { background-color: hsl(var(--sidebar-primary)); color: hsl(var(--sidebar-primary-foreground)); }
+
+.side-icon { flex: none; width: 40px; display: grid; place-items: center; transition: transform 0.32s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.side-icon svg { width: 18px; height: 18px; }
+.side-label { flex: 1 1 auto; min-width: 0; padding-inline-end: 14px; overflow: hidden; text-overflow: ellipsis; transition: opacity 0.2s, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+.side-count { flex: none; padding-inline-end: 10px; }
+.side-count > span, .side-dot {
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  background-color: hsl(38 92% 50%);
+  color: #fff;
+  font-weight: 600;
+}
+.side-count > span { min-width: 20px; height: 20px; padding: 0 6px; font-size: 11px; }
+.side-dot { display: none; position: absolute; top: -2px; inset-inline-start: 24px; z-index: 1; min-width: 17px; height: 17px; padding: 0 4px; font-size: 10px; pointer-events: none; }
+
+.side-panel[data-rail] .side-label { flex: none; opacity: 0; transform: translateX(-10px); }
+[dir="rtl"] .side-panel[data-rail] .side-label { transform: translateX(10px); }
+.side-panel[data-rail] .side-item:is(:hover, :focus-visible) {
+  top: -3px;
+  width: var(--side-w, 12rem);
+  height: 46px;
+  z-index: 2;
+  font-size: 15px;
+  background-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+  box-shadow: 0 10px 24px -8px hsl(0 0% 0% / 0.45);
+}
+.side-panel[data-rail] .side-item[data-active="true"]:is(:hover, :focus-visible) {
+  background-color: hsl(var(--sidebar-primary));
+  color: hsl(var(--sidebar-primary-foreground));
+}
+.side-panel[data-rail] .side-item:is(:hover, :focus-visible) .side-icon { transform: scale(1.28); }
+.side-panel[data-rail] .side-item:is(:hover, :focus-visible) .side-label { padding-inline: 4px 20px; opacity: 1; transform: none; transition-delay: 0.05s; }
+.side-panel[data-rail] .side-item:not(:hover, :focus-visible) .side-count { visibility: hidden; }
+.side-panel[data-rail] .side-dot { display: grid; }
+.side-panel[data-rail] .side-item:is(:hover, :focus-visible) + .side-dot { display: none; }
+
+/* Inside the scrolling box a name can't be wider than the box. */
+.side-panel[data-rail] .side-list .side-item:is(:hover, :focus-visible) { width: min(var(--side-w, 12rem), 20rem); }
+
+/* A group's heading becomes a hairline between the icons. */
+.side-heading { position: relative; height: 22px; padding: 4px 12px; overflow: hidden; white-space: nowrap; }
+.side-panel[data-rail] .side-heading { height: 1px; margin: 0 4px 8px; padding: 0; color: transparent; background-color: hsl(var(--sidebar-border)); }
+.side-panel[data-rail] .side-group:first-child .side-heading { display: none; }
+
+.side-brand-text { transition: opacity 0.2s; white-space: nowrap; }
+.side-panel[data-rail] .side-brand-text { opacity: 0; visibility: hidden; }
+.side-rail-only { display: none; }
+.side-panel[data-rail] .side-rail-only { display: block; }
+.side-panel[data-rail] .side-open-only { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .side-panel[data-animate], .side-item, .side-icon, .side-label, .side-brand-text { transition: none; }
+}
+
 /* The global search sits on the dark panel but reads as a plain
    page-coloured field — restore the theme's neutral tokens for its subtree.
    On light panels it already does. */

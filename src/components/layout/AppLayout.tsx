@@ -37,6 +37,7 @@ import { PrivacyProvider } from "@/components/security/PrivacyProvider";
 import { PrivateGate } from "@/components/security/PrivateGate";
 import { WhatsNew } from "@/components/announcements/WhatsNew";
 import { AppShortcuts } from "@/components/shortcuts/AppShortcuts";
+import { SideItemBody, SideItemDot, sideItemGrow } from "@/components/layout/SideItem";
 import { useAppNav } from "@/hooks/useAppNav";
 import { useIsMac } from "@/hooks/useIsMac";
 import { NAV_SECTION_LABEL, type NavPage } from "@/lib/app-nav";
@@ -46,13 +47,13 @@ type NavItem = Pick<NavPage, "to" | "label" | "icon">;
 
 /** Small caps heading over each group of sidebar links. */
 const SectionHeading = ({ children }: { children: ReactNode }) => (
-  <p className="px-3 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-sidebar-foreground/50">
+  <p className="side-heading text-[10px] font-semibold uppercase tracking-[0.12em] text-sidebar-foreground/50">
     {children}
   </p>
 );
 
 /**
- * Whether Ctrl/Cmd+B has hidden the sidebar. Remembered on this machine; read
+ * Whether Ctrl/Cmd+B has shrunk the sidebar to its icons. Remembered on this machine; read
  * through useSyncExternalStore so every screen agrees the moment it flips.
  */
 const SIDEBAR_KEY = "ucu.sidebarHidden";
@@ -65,7 +66,10 @@ const subscribeSidebar = (listener: () => void) => {
   sidebarListeners.add(listener);
   return () => { sidebarListeners.delete(listener); };
 };
+/** The width only slides once someone presses the button, not on page load. */
+let sidebarToggled = false;
 const toggleSidebar = () => {
+  sidebarToggled = true;
   const next = !readSidebarHidden();
   sidebarHiddenFallback = next;
   try { localStorage.setItem(SIDEBAR_KEY, next ? "1" : "0"); } catch { /* storage blocked — kept in memory */ }
@@ -88,7 +92,7 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
   // so the sidebar and the popups can't disagree about what this user may open.
   const { pages: nav, groups, actions } = useAppNav();
   const isMac = useIsMac();
-  // Ctrl/Cmd+B hides the sidebar.
+  // Ctrl/Cmd+B shrinks the sidebar to icons.
   const sidebarHidden = useSyncExternalStore(subscribeSidebar, readSidebarHidden, () => false);
 
   // Match the exact route or a real sub-path — plain startsWith would light
@@ -101,32 +105,16 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
 
   const waitingOrders = useWaitingOnlineOrders();
 
-  const renderItem = (item: NavItem, mobile = false) => {
+  const renderItem = (item: NavItem) => {
     const active = item.to === activeTo;
-
+    const count = item.to === "/online-orders" ? waitingOrders : 0;
     return (
-      <NavLink
-        key={item.to}
-        to={item.to}
-        className={cn(
-          mobile
-            ? cn("p-2 rounded-md shrink-0", active ? "bg-primary text-primary-foreground" : "text-muted-foreground")
-            : cn(
-                "flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-colors",
-                active
-                  ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
-                  : "text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              )
-        )}
-      >
-        <item.icon className="size-4" />
-        {!mobile && item.label}
-        {!mobile && item.to === "/online-orders" && waitingOrders > 0 && (
-          <span className="ms-auto min-w-5 h-5 px-1.5 rounded-full bg-amber-500 text-white text-[11px] font-semibold grid place-items-center" aria-label={`${waitingOrders} waiting`}>
-            {waitingOrders > 99 ? "99+" : waitingOrders}
-          </span>
-        )}
-      </NavLink>
+      <div key={item.to} className="side-slot">
+        <Link to={item.to} className="side-item" data-active={active} aria-current={active ? "page" : undefined} {...sideItemGrow}>
+          <SideItemBody icon={item.icon} label={item.label} count={count} />
+        </Link>
+        <SideItemDot count={count} />
+      </div>
     );
   };
 
@@ -157,8 +145,8 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
           <div className="no-drag-region hidden lg:block shrink-0 -ms-2">
             <Button
               variant="ghost" size="icon" onClick={toggleSidebar}
-              aria-label={sidebarHidden ? "Show sidebar" : "Hide sidebar"}
-              title={`${sidebarHidden ? "Show" : "Hide"} sidebar (${appShortcutLabel("sidebar", isMac)})`}
+              aria-label={sidebarHidden ? "Open the sidebar" : "Shrink the sidebar to icons"}
+              title={`${sidebarHidden ? "Open the sidebar" : "Shrink the sidebar to icons"} (${appShortcutLabel("sidebar", isMac)})`}
             >
               <PanelLeft className="size-4.5" />
             </Button>
@@ -238,27 +226,45 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
           what the page is FOR; sections come from app-nav, shared with Go to. */}
       <aside
         className={cn(
-          "app-chrome hidden flex-col w-60 rounded-2xl overflow-hidden text-sidebar-foreground shrink-0",
+          "side-panel app-chrome hidden lg:flex flex-col rounded-3xl text-sidebar-foreground shrink-0",
           "self-start sticky top-[4.5rem] h-[calc(100vh-5.5rem)]",
-          !sidebarHidden && "lg:flex",
         )}
+        data-rail={sidebarHidden || undefined}
+        data-animate={sidebarToggled || undefined}
       >
-        <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-3">
+        <nav className="side-scroll flex-1 min-h-0">
+          <div className="side-list space-y-3">
           {groups.map(({ section, items }) => (
-            <div key={section} className="space-y-0.5">
+            <div key={section} className="side-group">
               <SectionHeading>{NAV_SECTION_LABEL[section]}</SectionHeading>
               {items.map((item) => renderItem(item))}
             </div>
           ))}
           {isSuperAdmin && (
-            <div className="space-y-0.5">
+            <div className="side-group">
               <SectionHeading>Platform</SectionHeading>
               {renderItem({ to: "/admin", label: t("nav.adminDashboard"), icon: ShieldAlert })}
             </div>
           )}
+          </div>
         </nav>
 
-        <div className="p-3 border-t border-sidebar-border space-y-2">
+        {/* Icons only: the footer's links as the same growing circles. */}
+        <div className="side-rail-only px-[11px] py-3 border-t border-sidebar-border">
+          {isPro && role === "owner" && (
+            <div className="side-slot">
+              <Link to="/billing" className="side-item" {...sideItemGrow}>
+                <SideItemBody icon={Sparkles} label={`${t("layout.subscriptionActive")} · ${t("common.daysLeft", { count: daysLeft })}`} />
+              </Link>
+            </div>
+          )}
+          <div className="side-slot">
+            <button type="button" onClick={signOut} className="side-item" {...sideItemGrow}>
+              <SideItemBody icon={LogOut} label={t("common.signOut")} />
+            </button>
+          </div>
+        </div>
+        <div className="side-open-only p-3 border-t border-sidebar-border space-y-2">
           {/* The two shortcuts worth learning first, where the eye already goes. */}
           <div className="flex items-center justify-between gap-2 px-3 text-[11px] text-sidebar-foreground/60">
             <button type="button" onClick={() => openShortcutPopup("goTo")} className="flex items-center gap-1.5 hover:text-sidebar-foreground">
