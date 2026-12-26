@@ -75,9 +75,9 @@ export function DischargesScreen({ api }: { api: DischargesApi }) {
   useEffect(() => { load(); }, [load]);
 
   /** The form's lists, fetched once and refreshed after each save (stock moves). */
-  const loadFormData = useCallback(async () => {
+  const loadFormData = useCallback(async (dischargeId?: string) => {
     try {
-      setData(await api.formData());
+      setData(await api.formData(dischargeId ? { discharge_id: dischargeId } : undefined));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not load the form");
     }
@@ -90,7 +90,7 @@ export function DischargesScreen({ api }: { api: DischargesApi }) {
   };
   const openEdit = async (d: DischargeDto) => {
     setEditing(d);
-    await loadFormData();
+    await loadFormData(d.id);
     setFormOpen(true);
   };
 
@@ -341,6 +341,7 @@ export function DischargesScreen({ api }: { api: DischargesApi }) {
             <AlertDialogDescription>
               Everything on it goes — the procedures, the tests and the charges — and every product it used is put
               back into the batch it came out of. This cannot be undone.
+              {confirmDelete?.admission_id && " It closed a stay, so the patient goes back to Admissions with what was used there."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

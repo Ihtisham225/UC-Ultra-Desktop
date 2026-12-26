@@ -20,6 +20,7 @@ import { pushNow, syncNow } from "@/lib/syncEngine";
 import { withinDeadline } from "@/lib/connectivity";
 import { bulkUpsertLocal, notifyChange } from "@/lib/localDb";
 import { focusSoon } from "@/lib/checkout-keys";
+import { isHospital } from "@/lib/hospital";
 import { useCheckoutMode } from "@/components/appearance/useCheckoutMode";
 
 type KhataRows = { debts: Record<string, unknown>[]; debt_payments: Record<string, unknown>[] };
@@ -64,17 +65,20 @@ export default function NewReturn() {
   }, [catalogue, localPurchaseItems]);
 
   // The optional Bill field searches the terminal's own copy of the bills.
-  const { data: localSales } = useLocalStore<{ id: string; receipt_number: string | null; created_at: string; total: number | string; customer_id: string | null; order_type?: string | null }>("sales", currentShop?.id);
+  const { data: localSales } = useLocalStore<{ id: string; receipt_number: string | null; created_at: string; total: number | string; customer_id: string | null; patient_id?: string | null; patient_name?: string | null; order_type?: string | null }>("sales", currentShop?.id);
+  const { data: localPatients } = useLocalStore<{ id: string; party_id?: string | null }>("patients", currentShop?.id);
   const { data: localParties } = useLocalStore<{ id: string; party_number?: number | null; name: string; phone: string | null; is_supplier?: boolean; is_maker?: boolean; is_processor?: boolean; is_archived?: boolean }>("suppliers", currentShop?.id);
   const searchBills = useCallback(async (query: string): Promise<ReturnBillOption[]> => {
     const byId = new Map(localParties.map((p) => [p.id, p]));
+    // A hospital's patient has a ledger account of their own once they owe something.
+    const account = new Map(isHospital(currentShop) ? localPatients.map((p) => [p.id, p.party_id ?? null]) : []);
     const q = query.trim().toLowerCase();
     return [...localSales]
       .filter((s) => {
         if (!q) return true;
         const c = s.customer_id ? byId.get(s.customer_id) : undefined;
         return (s.receipt_number ?? "").toLowerCase().includes(q) ||
-          (c?.name ?? "").toLowerCase().includes(q) ||
+          (c?.name ?? s.patient_name ?? "").toLowerCase().includes(q) ||
           (c?.phone ?? "").includes(q);
       })
       .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
@@ -84,11 +88,11 @@ export default function NewReturn() {
         receipt_number: s.receipt_number,
         created_at: s.created_at,
         total: Number(s.total) || 0,
-        customer_id: s.customer_id,
-        customer_name: s.customer_id ? byId.get(s.customer_id)?.name ?? null : null,
+        customer_id: s.customer_id ?? (s.patient_id ? account.get(s.patient_id) ?? null : null),
+        customer_name: s.customer_id ? byId.get(s.customer_id)?.name ?? null : s.patient_name ?? null,
         order_type: s.order_type ?? null,
       }));
-  }, [localSales, localParties]);
+  }, [localSales, localParties, localPatients, currentShop]);
 
   /** Server-side save; the khata rows it moved are applied here at once. */
   const saveVia = async (action: string, input: NewReturnInput | NewSupplierReturnInput): Promise<SaveResult> => {

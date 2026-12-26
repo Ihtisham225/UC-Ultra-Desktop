@@ -70,6 +70,13 @@ export function HospitalServicesSettings({ value, onChange, disabled }: {
         <Row id="svc-admissions" label="Admissions" checked={value.admissions} disabled={disabled} onChange={(admissions) => set({ admissions })}>
           Patients are admitted, and discharged with a case sheet.
         </Row>
+        {value.admissions && (
+          <div className="ps-6">
+            <Row id="svc-ward" label="Ward records" checked={value.admission_records} disabled={disabled} onChange={(admission_records) => set({ admission_records })}>
+              Record a patient the day they come in: bed, daily notes and what was used. The case sheet then starts from it.
+            </Row>
+          </div>
+        )}
       </div>
       <p className="text-xs text-muted-foreground">
         A consultation or nursing fee is a product marked Service. It shows under Services at the till.

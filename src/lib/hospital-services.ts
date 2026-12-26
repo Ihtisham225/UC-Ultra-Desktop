@@ -25,6 +25,8 @@ export interface HospitalServices {
   procedures: boolean;
   /** Patients are admitted, and discharged on a case sheet. */
   admissions: boolean;
+  /** Each stay is recorded from the day it starts: bed, daily notes, what was used. */
+  admission_records: boolean;
   /** Procedures done without admission are billed at the till. */
   walk_in_procedures: boolean;
 }
@@ -35,6 +37,7 @@ export const DEFAULT_HOSPITAL_SERVICES: HospitalServices = {
   lab: false,
   procedures: true,
   admissions: true,
+  admission_records: false,
   walk_in_procedures: false,
 };
 
@@ -50,6 +53,7 @@ export function hospitalServicesOf(raw: unknown): HospitalServices {
     lab: on("lab"),
     procedures,
     admissions,
+    admission_records: admissions && on("admission_records"),
     // With no discharge to bill them on, the till is the only place left.
     walk_in_procedures: procedures && (on("walk_in_procedures") || !admissions),
   };
@@ -113,31 +117,31 @@ export const HOSPITAL_SETUPS: HospitalSetup[] = [
     key: "clinic",
     label: "Clinic",
     hint: "A doctor's clinic: consultations, fees and small procedures",
-    services: { consultations: true, pharmacy: false, lab: false, procedures: true, admissions: false, walk_in_procedures: true },
+    services: { consultations: true, pharmacy: false, lab: false, procedures: true, admissions: false, admission_records: false, walk_in_procedures: true },
   },
   {
     key: "clinic_pharmacy",
     label: "Clinic + pharmacy",
     hint: "A clinic that also sells medicines",
-    services: { consultations: true, pharmacy: true, lab: false, procedures: true, admissions: false, walk_in_procedures: true },
+    services: { consultations: true, pharmacy: true, lab: false, procedures: true, admissions: false, admission_records: false, walk_in_procedures: true },
   },
   {
     key: "skin",
     label: "Skin / aesthetic clinic",
     hint: "Botox, PRP, laser: quick procedures, and creams over the counter",
-    services: { consultations: true, pharmacy: true, lab: false, procedures: true, admissions: false, walk_in_procedures: true },
+    services: { consultations: true, pharmacy: true, lab: false, procedures: true, admissions: false, admission_records: false, walk_in_procedures: true },
   },
   {
     key: "diagnostic",
     label: "Diagnostic centre",
     hint: "Lab tests only",
-    services: { consultations: false, pharmacy: false, lab: true, procedures: false, admissions: false, walk_in_procedures: false },
+    services: { consultations: false, pharmacy: false, lab: true, procedures: false, admissions: false, admission_records: false, walk_in_procedures: false },
   },
   {
     key: "full",
     label: "Full hospital",
     hint: "Consultations, admissions, procedures, lab and pharmacy",
-    services: { consultations: true, pharmacy: true, lab: true, procedures: true, admissions: true, walk_in_procedures: true },
+    services: { consultations: true, pharmacy: true, lab: true, procedures: true, admissions: true, admission_records: true, walk_in_procedures: true },
   },
 ];
 

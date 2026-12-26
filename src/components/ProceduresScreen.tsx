@@ -15,6 +15,7 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { useAddNew } from "@/hooks/useAddNew";
 import { formatMoney } from "@/lib/format";
 import { isHospital } from "@/lib/hospital";
+import { PackageCatalogue } from "@/components/packages/PackageCatalogue";
 
 import type { ProcedureDto, ProceduresApi } from "@/lib/procedures";
 
@@ -230,6 +231,8 @@ export function ProceduresScreen({ api }: { api: ProceduresApi }) {
           </ul>
         )}
       </Card>
+
+      {atTill && !loading && <PackageCatalogue api={api.packages} procedures={items} currency={currency} canEdit={canEdit} />}
 
       <Dialog open={!!draft} onOpenChange={(o) => !o && setDraft(null)}>
         <DialogContent data-add-new="procedure" className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">

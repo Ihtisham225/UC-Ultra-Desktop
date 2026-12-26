@@ -5,6 +5,7 @@ import { usePageMeta } from "@/hooks/usePageMeta";
 import { rpc } from "@/lib/apiClient";
 import { printDocumentA4 } from "@/lib/printA4";
 import { printRollSlip } from "@/lib/print-receipt";
+import { sessionsApi } from "@/lib/sessionCalls";
 import { startVisit } from "@/lib/visitCalls";
 import type { VisitsApi } from "@/lib/visits";
 
@@ -19,10 +20,14 @@ const base: VisitsApi = {
   get: (id) => rpc("getVisitAction", id),
   save: (input) => rpc("saveVisitAction", input),
   setStatus: (id, status) => rpc("setVisitStatusAction", id, status),
+  queue: () => rpc("listQueueAction"),
+  call: (id) => rpc("callVisitAction", id),
+  finish: (id, seen) => rpc("finishVisitAction", id, seen),
   record: (patientId) => rpc("getPatientRecordAction", patientId),
   formData: () => rpc("getVisitFormAction"),
   printA4: (html) => printDocumentA4(html, "prescription"),
   printSlip: printRollSlip,
+  sessions: sessionsApi,
 };
 
 export default function Visits() {
@@ -36,6 +41,6 @@ export default function Visits() {
     // Pushed, not replaced: Back from a patient returns to the day's list.
     setQuery: (q: string) => navigate(q ? `/visits?${q}` : "/visits"),
   }), [query, navigate]);
-  const api = useMemo<VisitsApi>(() => ({ ...base, openTill: (n) => navigate(`/pos?order=${encodeURIComponent(n)}`) }), [navigate]);
+  const api = useMemo<VisitsApi>(() => ({ ...base, openTill: (n) => navigate(`/pos?order=${encodeURIComponent(n)}`), admit: (p, v) => navigate(`/admissions?admit=${p}&visit=${v}`) }), [navigate]);
   return <VisitsScreen api={api} nav={nav} />;
 }

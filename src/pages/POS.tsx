@@ -44,6 +44,8 @@ import type { CommissionTerms } from "@/lib/commission";
 import { SalesmanPicker, useSalesmen } from "@/components/SalesmanPicker";
 import type { DeliveryOrderRowDto } from "@/lib/delivery-orders";
 import { PatientPicker, type PatientLite } from "@/components/PatientPicker";
+import { PatientSessions } from "@/components/pos/PatientSessions";
+import { sessionsApi } from "@/lib/sessionCalls";
 import { LabTokenDialog, type LabTokenOrder } from "@/components/LabTokenDialog";
 import { rpc } from "@/lib/apiClient";
 import { pushNow } from "@/lib/syncEngine";
@@ -2245,6 +2247,7 @@ export default function POS() {
                 {toPatient
                   ? <PatientPicker allowNone={!hasLabTests && !hasProcedures} value={patient} onChange={choosePatient} step={STEP.customer} onPicked={() => advancePastPicker(STEP.customer)} />
                   : <CustomerPicker value={customer} onChange={setCustomer} step={STEP.customer} onPicked={() => advancePastPicker(STEP.customer)} />}
+                {toPatient && services?.walk_in_procedures && <PatientSessions api={sessionsApi} patientId={patient?.id ?? null} />}
 
                 {currentShop?.salesmen_enabled && (
                   <SalesmanPicker

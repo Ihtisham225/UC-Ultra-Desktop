@@ -6,7 +6,7 @@ import {
 describe("hospital services", () => {
   it("leaves a hospital from before the switches exactly as it was", () => {
     const s = servicesFor({ store_type: "hospital", hospital_services: null })!;
-    expect(s).toEqual({ consultations: false, pharmacy: false, lab: false, procedures: true, admissions: true, walk_in_procedures: false });
+    expect(s).toEqual({ consultations: false, pharmacy: false, lab: false, procedures: true, admissions: true, admission_records: false, walk_in_procedures: false });
     expect(needsTill(s)).toBe(false);
   });
 

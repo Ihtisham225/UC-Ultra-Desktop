@@ -56,6 +56,8 @@ export interface DischargeDto {
   patient_id: string;
   patient_name: string;
   patient_mr_no: string | null;
+  /** It closed a recorded stay. */
+  admission_id?: string | null;
   notes: string | null;
   payment_method: string;
   doctor_charges: number;
@@ -109,6 +111,8 @@ export interface DischargeFormData {
  */
 export interface SaveDischargeInput {
   id?: string | null;
+  /** The stay it closes, on a new one made from Admissions. */
+  admission_id?: string | null;
   patient_id: string;
   notes?: string | null;
   payment_method?: string;
@@ -119,6 +123,7 @@ export interface SaveDischargeInput {
   items?: {
     product_id: string;
     purchase_item_id?: string | null;
+    variant_id?: string | null;
     quantity: number;
     unit_price?: number;
     source_procedure_id?: string | null;
@@ -151,7 +156,8 @@ export interface DischargesApi {
     pageSize?: number,
     filters?: { from?: string | null; to?: string | null; q?: string | null; patient_id?: string | null },
   ) => Promise<{ rows: DischargeDto[]; total: number }>;
-  formData: () => Promise<DischargeFormData>;
+  /** With the stay or case sheet being opened, its own batches come too, even used up. */
+  formData: (of?: { admission_id?: string | null; discharge_id?: string | null }) => Promise<DischargeFormData>;
   save: (
     input: SaveDischargeInput,
   ) => Promise<{ ok: true; id: string; number: string | null } | { ok: false; error: string }>;

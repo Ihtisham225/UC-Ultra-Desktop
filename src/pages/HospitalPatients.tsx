@@ -26,6 +26,7 @@ const base: PatientsApi = {
     save: (input) => rpc("saveDoctorAction", input),
     setArchived: (id, archived) => rpc("setDoctorArchivedAction", id, archived),
     remove: (id) => rpc("deleteDoctorAction", id),
+    logins: () => rpc("listDoctorLoginsAction"),
   },
   areas: {
     list: () => rpc("listPatientAreasAction"),
@@ -51,6 +52,7 @@ export default function HospitalPatients() {
   const navigate = useNavigate();
   const api = useMemo<PatientsApi>(() => ({
     ...base,
+    openLedger: (id, name) => navigate(`/debts?party=${id}&name=${encodeURIComponent(name)}&role=customer`),
     consult: { open: (q) => navigate(`/visits?${q}`), start: startVisit, printSlip: printRollSlip },
   }), [navigate]);
   return <PatientsScreen api={api} nav={nav} />;

@@ -9,6 +9,8 @@
  * Pure — COPIED verbatim to the desktop, pinned there by src/test/visits.test.ts.
  */
 
+import type { SessionsApi } from "@/lib/packages";
+
 export type VisitItemKind = "medicine" | "test" | "procedure";
 export const VISIT_ITEM_KINDS: VisitItemKind[] = ["medicine", "test", "procedure"];
 export const VISIT_KIND_LABEL: Record<VisitItemKind, string> = {
@@ -174,8 +176,40 @@ export interface VisitDto {
   notes: string | null;
   advice: string | null;
   follow_up: string | null;
+  called_at: string | null;
+  seen_at: string | null;
   items: VisitItemDto[];
   bills: VisitBillDto[];
+}
+
+/** Where someone is in the queue: waiting, in with the doctor, or finished with. */
+export type QueueState = "waiting" | "in" | "seen";
+export const queueState = (v: { called_at: string | null; seen_at: string | null }): QueueState =>
+  v.seen_at ? "seen" : v.called_at ? "in" : "waiting";
+
+/** How long a visit stays on the waiting list; one never finished with drops off by itself. */
+export const QUEUE_HOURS = 18;
+
+/** Is this visit on a doctor's own list? One with no doctor named belongs to whoever is free. */
+export const onListOf = (v: { doctor_id: string | null }, doctorId: string | null): boolean =>
+  !doctorId || !v.doctor_id || v.doctor_id === doctorId;
+
+/** Those a doctor may call next, longest waiting first. */
+export const waitingFor = <T extends { doctor_id: string | null; called_at: string | null; seen_at: string | null; created_at: string }>(
+  rows: T[], doctorId: string | null,
+): T[] => rows.filter((r) => queueState(r) === "waiting" && onListOf(r, doctorId)).sort((a, b) => a.created_at.localeCompare(b.created_at));
+
+/** "just now", "12 min", "1 h 5 min" */
+export function waitedWords(since: string, now: number): string {
+  const min = Math.max(0, Math.floor((now - new Date(since).getTime()) / 60_000));
+  if (min < 1) return "just now";
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}`;
+}
+
+export interface QueueDto {
+  /** The doctor this login is linked to. */
+  me: { id: string; name: string } | null;
+  rows: VisitRowDto[];
 }
 
 /** A row of the day's list. */
@@ -190,7 +224,10 @@ export interface VisitRowDto {
   patient_mr_no: string | null;
   patient_age: string | null;
   patient_gender: string | null;
+  doctor_id: string | null;
   doctor_name: string | null;
+  called_at: string | null;
+  seen_at: string | null;
   diagnosis: string | null;
   medicines: number;
   tests: number;
@@ -236,6 +273,8 @@ export interface VisitChoice {
 
 export interface VisitFormData {
   doctors: { id: string; name: string }[];
+  /** The doctor this login is linked to. */
+  me?: string | null;
   medicine: VisitChoice[];
   test: VisitChoice[];
   procedure: VisitChoice[];
@@ -251,6 +290,8 @@ export interface PatientRecordDto {
     results: { name: string; value: string | null; unit: string | null; normal_range: string | null }[];
   }[];
   bills: { id: string; receipt_number: string | null; total: number; created_at: string; lines: string[] }[];
+  /** Recorded stays (lib/admissions), newest first. */
+  stays?: { id: string; number: number; status: string; ward: string | null; bed: string | null; reason: string | null; admitted_at: string; discharged_at: string | null; notes: { text: string; created_at: string }[] }[];
   discharges: { id: string; number: string | null; discharged_at: string; procedures: string[]; notes: string | null }[];
 }
 
@@ -275,6 +316,8 @@ export interface StartVisitInput {
   doctor_id?: string | null;
   /** A second visit on the same day, instead of carrying on with the open one. */
   force_new?: boolean;
+  /** The patient is already with the doctor, so they don't join the waiting list. */
+  in_room?: boolean;
 }
 export type StartVisitResult =
   | { ok: true; id: string; number: string; /** Carried on with one already open today. */ existing: boolean }
@@ -287,12 +330,22 @@ export interface VisitsApi {
   get: (id: string) => Promise<VisitDto | null>;
   save: (input: SaveVisitInput) => Promise<{ ok: true; visit: VisitDto } | { ok: false; error: string }>;
   setStatus: (id: string, status: VisitStatus) => Promise<Done>;
+  /** Today's patients not finished with yet, every doctor's. */
+  queue: () => Promise<QueueDto>;
+  /** Take the next patient. Refused when another doctor already has them. */
+  call: (id: string) => Promise<Done>;
+  /** Finished with, or back on the waiting list. */
+  finish: (id: string, seen: boolean) => Promise<Done>;
   record: (patientId: string) => Promise<PatientRecordDto | null>;
   formData: () => Promise<VisitFormData>;
   /** A4 through whatever this app prints A4 with. */
   printA4: (html: string, name: string) => Promise<void> | void;
   /** Open the till on this order number. */
   openTill?: (number: string) => void;
+  /** Open the ward page to admit this patient. */
+  admit?: (patientId: string, visitId: string) => void;
+  /** Session packages and photos, for a hospital that has them. */
+  sessions?: SessionsApi;
   /** The 80mm roll. */
   printSlip: (html: string) => Promise<void> | void;
 }

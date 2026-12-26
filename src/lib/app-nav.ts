@@ -5,7 +5,7 @@ import {
   BadgeDollarSign, BarChart3, BookOpenCheck, Boxes, Car, CarFront, ClipboardCheck, Factory, FileBarChart, FlaskConical,
   FolderTree, HandCoins, HeartPulse, Landmark, LayoutDashboard, LifeBuoy, Package, PackageOpen, Receipt,
   FileCheck2, ScanBarcode, Scissors, ScrollText, Settings, ShieldCheck, Tag, TrendingUp, Truck, Undo2, UserPlus, Users,
-  Stethoscope, NotebookPen, ClipboardPlus, CalendarCheck, CalendarClock, CalendarOff,
+  BedDouble, Stethoscope, NotebookPen, ClipboardPlus, CalendarCheck, CalendarClock, CalendarOff,
   Wallet, FileText, Banknote, SlidersHorizontal, KeyRound, MapPin, Building2, HandHeart, ChefHat, PackageMinus, Wheat, Globe, ShoppingBag,
 } from "lucide-react";
 
@@ -169,6 +169,10 @@ export function navPages(ctx: NavContext): NavPage[] {
     // The doctor's page: the day's visits, a patient's history, and what is ordered.
     { to: "/visits", label: "Consultations", icon: NotebookPen, section: "Hospital", show: !!ctx.hospitalServices?.consultations && hospitalPage(ctx, "consultations"), keywords: ["opd", "visit", "doctor", "prescription", "history", "order", "token", "checkup"] },
     { to: "/procedures", label: "Procedures", icon: Stethoscope, section: "Hospital", show: hospitalPage(ctx, "procedures"), keywords: ["operations", "surgery", "angiography", "packages"] },
+    // Packages of sessions sold at the till, and who is due for the next one.
+    { to: "/sessions", label: "Sessions", icon: CalendarClock, section: "Hospital", show: !!ctx.hospitalServices?.walk_in_procedures && hospitalPage(ctx, "procedures"), keywords: ["package", "prp", "laser", "follow up", "next date", "before after"] },
+    // Who is in now: bed, daily notes, what was used.
+    { to: "/admissions", label: "Admissions", icon: BedDouble, section: "Hospital", show: !!ctx.hospitalServices?.admission_records && hospitalPage(ctx, "discharge"), keywords: ["ward", "bed", "admit", "inpatient", "ipd", "stay"] },
     // The case sheet. ⚠️ It bills nobody — see lib/discharge.ts — so it is not
     // filed under Selling however much it looks like an invoice.
     { to: "/discharges", label: "Discharges", icon: ClipboardPlus, section: "Hospital", show: hospitalPage(ctx, "discharge"), keywords: ["discharge", "case sheet", "case", "admitted", "net profit"] },
@@ -275,6 +279,8 @@ function hospitalOffers(ctx: NavContext, to: string): boolean {
   const s = ctx.hospitalServices;
   if (to === "/visits") return !!s?.consultations;
   if (to === "/procedures") return s?.procedures !== false;
+  if (to === "/admissions") return !!s?.admission_records;
+  if (to === "/sessions") return !!s?.walk_in_procedures;
   if (to === "/discharges") return s?.admissions !== false;
   return HOSPITAL_PAGES.has(to)
     || (!!ctx.hospitalTill && HOSPITAL_TILL_PAGES.has(to))
@@ -313,6 +319,7 @@ export function newActions(ctx: NavContext): NewAction[] {
     { id: "wastage", label: "Wastage / used in shop", icon: PackageMinus, to: "/write-offs", show: !!ctx.cafe && c("write_offs"), keywords: ["waste", "spilt", "write off"] },
     { id: "batch", label: "Batch (production)", icon: ChefHat, to: "/production", show: !!ctx.cafe && c("production"), keywords: ["make", "kitchen"] },
     { id: "visit", label: "Consultation", icon: NotebookPen, to: "/visits", show: !!ctx.hospital && !!ctx.hospitalServices?.consultations && c("consultations"), keywords: ["visit", "opd", "prescription", "doctor"] },
+    { id: "admission", label: "Admission", icon: BedDouble, to: "/admissions", show: !!ctx.hospital && !!ctx.hospitalServices?.admission_records && c("discharge"), keywords: ["admit", "ward", "bed", "patient"] },
     { id: "patient", label: "Patient", icon: HeartPulse, to: "/patients", show: labView || (!!ctx.hospital && c("patients")) },
 
     // Stock

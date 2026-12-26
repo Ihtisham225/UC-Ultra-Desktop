@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Ban, CheckCircle2, MoreHorizontal, Plus, Printer, RotateCcw, ScanBarcode, Ticket } from "lucide-react";
+import { ArrowLeft, Ban, BedDouble, CheckCircle2, Hourglass, MoreHorizontal, Plus, Printer, RotateCcw, ScanBarcode, Ticket, UserRoundCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useShop } from "@/contexts/ShopContext";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -16,10 +16,12 @@ import { hospitalHasTill, servicesFor } from "@/lib/hospital-services";
 import { printNotesOf } from "@/lib/print-notes";
 import { buildOrderSlipHtml, buildPrescriptionHtml } from "@/lib/visit-print";
 import {
-  lastDoctor, rememberDoctor, VISIT_KIND_LABEL, VITAL_FIELDS,
+  lastDoctor, queueState, QUEUE_HOURS, rememberDoctor, VISIT_KIND_LABEL, VITAL_FIELDS, waitingFor,
   type PatientRecordDto, type SaveVisitInput, type VisitDto, type VisitFormData, type VisitItemDto, type VisitItemKind,
   type VisitsApi, type VisitStatus, type Vitals,
 } from "@/lib/visits";
+import { PatientPackages, usePatientPackages } from "@/components/packages/PatientPackages";
+import { PhotoStrip, usePhotoAccess } from "@/components/packages/PhotoStrip";
 import { OrderLines, type DraftLine } from "./OrderLines";
 import { OrderStateBadge } from "./OrderStateBadge";
 import { PatientHistory } from "./PatientHistory";
@@ -78,6 +80,9 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
   const mayWrite = hasPerm("consultations", "create") || hasPerm("consultations", "edit");
   const readOnly = !mayWrite || visit?.status === "cancelled";
   const loadRun = useRef(0);
+  const [loadedAt, setLoadedAt] = useState(0);
+  const packages = usePatientPackages(services?.procedures ? api.sessions : undefined, record?.patient.id);
+  const photoAccess = usePhotoAccess();
 
   const show = (v: VisitDto) => {
     setVisit(v);
@@ -94,6 +99,7 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
       const v = await (visitId ? api.get(visitId) : Promise.resolve(null));
       if (run !== loadRun.current) return;
       setProblem(null);
+      setLoadedAt(Date.now());
       if (visitId && !v) return setProblem("This consultation was not found.");
       const who = v?.patient.id ?? patientId;
       if (v) show(v); else { setVisit(null); setDraft(null); }
@@ -101,6 +107,8 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
       if (run !== loadRun.current) return;
       setRecord(r);
       setForm(f);
+      // A doctor's own login writes as that doctor, whoever used the computer last.
+      if (f.me && v && !v.doctor_id) setDraft((d) => (d ? { ...d, doctor_id: f.me! } : d));
       if (!r) setProblem("This patient was not found.");
     } catch (e) {
       if (run === loadRun.current) setProblem(e instanceof Error ? e.message : "Could not open the consultation.");
@@ -199,6 +207,34 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
     go();
   };
 
+  /** Finished with this patient: the next one waiting comes in. */
+  const next = async () => {
+    if (!visit || (dirty && !readOnly && !(await save(true)))) return;
+    setBusy(true);
+    try {
+      const done = await api.finish(visit.id, true);
+      if (!done.ok) return void toast.error(failure(done));
+      const q = await api.queue();
+      // Another doctor may take someone first; then it is the one after.
+      for (const v of waitingFor(q.rows, q.me?.id ?? null).slice(0, 5)) {
+        if ((await api.call(v.id)).ok) { toast.success(`${v.patient_name}, order ${v.number}`); return onOpen(v.id); }
+      }
+      toast.success("Done. Nobody else is waiting.");
+      onBack();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not finish the visit.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const wait = async () => {
+    if (!visit) return;
+    const res = await api.finish(visit.id, false);
+    if (!res.ok) return toast.error(failure(res));
+    toast.success(`${visit.patient.name} is back on the waiting list`);
+    onBack();
+  };
+
   const setStatus = async (status: VisitStatus) => {
     if (!visit) return;
     if (status !== "open" && !(await confirm({
@@ -221,7 +257,7 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
     if (!who || busy) return;
     setBusy(true);
     try {
-      const res = await api.start({ patient_id: who, doctor_id: lastDoctor(), force_new: force });
+      const res = await api.start({ patient_id: who, doctor_id: form?.me ?? lastDoctor(), force_new: force, in_room: true });
       if (!res.ok) return void toast.error(failure(res));
       if (res.existing) toast.info(`Carrying on with today's order ${res.number}`);
       onOpen(res.id);
@@ -246,6 +282,7 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
   const patient = visit?.patient ?? record?.patient;
   if (!patient) return <div className="p-12 text-center text-muted-foreground">Loading…</div>;
 
+  const onQueue = mayWrite && visit?.status === "open" && (loadedAt - new Date(visit.created_at).getTime()) < QUEUE_HOURS * 3_600_000;
   const doctors = form?.doctors ?? [];
   // A doctor since archived still shows on the visits they saw.
   const doctorGone = visit?.doctor_id && !doctors.some((d) => d.id === visit.doctor_id) ? { id: visit.doctor_id, name: visit.doctor_name ?? "Doctor" } : null;
@@ -341,6 +378,13 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
               </div>
             </div>
 
+            {api.sessions && services?.procedures && photoAccess.see && (
+              <section className="space-y-2">
+                <h2 className="font-semibold">Photos</h2>
+                <PhotoStrip api={api.sessions.photos} on="visit" recordId={visit.id} photos={packages.photos} onChanged={() => void packages.reload()} />
+              </section>
+            )}
+
             <div className="sticky bottom-20 z-10 -mx-4 -mb-4 flex flex-wrap items-center gap-2 rounded-b-lg border-t bg-card p-3 lg:bottom-0">
               {!readOnly && (
                 <Button onClick={() => void save()} disabled={busy || !dirty} className="bg-gradient-primary text-primary-foreground hover:opacity-90">
@@ -349,6 +393,9 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
               )}
               <Button variant="outline" onClick={() => void print("prescription")} disabled={busy}><Printer className="me-2 size-4" /> Prescription</Button>
               <Button variant="outline" onClick={() => void print("slip")} disabled={busy} title="A small slip with the order number, for the lab and pharmacy"><Ticket className="me-2 size-4" /> Order slip</Button>
+              {onQueue && queueState(visit) !== "seen" && (
+                <Button variant="outline" onClick={() => void next()} disabled={busy}><UserRoundCheck className="me-2 size-4" /> Done, next patient</Button>
+              )}
               {api.openTill && hospitalHasTill(currentShop) && hasPerm("pos", "view") && (visit.state === "not_billed" || visit.state === "part" || draft.lines.some((l) => !l.id && l.product_id)) && (
                 <Button variant="outline" onClick={() => void bill()} disabled={busy}><ScanBarcode className="me-2 size-4" /> Bill at the till</Button>
               )}
@@ -358,6 +405,10 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
                     <Button variant="ghost" size="icon" className="ms-auto" aria-label="More"><MoreHorizontal className="size-4" /></Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
+                    {api.admit && services?.admission_records && hasPerm("discharge", "create") && visit.status !== "cancelled" && (
+                      <DropdownMenuItem onClick={() => void leave(() => api.admit!(visit.patient.id, visit.id))}><BedDouble className="me-2 size-4" /> Admit this patient</DropdownMenuItem>
+                    )}
+                    {onQueue && queueState(visit) !== "waiting" && <DropdownMenuItem onClick={() => void leave(() => void wait())}><Hourglass className="me-2 size-4" /> Back to the waiting list</DropdownMenuItem>}
                     {visit.status === "open" && <DropdownMenuItem onClick={() => void setStatus("closed")}><CheckCircle2 className="me-2 size-4" /> Close, nothing more to give</DropdownMenuItem>}
                     {visit.status === "open" && visit.bills.length === 0 && <DropdownMenuItem onClick={() => void setStatus("cancelled")}><Ban className="me-2 size-4" /> Cancel this order</DropdownMenuItem>}
                     {visit.status !== "open" && <DropdownMenuItem onClick={() => void setStatus("open")}><RotateCcw className="me-2 size-4" /> Reopen</DropdownMenuItem>}
@@ -374,13 +425,23 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
           </Card>
         )}
 
-        <Card className="overflow-hidden shadow-card xl:sticky xl:top-4 xl:max-h-[calc(100vh-7rem)] xl:overflow-y-auto">
+        <div className="space-y-4 xl:sticky xl:top-4 xl:max-h-[calc(100vh-7rem)] xl:overflow-y-auto">
+        {api.sessions && packages.packs.length > 0 && (
+          <Card className="overflow-hidden shadow-card">
+            <h2 className="border-b px-3 py-2 font-semibold">Session packages</h2>
+            <PatientPackages api={api.sessions} packs={packages.packs} photos={packages.photos}
+              visitId={visit && visit.status !== "cancelled" ? visit.id : null}
+              onChanged={() => { void packages.reload(); if (!dirty) void load(); }} />
+          </Card>
+        )}
+        <Card className="overflow-hidden shadow-card">
           {record ? (
             <PatientHistory record={record} currentVisitId={visit?.id} currency={currency}
               onReuse={visit && !readOnly ? reuse : undefined}
               onOpen={(id) => void leave(() => onOpen(id))} />
           ) : <div className="p-8 text-center text-sm text-muted-foreground">Loading history…</div>}
         </Card>
+        </div>
       </div>
       {dialog}
     </div>
