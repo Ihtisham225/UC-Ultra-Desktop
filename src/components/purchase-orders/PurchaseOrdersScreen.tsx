@@ -1,3 +1,4 @@
+
 /**
  * Purchase orders — list, create/edit, print or WhatsApp to the supplier (with
  * or without prices), and "Convert to purchase" once the goods arrive. Nothing
@@ -11,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { RowActions } from "@/components/RowActions";
-import { ArrowRightLeft, Ban, ClipboardList, Loader2, Pencil, Plus, Printer, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, Ban, ClipboardList, Loader2, Pencil, Plus, Printer, RotateCcw, Search, Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -22,6 +23,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { PartySelect } from "@/components/PartySelect";
+import { SuggestOrderDialog } from "@/components/purchase-orders/SuggestOrderDialog";
 import { DateInput } from "@/components/DateInput";
 import { OrderSlipDialog } from "@/components/OrderSlipDialog";
 import { CatalogFilterBar, useCatalogFilter } from "@/components/reports/CatalogFilterBar";
@@ -74,11 +76,13 @@ export function PurchaseOrdersScreen({
   api,
   shop,
   canDelete,
+  canCreate = true,
   onConvert,
 }: {
   api: PurchaseOrdersApi;
   shop: OrderSlipShop;
   canDelete: boolean;
+  canCreate?: boolean;
   /** Open this app's purchase form filled from the order. */
   onConvert: (order: PurchaseOrderDto) => void;
 }) {
@@ -93,6 +97,7 @@ export function PurchaseOrdersScreen({
   const pickable = useMemo(() => products.filter((p) => catalogFilter.match(p)), [products, catalogFilter.match]);
   const showCatalogFilter = catalogFilter.options.categories.length > 0 || catalogFilter.options.brands.length > 0;
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [slip, setSlip] = useState<OrderSlipDto | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -248,7 +253,7 @@ export function PurchaseOrdersScreen({
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0 flex-1 basis-80">
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <ClipboardList className="size-6 text-primary" /> Purchase orders
           </h1>
@@ -257,9 +262,14 @@ export function PurchaseOrdersScreen({
             arrive, convert it into a purchase.
           </p>
         </div>
-        <Button onClick={openNew} className="bg-gradient-primary text-primary-foreground hover:opacity-90">
-          <Plus className="size-4 mr-1.5" /> New purchase order
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {api.suggest && canCreate && (
+            <Button variant="outline" onClick={() => setSuggesting(true)}><Sparkles className="size-4 me-1.5" /> Suggest an order</Button>
+          )}
+          <Button onClick={openNew} className="bg-gradient-primary text-primary-foreground hover:opacity-90">
+            <Plus className="size-4 mr-1.5" /> New purchase order
+          </Button>
+        </div>
       </div>
 
       <div className="flex gap-1 p-1 bg-muted rounded-lg w-fit">
@@ -316,6 +326,8 @@ export function PurchaseOrdersScreen({
           </ul>
         )}
       </Card>
+
+      {suggesting && <SuggestOrderDialog api={api} currency={cur} onClose={(made) => { setSuggesting(false); if (made) { if (filter === "open") void load(); else setFilter("open"); } }} />}
 
       <Dialog open={!!draft} onOpenChange={(o) => { if (!o && !saving) setDraft(null); }}>
         <DialogContent className="sm:max-w-4xl max-h-[92vh] overflow-y-auto">

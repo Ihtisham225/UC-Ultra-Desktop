@@ -63,6 +63,9 @@ export const SYNC_TABLES = [
   // online action, but a made-to-order sale needs them offline. Pruned by the
   // server's live ids, since a save replaces every line.
   'product_recipe_lines',
+  // A customer's own prices (wholesale shops). Pull-only: edited through an
+  // online action, but the till must charge them with no connection.
+  'customer_prices',
   // Cafe batches. Pull-only (made on the online Production page); the P&L
   // costs a batch-made item from its runs, so they're needed offline.
   'production_runs',

@@ -19,6 +19,9 @@ import { syncNow } from "@/lib/syncEngine";
 import { useAppNav } from "@/hooks/useAppNav";
 import type { NavOrder } from "@/lib/nav-order";
 import { useShop } from "@/contexts/ShopContext";
+import { RaastQrCard } from "@/components/RaastQrCard";
+import { ReminderSettings } from "@/components/ReminderSettings";
+import { SHOP_FEATURES, featuresOf, type ShopFeatures } from "@/lib/shop-features";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -89,6 +92,12 @@ const numberingApi: NumberingApi = {
   lock: (seq, input) => rpc<{ ok: boolean; error?: string }>("lockNumberingAction", seq, input),
 };
 
+type RemindersApi = Parameters<typeof ReminderSettings>[0]["api"];
+const remindersApi: RemindersApi = {
+  load: (...a) => rpc("loadReminderSettingsAction", ...a),
+  save: (...a) => rpc("saveReminderSettingsAction", ...a),
+};
+
 export default function Settings() {
   usePageMeta({ title: "Shop Settings — UCU", description: "Configure your shop name, logo, currency, tax and receipt details.", path: "/settings" });
   const { t } = useTranslation();
@@ -123,6 +132,7 @@ export default function Settings() {
   const [chequesOn, setChequesOn] = useState(false);
   const [chequeDays, setChequeDays] = useState("10");
   const [daybookOn, setDaybookOn] = useState(false);
+  const [extra, setExtra] = useState<ShopFeatures>(featuresOf(null));
   const [priceByMarkup, setPriceByMarkup] = useState(false);
   const [salesmenOn, setSalesmenOn] = useState(false);
   const [discountPrices, setDiscountPrices] = useState(false);
@@ -186,6 +196,7 @@ export default function Settings() {
       setChequesOn(!!currentShop.cheques_enabled);
       setChequeDays(String(currentShop.cheque_reminder_days ?? 10));
       setDaybookOn(!!currentShop.daybook_enabled);
+      setExtra(featuresOf(currentShop.extra_features));
       setPriceByMarkup(!!currentShop.price_by_markup);
       setSalesmenOn(!!currentShop.salesmen_enabled);
       setDiscountPrices(!!currentShop.discount_prices_enabled);
@@ -279,6 +290,7 @@ export default function Settings() {
         cheques_enabled: chequesOn,
         cheque_reminder_days: Math.min(90, Math.max(0, parseInt(chequeDays, 10) || 0)),
         daybook_enabled: daybookOn,
+        extra_features: extra,
         price_by_markup: priceByMarkup,
         salesmen_enabled: salesmenOn,
         discount_prices_enabled: discountPrices,
@@ -802,6 +814,15 @@ export default function Settings() {
                   catches up has this problem. It just defaults on for oil shops,
                   where it's the norm rather than the exception.
                 */}
+                {featureShown("extras") && SHOP_FEATURES.map((f) => (
+                  <div key={f.key} className="flex items-center justify-between gap-4 rounded-lg border p-3">
+                    <div>
+                      <Label htmlFor={`feature-${f.key}`}>{f.label}</Label>
+                      <p className="text-xs text-muted-foreground mt-0.5">{f.help}</p>
+                    </div>
+                    <Switch id={`feature-${f.key}`} checked={extra[f.key]} onCheckedChange={(on) => setExtra((x) => ({ ...x, [f.key]: on }))} disabled={!canEditShop} />
+                  </div>
+                ))}
                 {featureShown("negative_stock") && (
                 <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
                   <div>
@@ -1115,6 +1136,16 @@ export default function Settings() {
                 </div>
               )}
               </div>
+              {currentShop && (
+                <div className="mt-6">
+                  <RaastQrCard key={currentShop.id} value={currentShop.raast_qr ?? null} currency={currentShop.currency} disabled={!canEditShop}
+                    onSave={async (v) => {
+                      const r = await rpc<{ ok: boolean; error?: string }>("saveRaastQrAction", v);
+                      if (r.ok) await refreshShops().catch(() => {});
+                      return r.ok ? { ok: true as const } : { ok: false as const, error: r.error ?? "Could not save" };
+                    }} />
+                </div>
+              )}
             </TabsContent>
             {currentShop && (
               <TabsContent value="return" className="mt-0">
@@ -1192,6 +1223,7 @@ export default function Settings() {
             </div>
             {canEditShop && <Button disabled={busy} onClick={saveNotifications} className="bg-gradient-primary text-primary-foreground hover:opacity-90">{t("settings.notifications.saveNotifications")}</Button>}
           </Card>
+          {!isHandicraft(currentShop) && <div className="mt-6"><ReminderSettings key={currentShop?.id} api={remindersApi} currency={currentShop?.currency ?? "PKR"} disabled={!canEditShop} /></div>}
         </TabsContent>
 
         <TabsContent value="processes">

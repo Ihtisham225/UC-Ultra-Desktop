@@ -64,13 +64,14 @@ export interface ProductionApi {
  * Decimals) or typed.
  */
 export function productionCostLinesOf(
-  runs: { product_id: string; quantity: number | string; total_cost: number | string }[],
-): { product_id: string; variant_id: null; quantity: number; unit_cost: number; expense_amount: number }[] {
+  runs: { product_id: string; variant_id?: string | null; quantity: number | string; total_cost: number | string }[],
+): { product_id: string; variant_id: string | null; quantity: number; unit_cost: number; expense_amount: number }[] {
   return runs
     .filter((r) => Number(r.quantity) > 0)
     .map((r) => ({
       product_id: r.product_id,
-      variant_id: null,
+      // Set only on goods received from another branch, which can be one size.
+      variant_id: r.variant_id ?? null,
       quantity: Number(r.quantity),
       unit_cost: Number(r.total_cost) / Number(r.quantity),
       expense_amount: 0,

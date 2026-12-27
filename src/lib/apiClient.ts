@@ -176,6 +176,12 @@ export interface DeviceShop {
   raw_materials_enabled?: boolean;
   /** Product form: selling price = latest purchase cost + markup %. */
   price_by_markup?: boolean;
+  /** Settings → Features (lib/shop-features): read with featuresOf / hasFeature. Missing = all off. */
+  extra_features?: import("@/lib/shop-features").ShopFeatures;
+  /** The shop's own bank QR for its bills (lib/raast-qr); null = none. */
+  raast_qr?: import("@/lib/raast-qr").RaastQrSettings | null;
+  /** The signed-in person owns this store. */
+  is_owner?: boolean;
   /** Bills are credited to a salesman, who may earn commission (lib/commission). Missing = off. */
   salesmen_enabled?: boolean;
   /** Order numbers were set for good (Settings → Shop → Numbering). */

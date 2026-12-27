@@ -21,6 +21,8 @@ import { OtherPaperButton } from "@/components/OtherPaperButton";
 import { printReceipt, printRollSlip } from "@/lib/print-receipt";
 import type { ReceiptPaperSize } from "@/lib/receipt-paper";
 import { receiptLedger } from "@/lib/receipt-ledger";
+import { qrSvg } from "@/lib/qr-svg";
+import { raastForBill, type RaastQrSettings } from "@/lib/raast-qr";
 import { matchPosShortcut, shortcutLabel } from "@/lib/pos-shortcuts";
 import { useIsMac } from "@/hooks/useIsMac";
 import { fmtDateTime } from "@/lib/date-format";
@@ -67,6 +69,9 @@ interface ReceiptGateSale {
 }
 const ledgerFor = (sale: ReceiptGateSale) =>
   sale.shop?.show_previous_balance_on_receipt ? receiptLedger(sale) : null;
+/** The shop's bank QR, on a bill with something left to pay (lib/raast-qr). */
+const payQrFor = (sale: { shop?: { raast_qr?: RaastQrSettings | null } | null; balance_due?: number | string | null }): string | null =>
+  raastForBill(sale.shop?.raast_qr, Number(sale.balance_due ?? 0));
 const noteFor = (sale: ReceiptGateSale): string | null =>
   sale.shop?.show_notes_on_receipt && typeof sale.notes === "string" && sale.notes.trim()
     ? sale.notes.trim()
@@ -225,6 +230,7 @@ export const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: {
 
   const ledger = ledgerFor(sale);
   const note = noteFor(sale);
+  const payQr = payQrFor(sale);
   const summaryRows = [
     ...(returnTotals
       ? [
@@ -451,6 +457,8 @@ export const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: {
 
         <div class="sums">${summaryRows}</div>
 
+        ${payQr ? `<div class="rule"></div><div class="center small" style="page-break-inside:avoid;"><div style="margin-bottom:4px;">Scan to pay ${escapeHtml(formatMoney(sale.balance_due, currency))}</div>${qrSvg(payQr)}${sale.shop?.raast_qr?.label ? `<div>${escapeHtml(sale.shop.raast_qr.label)}</div>` : ""}</div>` : ""}
+
         ${sale.shop?.receipt_footer ? `<div class="rule foot"></div><div class="center small note">${withLineBreaks(sale.shop.receipt_footer)}</div>` : ""}
 
         ${withTerms && sale.shop?.receipt_terms ? `<div class="rule"></div><div class="terms">${termsToPrintHtml(sale.shop.receipt_terms)}</div>` : ""}
@@ -488,6 +496,7 @@ export const ReceiptPaper = ({
   const terms: string = sale.shop?.receipt_terms ?? "";
   const ledger = ledgerFor(sale);
   const note = noteFor(sale);
+  const payQr = payQrFor(sale);
   // Solid rules print crisper than dashed on a thermal head; the preview
   // mirrors the printed slip so what the cashier sees is what comes out.
   const dashed = "border-t border-black my-2";
@@ -722,6 +731,17 @@ export const ReceiptPaper = ({
         <>
           <div className={dashed} />
           <div className="text-[11px] whitespace-pre-line break-words">Note: {note}</div>
+        </>
+      )}
+
+      {payQr && (
+        <>
+          <div className={dashed} />
+          <div className="text-center text-[11px] space-y-1">
+            <div>Scan to pay {formatMoney(sale.balance_due, cur)}</div>
+            <div dangerouslySetInnerHTML={{ __html: qrSvg(payQr) }} />
+            {sale.shop?.raast_qr?.label && <div>{sale.shop.raast_qr.label}</div>}
+          </div>
         </>
       )}
 

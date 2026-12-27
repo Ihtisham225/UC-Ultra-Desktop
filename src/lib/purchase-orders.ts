@@ -4,6 +4,7 @@
  * ⚠️ COPIED verbatim to the desktop (`src/lib/purchase-orders.ts`).
  */
 import type { OrderSlipDto } from "@/lib/order-slip";
+import type { ReorderRow } from "@/lib/reorder";
 
 export type PurchaseOrderStatus = "open" | "received" | "cancelled";
 
@@ -81,6 +82,8 @@ export interface PurchaseOrdersApi {
   save: (id: string | null, input: PurchaseOrderInput) => Promise<Result<{ order: PurchaseOrderDto }>>;
   setStatus: (id: string, status: "open" | "cancelled") => Promise<Result>;
   remove: (id: string) => Promise<Result>;
+  /** What to order, from how fast things sell (lib/reorder). */
+  suggest?: (days: number) => Promise<ReorderRow[]>;
   slip: (id: string) => Promise<OrderSlipDto | null>;
   formData: () => Promise<{
     suppliers: PoSupplierOption[];

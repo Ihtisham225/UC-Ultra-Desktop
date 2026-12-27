@@ -9,6 +9,8 @@ import { formatQty } from "@/lib/format";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useShop } from "@/contexts/ShopContext";
+import { hasFeature } from "@/lib/shop-features";
+import { validWholesale } from "@/lib/price-levels";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -470,6 +472,9 @@ export default function Products() {
       // A plain column, so it rides the product row offline. Carried through
       // while the shop's switch is off, so turning it off never wipes it.
       discounted_price: validDiscounted(Number(editing.price) || 0, typedDiscount),
+      // Plain columns too; only shops that use them write them (lib/shop-features).
+      ...(hasFeature(currentShop, "wholesale") ? { wholesale_price: validWholesale(Number(editing.price) || 0, (editing as { wholesale_price?: number | null }).wholesale_price) } : {}),
+      ...(hasFeature(currentShop, "repairs") ? { warranty_days: (editing as { warranty_days?: number | null }).warranty_days || null } : {}),
       // "Sold at the till" — a plain column, so it rides the product row offline.
       ...(cafe ? { is_sellable: editing.is_sellable !== false } : {}),
       ...(typedCost && !currentShop.price_by_markup

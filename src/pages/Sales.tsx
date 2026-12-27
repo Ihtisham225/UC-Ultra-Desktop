@@ -1,12 +1,13 @@
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { orderNumberLabel } from "@/lib/format";
 import { useEffect, useMemo, useState } from "react";
 import { useLandingParams } from "@/hooks/useLandingParams";
 import { useTranslation } from "react-i18next";
 import { useShop } from "@/contexts/ShopContext";
+import { hasFeature } from "@/lib/shop-features";
 import { Card } from "@/components/ui/card";
 import { RowActions } from "@/components/RowActions";
-import { Plus, Receipt as ReceiptIcon, ChevronRight, Eye, Undo2, Trash2, Pencil, Truck, Search, X, Lock } from "lucide-react";
+import { Plus, Receipt as ReceiptIcon, ChevronRight, Eye, Undo2, Trash2, Pencil, Truck, Search, X, Lock, CalendarClock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -148,6 +149,7 @@ export default function Sales() {
   usePageMeta({ title: "Sales History — UCU", description: "Browse past sales, view receipts, filter by date and export to CSV.", path: "/sales" });
   const { t } = useTranslation();
   const { currentShop, role, hasPerm } = useShop();
+  const navigate = useNavigate();
   const formatMoney = useFormatMoney();
   const canReturn = hasPerm("returns", "create");
   // Correcting a mistyped bill is a manager's job, same as voiding a purchase.
@@ -656,6 +658,8 @@ export default function Sales() {
                         // A returned bill can't be edited — the refund was recorded against these exact lines.
                         { label: "Edit bill", icon: Pencil, onClick: () => openEdit(s.id), hidden: !(canEdit && s.returnStatus === "none") },
                         { label: t("sales.processReturn"), icon: Undo2, onClick: () => setReturnSaleId(s.id), hidden: !(canReturn && s.returnStatus !== "full") },
+                        // The page finds the bill's ledger row itself, and says so when nothing is left to pay.
+                        { label: "Put on instalments", icon: CalendarClock, onClick: () => navigate(`/instalments?sale=${s.id}`), hidden: !(hasFeature(currentShop, "instalments") && hasPerm("instalments", "create") && (s.balance_due ?? 0) > 0.009) },
                         { label: "Delivery order (truck pass)", icon: Truck, onClick: () => setDeliveryFor({ id: s.id, number: s.receipt_number ?? null }) },
                         { label: t("sales.deleteSale"), icon: Trash2, onClick: () => deleteSale(s.id), destructive: true, hidden: !canDelete },
                       ]}

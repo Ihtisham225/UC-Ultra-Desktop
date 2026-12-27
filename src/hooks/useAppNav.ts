@@ -1,3 +1,4 @@
+
 import { isCafe, usesRawMaterials } from "@/lib/cafe";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,6 +10,7 @@ import { hospitalHasTill, servicesFor } from "@/lib/hospital-services";
 import { isOil } from "@/lib/oil";
 import { isLabEnabled } from "@/lib/lab";
 import { navPages, newActions, type NavContext } from "@/lib/app-nav";
+import { featuresOf } from "@/lib/shop-features";
 import { orderedNav } from "@/lib/nav-order";
 
 /**
@@ -17,7 +19,8 @@ import { orderedNav } from "@/lib/nav-order";
  */
 export function useAppNav() {
   const { t, i18n } = useTranslation();
-  const { currentShop, role, hasPerm } = useShop();
+  const { shops, currentShop, role, hasPerm } = useShop();
+  const ownsBranches = shops.filter((s) => s.is_owner).length > 1;
   const perms = usePermissions();
 
   return useMemo(() => {
@@ -39,6 +42,8 @@ export function useAppNav() {
       chequesEnabled: !!currentShop?.cheques_enabled,
       daybookEnabled: !!currentShop?.daybook_enabled,
       onlineStore: !!currentShop?.online_store,
+      extra: featuresOf(currentShop?.extra_features),
+      ownsBranches,
       myEarnings: !!currentShop?.my_earnings,
       perms,
     };
@@ -46,5 +51,5 @@ export function useAppNav() {
     return { pages, groups: orderedNav(pages, currentShop?.nav_order ?? null), actions: newActions(ctx) };
     // `perms` is rebuilt every render from `role`, and the language decides the labels.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, i18n.language, currentShop, role, hasPerm]);
+  }, [t, i18n.language, currentShop, role, hasPerm, ownsBranches]);
 }

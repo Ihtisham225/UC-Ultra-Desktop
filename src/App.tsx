@@ -67,6 +67,13 @@ const Settings = lazy(() => import("./pages/Settings"));
 const Staff = lazy(() => import("./pages/Staff"));
 const Purchases = lazy(() => import("./pages/Purchases"));
 const DeliveryOrders = lazy(() => import("./pages/DeliveryOrders"));
+const TillClosing = lazy(() => import("./pages/TillClosing"));
+const Instalments = lazy(() => import("./pages/Instalments"));
+const Quotations = lazy(() => import("./pages/Quotations"));
+const StockCounts = lazy(() => import("./pages/StockCounts"));
+const Transfers = lazy(() => import("./pages/Transfers"));
+const Repairs = lazy(() => import("./pages/Repairs"));
+const AllBranches = lazy(() => import("./pages/AllBranches"));
 const PurchaseOrders = lazy(() => import("./pages/PurchaseOrders"));
 const MaterialPurchases = lazy(() => import("./pages/MaterialPurchases"));
 const Daybook = lazy(() => import("./pages/Daybook"));
@@ -234,6 +241,13 @@ const App = () => {
               <Route path="/raw-materials" element={<SubShell><RequireRole roles={["owner", "manager"]}><RawMaterials /></RequireRole></SubShell>} />
               <Route path="/write-offs" element={<SubShell><RequireRole roles={["owner", "manager"]}><WriteOffs /></RequireRole></SubShell>} />
               <Route path="/delivery-orders" element={<SubShell><DeliveryOrders /></SubShell>} />
+              <Route path="/till-closing" element={<SubShell><TillClosing /></SubShell>} />
+              <Route path="/instalments" element={<SubShell><Instalments /></SubShell>} />
+              <Route path="/quotations" element={<SubShell><Quotations /></SubShell>} />
+              <Route path="/stock-counts" element={<SubShell><StockCounts /></SubShell>} />
+              <Route path="/transfers" element={<SubShell><Transfers /></SubShell>} />
+              <Route path="/repairs" element={<SubShell><Repairs /></SubShell>} />
+              <Route path="/branches" element={<SubShell><RequireRole roles={["owner"]}><AllBranches /></RequireRole></SubShell>} />
               <Route path="/sales" element={<SubShell><Sales /></SubShell>} />
               <Route path="/returns" element={<SubShell><Returns /></SubShell>} />
               <Route path="/returns/new" element={<SubShell><NewReturn /></SubShell>} />

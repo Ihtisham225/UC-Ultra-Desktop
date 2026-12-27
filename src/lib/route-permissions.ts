@@ -9,6 +9,8 @@
 const ROUTES: [string, string][] = [
   ["/pos", "pos"], ["/sales", "sales"], ["/returns", "returns"], ["/returns/new", "returns"],
   ["/customers", "customers"], ["/online-orders", "online_orders"], ["/delivery-orders", "delivery_orders"],
+  ["/quotations", "quotations"], ["/repairs", "repairs"], ["/instalments", "instalments"], ["/till-closing", "till_closing"],
+  ["/stock-counts", "stock_counts"], ["/transfers", "stock_transfers"],
   ["/oil-changes", "vehicles"], ["/vehicles", "vehicles"],
   ["/lab", "lab"], ["/lab-results", "lab"], ["/patients", "lab"],
   ["/products", "products"], ["/categories", "categories"], ["/brands", "brands"], ["/inventory", "inventory"],
