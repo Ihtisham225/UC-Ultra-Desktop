@@ -189,3 +189,65 @@ jobs:
           shopt -s nullglob
           gh release create "${{ github.ref_name }}" --title "${{ github.ref_name }}" --generate-notes || true
           gh release upload "${{ github.ref_name }}" release/*.exe release/*.blockmap release/latest.yml --clobber
+
+  # A Windows installer to try on one till BEFORE a release. Actions → Build &
+  # Release → Run workflow, on any branch; download it from the run's page.
+  #
+  # ⚠️ It must never publish: installed tills update themselves from the newest
+  # GitHub release. No tag, no release, and a token that can only read.
+  test-win:
+    runs-on: windows-latest
+    if: github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      # One patch above the newest release, marked beta: 2.0.131 → 2.0.132-beta.7.
+      # Above it, so the till doesn't "update" back to the old version while
+      # it's being tried; below 2.0.132, so it moves to that by itself.
+      # ⚠️ Keep the word "beta": electron-updater treats any other word as its
+      # own channel, and that till would never see a normal release again.
+      - name: Give it a test version
+        shell: bash
+        run: |
+          set -euo pipefail
+          LAST=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          NEXT="${LAST%.*}.$(( ${LAST##*.} + 1 ))-beta.${{ github.run_number }}"
+          GITHUB_REF_NAME="v$NEXT" node .github/scripts/version-from-tag.mjs
+          echo "Test installer **$NEXT**, from \`${{ github.ref_name }}\`. It uses the LIVE server, and replaces the app already on that PC." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build & package (Windows)
+        shell: bash
+        # Signed exactly as a release is; see build-win for why empty values
+        # must stay undefined.
+        run: |
+          if [ -n "$CERT_B64" ]; then
+            export WIN_CSC_LINK="$CERT_B64"
+            export WIN_CSC_KEY_PASSWORD="$CERT_PASSWORD"
+          fi
+          npm run build
+          npx electron-builder --win nsis --x64 --publish never -c.detectUpdateChannel=false
+        env:
+          CERT_B64: ${{ secrets.WIN_CSC_LINK }}
+          CERT_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_PROJECT_ID: ${{ secrets.VITE_SUPABASE_PROJECT_ID }}
+
+      # Kept 3 days: Actions storage is small.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UC-Ultra-test-installer
+          path: release/*-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
