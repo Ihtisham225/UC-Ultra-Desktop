@@ -14,6 +14,8 @@ interface RecipeLineRow { product_id: string; ingredient_id: string; quantity: n
 interface UnitRow { id: string; product_id: string; name: string; factor: number | string; sort_order?: number }
 interface VariantRow { id: string; product_id: string; name: string; sku: string | null; barcode: string | null; price_override: number | string | null; stock: number | string; is_active?: boolean; sort_order?: number; imei1?: string | null; imei2?: string | null }
 
+const num = (v: number | string | null | undefined): number | null => (v == null ? null : Number(v))
+
 /**
  * POS product feed, backed by the two-way sync store (localDb `records`).
  * The sync engine pulls products/product_variants from the backend in the
@@ -129,6 +131,9 @@ export function useOfflineProducts(shopId: string | undefined, discountsOn = fal
         } : {}),
         // A deal / combo (cafe recipes) — marked on the till's card.
         is_deal: (p as { recipe_mode?: string | null }).recipe_mode === "deal",
+        // Cloth shops: a suit's price and metres (lib/cloth).
+        suit_price: num((p as { suit_price?: number | string | null }).suit_price),
+        suit_meters: num((p as { suit_meters?: number | string | null }).suit_meters),
         // Photo / colour (Settings → Shop); the till shows them only while the switch is on.
         image_url: (p as { image_url?: string | null }).image_url ?? null,
         color: (p as { color?: string | null }).color ?? null,

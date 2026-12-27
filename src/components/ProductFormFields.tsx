@@ -28,6 +28,8 @@ import { formatMoney } from "@/lib/format";
 import { costBaseFor, markupFromPrice, priceFromMarkup, type PurchaseCosts } from "@/lib/purchase-costs";
 import { offLabel, offPercent } from "@/lib/discount";
 import { hasFeature } from "@/lib/shop-features";
+import { isCloth, soldByLength } from "@/lib/cloth";
+import { ClothPriceFields } from "@/components/ClothPriceFields";
 
 /**
  * Shape the shared fields read/write. Deliberately loose so both the Products
@@ -42,6 +44,9 @@ export interface ProductFormValue {
   discounted_price?: number | null;
   /** Wholesale shops: what a wholesale customer pays (lib/price-levels). */
   wholesale_price?: number | null;
+  /** Cloth shops: the price of one suit and the metres in it (lib/cloth). */
+  suit_price?: number | null;
+  suit_meters?: number | null;
   /** Repair shops: days of warranty from the sale. */
   warranty_days?: number | null;
   /** Price-by-markup shops: the % on the current cost. */
@@ -176,6 +181,10 @@ export function ProductFormFields<T extends ProductFormValue>({
   // and the variants section don't apply to them.
   const isService = !!value.is_service;
   const isLabTest = !!value.is_lab_test;
+  // Cloth is priced by the metre and by the suit; buttons and thread are not.
+  const clothShop = isCloth(currentShop);
+  const unitText = value.unit ?? (clothShop ? "meter" : "pcs");
+  const clothPrices = clothShop && !isService && soldByLength(unitText);
 
   const set = (patch: Partial<ProductFormValue>) => onChange({ ...value, ...patch } as T);
 
@@ -401,8 +410,12 @@ export function ProductFormFields<T extends ProductFormValue>({
         </div>
       )}
 
-      <div className={`grid grid-cols-1 gap-3 ${isService ? "sm:grid-cols-1" : byMarkup ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
-        {!byMarkup && (
+      {clothPrices && (
+        <ClothPriceFields shop={currentShop} value={value} onChange={set} hideMeterPrice={byMarkup} />
+      )}
+
+      <div className={`grid grid-cols-1 gap-3 ${isService ? "sm:grid-cols-1" : byMarkup || clothPrices ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
+        {!byMarkup && !clothPrices && (
           <div className="space-y-1.5">
             <Label>{t("products.sellingPrice")} *</Label>
             <Input
@@ -425,7 +438,7 @@ export function ProductFormFields<T extends ProductFormValue>({
             <div className="space-y-1.5">
               <Label>{t("products.unit")}</Label>
               <Input
-                value={value.unit ?? "pcs"}
+                value={unitText}
                 list={isOilShop ? "unit-suggestions" : undefined}
                 onChange={(e) => set({ unit: e.target.value })}
               />

@@ -1,3 +1,4 @@
+import { Switch } from "@/components/ui/switch";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLandingParams } from "@/hooks/useLandingParams";
 import { useTranslation } from "react-i18next";
@@ -35,7 +36,7 @@ import { DateRangeFilter } from "@/components/DateRangeFilter";
 import { fmtDate } from "@/lib/date-format";
 
 
-interface Category { id: string; name: string; color: string; is_archived?: boolean; }
+interface Category { id: string; name: string; color: string; is_archived?: boolean; in_profit_loss?: boolean; }
 interface Expense {
   id: string;
   amount: number;
@@ -57,6 +58,7 @@ export default function Expenses() {
   // and by the import, but every trade has its own, so it has to be editable.
   const [catsOpen, setCatsOpen] = useState(false);
   const [newCat, setNewCat] = useState("");
+  const [newCatInProfit, setNewCatInProfit] = useState(true);
   const [catEditId, setCatEditId] = useState<string | null>(null);
   const [catEditName, setCatEditName] = useState("");
   const [catBusy, setCatBusy] = useState(false);
@@ -262,9 +264,10 @@ export default function Expenses() {
     if (!name) return;
     setCatBusy(true);
     try {
-      const res = await rpc<{ ok: boolean; error?: string }>("createExpenseCategoryAction", { name, color: "#6366f1" });
+      const res = await rpc<{ ok: boolean; error?: string }>("createExpenseCategoryAction", { name, color: "#6366f1", in_profit_loss: newCatInProfit });
       if (!res.ok) return toast.error(res.error ?? "Failed");
       setNewCat("");
+      setNewCatInProfit(true);
       await loadCategories();
       toast.success(t("common.saved"));
     } catch (e) {
@@ -292,6 +295,15 @@ export default function Expenses() {
     } finally {
       setCatBusy(false);
     }
+  };
+
+  const setCategoryInProfit = async (c: Category, on: boolean) => {
+    // Moves at once and goes back if the save is refused.
+    const put = (v: boolean) => setCategories((prev) => prev.map((x) => (x.id === c.id ? { ...x, in_profit_loss: v } : x)));
+    put(on);
+    const res = await rpc<{ ok: boolean; error?: string }>("setExpenseCategoryInProfitAction", c.id, on)
+      .catch(() => ({ ok: false, error: "Couldn't save. Check the connection." }));
+    if (!res.ok) { put(!on); toast.error(res.error ?? "Failed"); }
   };
 
   const toggleCategoryArchived = async (c: Category) => {
@@ -353,6 +365,13 @@ export default function Expenses() {
                 <Plus className="size-4 mr-1" /> Add
               </Button>
             </div>
+            <label className="flex items-center gap-2 pb-1 text-sm">
+              <Switch checked={newCatInProfit} onCheckedChange={setNewCatInProfit} data-enter-skip />
+              Subtract the new category from profit
+            </label>
+            <div className="flex justify-between gap-2 text-xs text-muted-foreground">
+              <span>Category</span><span>Subtract from profit &amp; loss</span>
+            </div>
             <div className="max-h-72 overflow-y-auto divide-y rounded-md border">
               {categories.length === 0 ? (
                 <p className="p-3 text-sm text-muted-foreground">No categories yet.</p>
@@ -379,6 +398,13 @@ export default function Expenses() {
                         {c.name}
                         {c.is_archived && <span className="ms-2 text-[10px] uppercase">Archived</span>}
                       </span>
+                      <span className="w-7 text-end text-xs text-muted-foreground">{c.in_profit_loss === false ? "No" : "Yes"}</span>
+                      <Switch
+                        checked={c.in_profit_loss !== false}
+                        onCheckedChange={(v) => void setCategoryInProfit(c, v)}
+                        aria-label={`Subtract ${c.name} from profit and loss`}
+                        data-enter-skip
+                      />
                       <Button
                         size="icon" variant="ghost"
                         onClick={() => { setCatEditId(c.id); setCatEditName(c.name); }}

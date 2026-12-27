@@ -30,6 +30,9 @@ export interface CachedProduct {
   /** Photo / colour to spot it by — only set while the shop has the switch on. */
   image_url?: string | null
   color?: string | null
+  /** Cloth shops: the price of one suit and its metres (lib/cloth). */
+  suit_price?: number | null
+  suit_meters?: number | null
   /** What stock is counted in — the unit a bare quantity means. */
   unit?: string | null
   /** Other units it can be billed in, e.g. a 4-litre bottle of a litre oil. */

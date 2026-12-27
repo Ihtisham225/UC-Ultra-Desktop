@@ -67,6 +67,14 @@ export function ProfitExplainer({ pnl, format, defaultOpen = false }: {
     },
   ];
 
+  if (pnl.expensesLeftOut) {
+    terms.push({
+      term: "Not counted in profit",
+      what: "Expenses under categories you set to stay out of profit & loss (Expenses → Categories). The money was spent and still shows in your accounts, but it is not taken off the profit above.",
+      sum: m(pnl.expensesLeftOut),
+    });
+  }
+
   return (
     <Card className="shadow-card p-0 overflow-hidden">
       <button

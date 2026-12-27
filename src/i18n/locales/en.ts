@@ -698,6 +698,7 @@ const en = {
       industry: "Industry",
       wholesale: "Whole Sale",
       accessories: "Accessories",
+      cloth: "Cloth / Fabrics (wholesale & retail)",
       handicraft: "Handicraft / Shawls",
       oil: "Oil Change / Lubricants",
       cafe: "Cafe, Restaurant and Fast Food",

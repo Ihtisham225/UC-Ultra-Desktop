@@ -11,6 +11,8 @@ import { toast } from "sonner";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { useShop } from "@/contexts/ShopContext";
 import { soldAs, formatUnitQty } from "@/lib/sale-units";
+import { PieceFields } from "@/components/pos/PieceFields";
+import { blankWholesale, clothKindFor, clothSettingsOf, draftOf, isCloth, metersOf, newClothLine, pieceColumns, soldByLength, type WholesaleDraft } from "@/lib/cloth";
 import { commissionTerms, type CommissionTerms } from "@/lib/commission";
 import { SalesmanPicker } from "@/components/SalesmanPicker";
 import { CustomerPicker, type CustomerLite } from "@/components/CustomerPicker";
@@ -28,6 +30,9 @@ export interface EditableProduct {
   unit: string | null;
   units: { id: string; name: string; factor: number }[];
   is_service?: boolean;
+  /** Cloth shops (lib/cloth). */
+  suit_price?: number | null;
+  suit_meters?: number | null;
   variants?: { id: string; name: string; price_override: number | null }[];
 }
 
@@ -63,6 +68,8 @@ interface Line {
    * the Returned section off the slip; Qty above is the net figure.
    */
   returned_quantity?: number | null;
+  /** Cloth sold by the metre: its taan and detail (lib/cloth). */
+  piece?: WholesaleDraft;
 }
 
 export interface EditableSale {
@@ -106,6 +113,8 @@ export interface EditableSale {
     imei1?: string | null;
     imei2?: string | null;
     returned_quantity?: number | null;
+    pieces?: number | null;
+    detail?: string | null;
   }>;
 }
 
@@ -177,6 +186,9 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
       : []),
   ];
   const [orderType, setOrderType] = useState<string>(NO_TYPE);
+  // Cloth shops: taan and detail on a wholesale line, suits on a retail bill.
+  const clothShop = isCloth(currentShop);
+  const clothSettings = clothSettingsOf(currentShop?.cloth_settings);
   const [salesmanId, setSalesmanId] = useState<string | null>(null);
   const [commissionOverride, setCommissionOverride] = useState<CommissionTerms | undefined>(undefined);
   const [oil, setOil] = useState<VehicleDraft>(blankVehicle);
@@ -203,6 +215,7 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
           imei2: it.imei2,
           amount: Number(it.line_total),
           returned_quantity: it.returned_quantity == null ? null : Number(it.returned_quantity),
+          ...(it.pieces || it.detail || (clothShop && !s.converted && soldByLength(it.unit_label)) ? { piece: draftOf(it) } : {}),
         };
       }),
     );
@@ -288,6 +301,8 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
   }, [products, search]);
 
   const addProduct = (p: EditableProduct) => {
+    const kind = clothKindFor(currentShop, orderType, p);
+    const cloth = kind ? newClothLine(kind, p, null, clothSettings) : null;
     setLines((prev) => [
       ...prev,
       {
@@ -299,6 +314,13 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
         unit_price: String(p.price),
         unit_label: p.unit ?? null,
         unit_factor: 1,
+        ...(cloth ? {
+          quantity: cloth.quantity > 0 ? String(cloth.quantity) : "",
+          unit_price: String(cloth.unit_price),
+          unit_label: cloth.unit_label ?? p.unit ?? null,
+          unit_factor: cloth.unit_factor,
+          ...(kind === "wholesale" ? { piece: { ...blankWholesale } } : {}),
+        } : {}),
       },
     ]);
     setSearch("");
@@ -356,6 +378,8 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
     if (!sale) return;
     const usable = lines.filter((l) => l.product_id && (num(l.quantity) > 0 || (l.returned_quantity ?? 0) > 0));
     if (usable.length === 0) return toast.error("A bill needs at least one line.");
+    const noMeters = lines.find((l) => l.piece && l.product_id && !usable.includes(l));
+    if (noMeters) return toast.error(`Enter the metres of ${noMeters.product_name}, or remove it`);
     setBusy(true);
     try {
       const result = await submit(sale.id, {
@@ -375,6 +399,7 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
           imei2: l.imei2 ?? null,
           ...(l.returned_quantity ? { returned_quantity: l.returned_quantity } : {}),
           ...(l.amount != null ? { line_total: l.amount } : {}),
+          ...pieceColumns({ cloth: l.piece ? "wholesale" : undefined, piece: l.piece }),
         })),
         discount: discountValue,
         tax_rate: taxRateOf(taxRate),
@@ -460,7 +485,7 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
                     <Input
                       type="number" step="0.01" min="0" inputMode="decimal" className="h-8"
                       value={l.quantity}
-                      onChange={(e) => patch(l.key, { quantity: e.target.value, amount: undefined })}
+                      onChange={(e) => patch(l.key, { quantity: e.target.value, amount: undefined, ...(l.piece ? { piece: { ...l.piece, meters: e.target.value, meters_auto: false } } : {}) })}
                     />
                   </div>
                   <div className="space-y-1">
@@ -510,6 +535,10 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
                     />
                   </div>
                 </div>
+                {l.piece && (
+                  <PieceFields value={l.piece} settings={clothSettings} name={l.product_name}
+                    onChange={(piece) => patch(l.key, { piece, ...(piece.meters !== l.piece!.meters ? { quantity: metersOf(piece) > 0 ? String(metersOf(piece)) : "", amount: undefined } : {}) })} />
+                )}
                 {l.unit_factor > 1 && (
                   <p className="text-[11px] text-muted-foreground">
                     = {formatUnitQty(num(l.quantity) * l.unit_factor)} {p?.unit || "pcs"} off stock
@@ -589,7 +618,7 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
           )}
           {sale && sale.order_type !== undefined && typeChoices.length > 0 && (
             <div className="space-y-1">
-              <Label className="text-xs">Order type</Label>
+              <Label className="text-xs">{clothShop ? "Till" : "Order type"}</Label>
               <Select value={orderType} onValueChange={setOrderType}>
                 <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                 <SelectContent>

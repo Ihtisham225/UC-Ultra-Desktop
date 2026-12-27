@@ -34,11 +34,20 @@ export const OIL_CHANGE_KEY = "oil_change";
  */
 export const REGULAR_KEY = "regular";
 
+/**
+ * A cloth shop's two tills (lib/cloth). Which till a bill was made at is its
+ * order type, and these are the only types such a shop has.
+ */
+export const WHOLESALE_TILL = "wholesale";
+export const RETAIL_TILL = "retail";
+
 const BUILT_IN: { key: string; label: string; hint: string }[] = [
   { key: "dine_in", label: "Dine-in", hint: "Eaten at the shop, with an optional table" },
   { key: "takeaway", label: "Take away", hint: "Packed for the customer to take" },
   { key: "delivery", label: "Delivery", hint: "Sent to the customer" },
   { key: "pickup", label: "Pick-up later", hint: "Ordered now, collected later" },
+  { key: WHOLESALE_TILL, label: "Wholesale", hint: "Sells by the taan and the metre, at a price per metre" },
+  { key: RETAIL_TILL, label: "Retail", hint: "The normal till: sells suits, at a price per suit" },
 ];
 
 export const ORDER_TYPE_HINTS: Record<string, string> = {
@@ -47,9 +56,11 @@ export const ORDER_TYPE_HINTS: Record<string, string> = {
   [OIL_CHANGE_KEY]: "Opens the vehicle form at the till; recorded in the oil-change register",
 };
 
-/** Dine-in is a cafe's — tables and a kitchen. No other store is offered it. */
+/** Dine-in is a cafe's — tables and a kitchen. A cloth shop has its two tills and nothing else. */
 const offeredTo = (key: string, storeType: string | null | undefined) =>
-  key === "dine_in" ? storeType === "cafe" : key === OIL_CHANGE_KEY ? storeType === "oil" : true;
+  storeType === "cloth" || key === WHOLESALE_TILL || key === RETAIL_TILL
+    ? storeType === "cloth" && (key === WHOLESALE_TILL || key === RETAIL_TILL)
+    : key === "dine_in" ? storeType === "cafe" : key === OIL_CHANGE_KEY ? storeType === "oil" : true;
 
 const MAX_CUSTOM = 10;
 const KEY = /^[a-z0-9_]{1,40}$/;
@@ -57,6 +68,7 @@ const KEY = /^[a-z0-9_]{1,40}$/;
 interface ShopLike {
   store_type?: string | null;
   order_types?: unknown;
+  cloth_settings?: unknown;
 }
 
 /**
@@ -67,6 +79,7 @@ interface ShopLike {
 function defaultEnabled(key: string, storeType: string | null | undefined): boolean {
   if (key === REGULAR_KEY) return true;
   if (key === OIL_CHANGE_KEY) return storeType === "oil";
+  if (storeType === "cloth") return true;
   if (storeType === "cafe") return key === "dine_in" || key === "takeaway" || key === "delivery";
   return false;
 }
@@ -106,6 +119,11 @@ export function orderTypeSettings(
       enabled: s && typeof s.enabled === "boolean" ? s.enabled : defaultEnabled(b.key, storeType),
     };
   });
+  if (storeType === "cloth") {
+    // A shop with both tills off could sell nothing.
+    if (!out.some((t) => t.enabled)) out.find((t) => t.key === RETAIL_TILL)!.enabled = true;
+    return out;
+  }
   let customs = 0;
   for (const [key, s] of byKey) {
     if (!key.startsWith("c_") || customs >= MAX_CUSTOM) continue;
@@ -124,7 +142,7 @@ export function tillOrderTypes(shop: ShopLike | null | undefined): OrderTypeSett
 
 /** Whether the till offers "Regular sale" (no type) — on unless the shop switched it off. */
 export function regularSaleEnabled(shop: ShopLike | null | undefined): boolean {
-  return orderTypeSettings(shop).find((t) => t.key === REGULAR_KEY)?.enabled !== false;
+  return orderTypeSettings(shop).find((t) => t.key === REGULAR_KEY)?.enabled ?? false;
 }
 
 /** What the till calls a sale with no type. */
@@ -169,10 +187,14 @@ export function orderTypeLabel(shop: ShopLike | null | undefined, key: unknown):
 /**
  * Which button the till starts on: Dine-in for a cafe, the oil change for an
  * oil shop (so the vehicle form is open, as it always was), else none — or the
- * first type when Regular sale is switched off.
+ * first type when Regular sale is switched off. A cloth shop picks its own.
  */
 export function defaultTillOrderType(shop: ShopLike | null | undefined): string | null {
   const types = tillOrderTypes(shop);
+  if (shop?.store_type === "cloth") {
+    const start = (shop.cloth_settings as { start_till?: unknown } | null | undefined)?.start_till === "wholesale" ? WHOLESALE_TILL : RETAIL_TILL;
+    return types.some((t) => t.key === start) ? start : types[0]?.key ?? null;
+  }
   for (const k of ["dine_in", OIL_CHANGE_KEY]) if (types.some((t) => t.key === k)) return k;
   return effectiveTillOrderType(shop, null);
 }

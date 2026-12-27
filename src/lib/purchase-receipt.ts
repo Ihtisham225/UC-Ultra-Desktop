@@ -24,7 +24,9 @@ export interface PurchaseSlip {
   created_at: string;
   /** The supplier, or a walk-in seller's typed name. */
   supplier: { name: string; phone: string | null } | null;
-  items: { product_name: string; quantity: number; unit_cost: number; line_total: number; expense_amount?: number }[];
+  items: { product_name: string; quantity: number; unit_cost: number; line_total: number; expense_amount?: number; /** "36 Taan · 36×16" (lib/cloth). */ note?: string | null }[];
+  /** A cloth shop's "36 Taan" and the metres in them. */
+  piece_totals?: { pieces: string; meters: string } | null;
   subtotal: number;
   tax: number;
   /** Tax on the whole bill, already inside `tax` (lib/purchase-tax). Older servers send none. */
@@ -103,11 +105,13 @@ export function buildPurchaseMessage(p: PurchaseSlip, money: Money, date: string
   if (p.supplier?.name) out.push(`Assalam-o-Alaikum ${p.supplier.name},`);
   out.push("", `*Purchase ${p.reference_number ?? ""}*`.trim(), date, "");
   for (const i of p.items) {
+    const name = [i.product_name, i.note].filter(Boolean).join(" · ");
     out.push(o.show_unit_cost
-      ? `${qtyText(i.quantity)} × ${i.product_name} @ ${m(i.unit_cost)} — ${m(i.line_total)}`
-      : `${qtyText(i.quantity)} × ${i.product_name} — ${m(i.line_total)}`);
+      ? `${qtyText(i.quantity)} × ${name} @ ${m(i.unit_cost)} — ${m(i.line_total)}`
+      : `${qtyText(i.quantity)} × ${name} — ${m(i.line_total)}`);
   }
   out.push("");
+  if (p.piece_totals) out.push(`${p.piece_totals.pieces} · ${p.piece_totals.meters} metres`);
   if (o.show_expenses && p.expenses_total > 0) out.push(`Expenses: ${m(p.expenses_total)}`);
   for (const t of purchaseTaxRows(p)) out.push(`${t.label}: ${m(t.amount)}`);
   out.push(`*Total: ${m(p.total)}*`, `Paid: ${m(p.paid)}`);
@@ -129,7 +133,7 @@ export function buildPurchasePrintHtml(p: PurchaseSlip, money: Money, date: stri
     `<div class="row ${cls}"><span>${esc(label)}</span><span class="v">${value}</span></div>`;
   const items = p.items
     .map((i) =>
-      `<tr><td class="d">${esc(i.product_name)}</td><td class="q">${esc(qtyText(i.quantity))}</td>` +
+      `<tr><td class="d">${esc(i.product_name)}${i.note ? `<div style="font-weight:400">${esc(i.note)}</div>` : ""}</td><td class="q">${esc(qtyText(i.quantity))}</td>` +
       (o.show_unit_cost ? `<td class="a">${m(i.unit_cost)}</td>` : "") +
       `<td class="a">${m(i.line_total)}</td></tr>`)
     .join("");

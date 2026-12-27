@@ -1,3 +1,4 @@
+import { clothSettingsOf, pieceNote, type ClothSettings } from "@/lib/cloth";
 import { Link, useNavigate } from "react-router-dom";
 import { orderNumberLabel } from "@/lib/format";
 import { useEffect, useMemo, useState } from "react";
@@ -60,10 +61,11 @@ import { fmtDateTime } from "@/lib/date-format";
  * eight litres it is stored as. A quantity of one is left off: "Oil Filter"
  * reads better than "Oil Filter ×1".
  */
-const lineSummary = (it: Sale["sale_items"][number]) => {
+const lineSummary = (it: Sale["sale_items"][number], cloth: ClothSettings) => {
   const sold = soldAs({ ...it, quantity: Number(it.quantity), unit_price: 0 });
   if (sold.quantity === 1 && !sold.unit) return it.product_name;
-  return `${it.product_name} \u00d7${formatSoldQuantity(sold)}`;
+  const taan = pieceNote(it, cloth, { always: true });
+  return `${it.product_name} \u00d7${formatSoldQuantity(sold)}${taan ? ` (${taan})` : ""}`;
 };
 
 /** yyyy-MM-dd for a local day. */
@@ -101,6 +103,9 @@ interface Sale {
     /** Set when the line was billed in a unit other than the product's own. */
     unit_label?: string | null;
     unit_factor?: number | null;
+    /** Cloth shops: taan and how they were measured (lib/cloth). */
+    pieces?: number | string | null;
+    detail?: string | null;
   }[];
   returnStatus: ReturnStatus;
 }
@@ -321,9 +326,10 @@ export default function Sales() {
     if (!sale) return;
     if (editProducts.length === 0) {
       try {
-        const rows = await rpc<Array<{ id: string; name: string; price: number; unit: string | null; units: { id: string; name: string; factor: number }[]; is_service?: boolean }>>("loadPosProductsAction");
+        const rows = await rpc<Array<{ id: string; name: string; price: number; unit: string | null; units: { id: string; name: string; factor: number }[]; is_service?: boolean; suit_price?: number | null; suit_meters?: number | null }>>("loadPosProductsAction");
         setEditProducts(rows.map((p) => ({
           id: p.id, name: p.name, price: p.price, unit: p.unit, units: p.units ?? [], is_service: p.is_service,
+          suit_price: p.suit_price, suit_meters: p.suit_meters,
         })));
       } catch { /* adding lines just won't offer suggestions */ }
     }
@@ -365,6 +371,8 @@ export default function Sales() {
         line_total: Number((it as { line_total?: number }).line_total ?? 0),
         unit_label: it.unit_label ?? null,
         unit_factor: it.unit_factor ?? null,
+        pieces: it.pieces == null ? null : Number(it.pieces),
+        detail: it.detail ?? null,
       })),
     });
   };
@@ -627,7 +635,7 @@ export default function Sales() {
                       </div>
                       {s.sale_items.length > 0 && (
                         <div className="text-xs text-foreground/80 mt-0.5 truncate">
-                          {s.sale_items.map(lineSummary).join(", ")}
+                          {s.sale_items.map((it) => lineSummary(it, clothSettingsOf(currentShop?.cloth_settings))).join(", ")}
                         </div>
                       )}
                       <div className="text-xs text-muted-foreground mt-0.5">

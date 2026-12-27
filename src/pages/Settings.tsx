@@ -43,6 +43,8 @@ import { JobProcessesSection } from "@/components/JobProcessesSection";
 import { isHandicraft } from "@/lib/handicraft";
 import { isHospital } from "@/lib/hospital";
 import { DEFAULT_HOSPITAL_SERVICES, hospitalServicesOf, type HospitalServices } from "@/lib/hospital-services";
+import { ClothSettingsCard } from "@/components/settings/ClothSettingsCard";
+import { clothSettingsOf, DEFAULT_CLOTH_SETTINGS, type ClothSettings } from "@/lib/cloth";
 import { ClinicSettingsCard } from "@/components/settings/ClinicSettingsCard";
 import { clinicSettingsOf, DEFAULT_CLINIC_SETTINGS, type ClinicSettings } from "@/lib/clinic-settings";
 import { HospitalServicesSettings } from "@/components/settings/HospitalServicesSettings";
@@ -136,6 +138,8 @@ export default function Settings() {
   const [chequeDays, setChequeDays] = useState("10");
   const [daybookOn, setDaybookOn] = useState(false);
   const [extra, setExtra] = useState<ShopFeatures>(featuresOf(null));
+  const [cloth, setCloth] = useState<ClothSettings>(DEFAULT_CLOTH_SETTINGS);
+  const [purchaseExpenses, setPurchaseExpenses] = useState(true);
   const [priceByMarkup, setPriceByMarkup] = useState(false);
   const [salesmenOn, setSalesmenOn] = useState(false);
   const [discountPrices, setDiscountPrices] = useState(false);
@@ -203,6 +207,8 @@ export default function Settings() {
       setDaybookOn(!!currentShop.daybook_enabled);
       setExtra(featuresOf(currentShop.extra_features));
       setPriceByMarkup(!!currentShop.price_by_markup);
+      setCloth(clothSettingsOf(currentShop.cloth_settings));
+      setPurchaseExpenses(currentShop.purchase_expenses_enabled !== false);
       setSalesmenOn(!!currentShop.salesmen_enabled);
       setDiscountPrices(!!currentShop.discount_prices_enabled);
       setProductLook(!!currentShop.product_look_enabled);
@@ -297,6 +303,8 @@ export default function Settings() {
         daybook_enabled: daybookOn,
         extra_features: extra,
         price_by_markup: priceByMarkup,
+        purchase_expenses_enabled: purchaseExpenses,
+        ...(storeType === "cloth" ? { cloth_settings: { ...cloth } } : {}),
         salesmen_enabled: salesmenOn,
         discount_prices_enabled: discountPrices,
         product_look_enabled: productLook,
@@ -775,7 +783,10 @@ export default function Settings() {
                     <Switch id="rawMaterials" checked={rawMaterials} onCheckedChange={setRawMaterials} disabled={!canEditShop} />
                   </div>
                 )}
-                {typesForForm && (
+                {storeType === "cloth" && typesForForm && (
+                  <ClothSettingsCard key={currentShop?.id} value={cloth} onChange={setCloth} tills={typesForForm} onTills={setOrderTypes} disabled={!canEditShop} />
+                )}
+                {typesForForm && storeType !== "cloth" && (
                   <div className="rounded-lg border p-3">
                     <OrderTypesSettings value={typesForForm} onChange={setOrderTypes} disabled={!canEditShop} />
                   </div>
@@ -886,6 +897,19 @@ export default function Settings() {
                       </p>
                     </div>
                     <Switch checked={daybookOn} onCheckedChange={setDaybookOn} disabled={!canEditShop} />
+                  </div>
+                )}
+                {storeType !== "handicraft" && (
+                  <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+                    <div>
+                      <Label>Expenses on purchases</Label>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Boxes on the purchase form for transport, loading and other charges. They are added to
+                        what the goods cost you, so profit counts them. Off: the boxes are hidden; purchases
+                        already saved with expenses keep them.
+                      </p>
+                    </div>
+                    <Switch checked={purchaseExpenses} onCheckedChange={setPurchaseExpenses} disabled={!canEditShop} aria-label="Expenses on purchases" />
                   </div>
                 )}
                 {storeType !== "handicraft" && featureShown("salesmen") && (
