@@ -1,3 +1,4 @@
+import { businessWords } from "@/lib/business-word";
 import { offLabel, offPercent, productSellingPrice, validDiscounted } from "@/lib/discount";
 import { printLabelHtml } from "@/lib/printThermal";
 import { BulkPriceDialog } from "@/components/BulkPriceDialog";
@@ -891,7 +892,7 @@ export default function Products() {
         )}
       </header>
 
-      <PageTip id="products.intro" title="Products are the heart of your shop">
+      <PageTip id="products.intro" title={`Products are the heart of your ${businessWords().one}`}>
         Every line here can be sold at POS. Set a <b>low-stock threshold</b> to get warned before you run out, add a <b>barcode</b> to scan
         at checkout, and use <b>variants</b> (size / color / flavor) when one product has several options. Tap <b>Import</b> to load a CSV.
       </PageTip>

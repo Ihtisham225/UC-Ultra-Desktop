@@ -1,3 +1,4 @@
+import { businessWords } from "@/lib/business-word";
 import { useCallback } from "react";
 import { ChequesScreen, type ChequeEdit } from "@/components/ChequesScreen";
 import type { ChequeCreate, ChequeLink, ChequeLinkOptions } from "@/lib/cheques";
@@ -57,7 +58,7 @@ export default function Cheques() {
   if (!currentShop?.cheques_enabled) {
     return (
       <div className="max-w-xl mx-auto text-center py-16 text-muted-foreground">
-        Cheques are switched off. Turn them on in Settings → Shop.
+        Cheques are switched off. Turn them on in Settings → {businessWords().tab}.
       </div>
     );
   }

@@ -6,6 +6,7 @@
  *
  * ⚠️ COPIED verbatim to the desktop app.
  */
+import { businessWords } from "@/lib/business-word";
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/lib/format";
@@ -214,7 +215,7 @@ export function ReturnLedgerNote({ toLedger, refund, owes, name, currency }: {
   if (owes === null) {
     return (
       <p className="text-xs text-muted-foreground">
-        Nothing leaves the till: the amount comes off what {name} owes, and anything beyond that is a balance the shop owes them.
+        Nothing leaves the till: the amount comes off what {name} owes, and anything beyond that is a balance the {businessWords().one} owes them.
       </p>
     );
   }
@@ -223,7 +224,7 @@ export function ReturnLedgerNote({ toLedger, refund, owes, name, currency }: {
     <p className="text-xs text-muted-foreground">
       Nothing leaves the till. {name} owes {formatMoney(owes, currency)} now
       {credit > 0
-        ? `; after this return they owe nothing and the shop owes them ${formatMoney(credit, currency)}.`
+        ? `; after this return they owe nothing and the ${businessWords().one} owes them ${formatMoney(credit, currency)}.`
         : `; after this return, ${formatMoney(stillOwes, currency)}.`}
     </p>
   );

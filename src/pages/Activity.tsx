@@ -1,3 +1,4 @@
+import { businessWords } from "@/lib/business-word";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Pagination } from "@/components/Pagination";
@@ -122,7 +123,7 @@ export default function Activity() {
             <ScrollText className="size-6 text-primary" /> Activity
           </h1>
           <p className="text-sm text-muted-foreground">
-            Everything that has happened in this store — who did it, and when.
+            Everything that has happened in this {businessWords().one} — who did it, and when.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={reset}>

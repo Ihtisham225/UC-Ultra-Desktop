@@ -7,12 +7,13 @@
  * its own `onSave`.
  */
 
+import { businessWords } from "@/lib/business-word";
 import { useState, type DragEvent } from "react";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, GripVertical, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { NAV_SECTION_LABEL, type NavSection } from "@/lib/app-nav";
+import { navSectionLabel, type NavSection } from "@/lib/app-nav";
 import { moveItem, navOrderFrom, type NavGroup, type NavOrder } from "@/lib/nav-order";
 
 type Drag = { kind: "section"; index: number } | { kind: "page"; section: NavSection; index: number };
@@ -85,7 +86,7 @@ export function NavOrderEditor({
         <h3 className="font-semibold">Sidebar menu</h3>
         <p className="text-xs text-muted-foreground mt-0.5">
           Drag the groups and the pages inside them (or use the arrows) into the order your team uses most. It changes
-          the menu for everyone in this shop; each person still only sees the pages they&apos;re allowed to open.
+          the menu for everyone in this {businessWords().one}; each person still only sees the pages they&apos;re allowed to open.
         </p>
       </div>
 
@@ -98,8 +99,8 @@ export function NavOrderEditor({
           >
             <div className="flex items-center gap-2 px-2 py-1.5 border-b bg-muted/40 rounded-t-lg">
               <GripVertical className={`size-4 text-muted-foreground ${disabled ? "" : "cursor-grab"}`} />
-              <span className="flex-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{NAV_SECTION_LABEL[g.section]}</span>
-              {arrows(gi, groups.length, moveSection, `the ${NAV_SECTION_LABEL[g.section]} group`)}
+              <span className="flex-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{navSectionLabel(g.section)}</span>
+              {arrows(gi, groups.length, moveSection, `the ${navSectionLabel(g.section)} group`)}
             </div>
             <ul className="p-1">
               {g.items.map((p, pi) => {
@@ -138,7 +139,7 @@ export function NavOrderEditor({
           )}
         </div>
       )}
-      {disabled && <p className="text-xs text-muted-foreground">Only the shop owner can change the menu order.</p>}
+      {disabled && <p className="text-xs text-muted-foreground">Only the {businessWords().one} owner can change the menu order.</p>}
     </Card>
   );
 }

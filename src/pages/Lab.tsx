@@ -1,3 +1,4 @@
+import { businessWords } from "@/lib/business-word";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useShop } from "@/contexts/ShopContext";
@@ -99,7 +100,7 @@ export default function LabClient() {
   if (!isLabEnabled(currentShop)) {
     return (
       <div className="p-12 text-center text-muted-foreground">
-        Lab tests are turned off. Enable them in Settings → Shop.
+        Lab tests are turned off. Enable them in Settings → {businessWords().tab}.
       </div>
     );
   }

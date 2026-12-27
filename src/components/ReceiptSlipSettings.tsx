@@ -5,6 +5,7 @@
  *
  * ⚠️ COPIED VERBATIM to the desktop app; each app passes its own save.
  */
+import { businessWords } from "@/lib/business-word";
 import { useMemo, type ReactNode } from "react";
 import { HandCoins, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -50,10 +51,10 @@ export function ReceiptSlipSettings({
     logo_url: shop.logo_url ?? null,
   }), [shop]);
   const logoFixed = printHeaderIsSet();
-  const logoHelp = logoFixed ? "Set for every print, under All prints." : shop.logo_url ? "Your logo above the shop name." : "Upload a logo under Settings → Shop first.";
+  const logoHelp = logoFixed ? "Set for every print, under All prints." : shop.logo_url ? `Your logo above the ${businessWords().one} name.` : `Upload a logo under Settings → ${businessWords().tab} first.`;
 
   const purchaseToggles: Toggle<keyof PurchaseSlipOptions>[] = [
-    { key: "show_logo", label: "Print shop logo", help: logoHelp, off: logoFixed || !shop.logo_url },
+    { key: "show_logo", label: `Print ${businessWords().one} logo`, help: logoHelp, off: logoFixed || !shop.logo_url },
     { key: "show_supplier", label: "Print supplier name & phone", help: "Who the goods came from." },
     { key: "show_unit_cost", label: "Print each item's cost", help: "The @ column. Off prints quantity and amount only." },
     { key: "show_expenses", label: "Print expenses", help: "Transport and loading charges, on their own line." },
@@ -62,7 +63,7 @@ export function ReceiptSlipSettings({
     { key: "show_signature", label: "Print a \"Received by\" line", help: "For whoever took delivery to sign." },
   ];
   const paymentToggles: Toggle<keyof PaymentSlipOptions>[] = [
-    { key: "show_logo", label: "Print shop logo", help: logoHelp, off: logoFixed || !shop.logo_url },
+    { key: "show_logo", label: `Print ${businessWords().one} logo`, help: logoHelp, off: logoFixed || !shop.logo_url },
     { key: "show_phone", label: "Print the person's phone", help: "Under their name." },
     { key: "show_balance", label: "Print balances", help: "The balance before the payment and what is left after it." },
     { key: "show_notes", label: "Print notes", help: "The note typed with the payment." },

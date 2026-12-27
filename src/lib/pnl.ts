@@ -26,6 +26,7 @@
  * worked out over every purchase ever made of a product).
  */
 
+import { businessWords } from "./business-word";
 import { expandMadeToOrder, soldFromIngredients, type RecipeBook } from "./recipe";
 import { storedLineGoods } from "./purchase-line";
 import { usedItemsCost, usedItemsOf } from "./used-items";
@@ -250,7 +251,7 @@ export function pnlStatement(p: Pnl): { label: string; value: number; strong?: b
     { label: "Total expenses", value: -p.expenses },
     ...(p.payroll ? [{ label: "Salaries & wages", value: -p.payroll }] : []),
     ...(p.depreciation ? [{ label: "Assets (depreciation & deducted in full)", value: -p.depreciation }] : []),
-    ...(p.shopUse ? [{ label: "Stock used in the shop", value: -p.shopUse }] : []),
+    ...(p.shopUse ? [{ label: `Stock used in the ${businessWords().one}`, value: -p.shopUse }] : []),
     ...(p.wastage ? [{ label: "Wastage", value: -p.wastage }] : []),
     ...(p.rawMaterials ? [{ label: "Raw materials (not tracked)", value: -p.rawMaterials }] : []),
     ...(p.assetGain ? [{ label: p.assetGain > 0 ? "Gain on assets sold" : "Loss on assets sold / written off", value: p.assetGain }] : []),

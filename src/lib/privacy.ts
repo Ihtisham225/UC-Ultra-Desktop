@@ -24,12 +24,12 @@ export const PRIVATE_PAGES: PrivateItem[] = [
   { key: "page.reports", route: "/reports", label: "Reports", hint: "Profit & loss, sales and stock reports" },
   { key: "page.accounts", route: "/accounts", label: "Accounts", hint: "Cash, bank and wallet balances" },
   { key: "page.debts", route: "/debts", label: "Ledger (Khata)", hint: "Who owes what" },
-  { key: "page.expenses", route: "/expenses", label: "Expenses", hint: "What the shop spends" },
+  { key: "page.expenses", route: "/expenses", label: "Expenses", hint: "Money spent on running costs" },
   { key: "page.payroll", route: "/payroll", label: "Payroll", hint: "Wages, advances and payslips" },
   { key: "page.investors", route: "/investors", label: "Investors", hint: "Investor money and profit shares" },
   { key: "page.assets", route: "/assets", label: "Assets", hint: "Equipment and its value" },
   { key: "page.zakat", route: "/zakat", label: "Zakat", hint: "Your zakat working" },
-  { key: "page.activity", route: "/activity", label: "Activity", hint: "Who did what in the shop" },
+  { key: "page.activity", route: "/activity", label: "Activity", hint: "Who did what, and when" },
 ];
 
 export const PRIVATE_DETAILS: PrivateItem[] = [

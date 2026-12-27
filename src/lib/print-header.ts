@@ -13,12 +13,15 @@
  * Pure apart from that state. ⚠️ COPIED verbatim to the desktop.
  */
 
+import { businessWords } from "./business-word";
+
 export type PrintHeaderMode = "name" | "logo" | "both";
 
-export const PRINT_HEADER_OPTIONS: { value: PrintHeaderMode; label: string; help: string }[] = [
-  { value: "name", label: "Store name", help: "Only the name, on every print." },
+/** Worded for the open store: "Hospital name" for a hospital. */
+export const printHeaderOptions = (): { value: PrintHeaderMode; label: string; help: string }[] => [
+  { value: "name", label: `${businessWords().One} name`, help: "Only the name, on every print." },
   { value: "logo", label: "Logo", help: "Only your logo, on every print." },
-  { value: "both", label: "Store name and logo", help: "The logo with the name under it, on every print." },
+  { value: "both", label: `${businessWords().One} name and logo`, help: "The logo with the name under it, on every print." },
 ];
 
 export function printHeaderMode(raw: unknown): PrintHeaderMode | null {

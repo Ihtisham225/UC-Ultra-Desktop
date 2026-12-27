@@ -1,3 +1,4 @@
+import { businessWords } from "./business-word";
 import { printHeadHtml } from "./print-header";
 /**
  * The return slip — printed on the till's 80mm roll and sent on WhatsApp, the
@@ -126,7 +127,7 @@ export function returnSlipLedger(
 
 /** "Balance now" or, below zero, what the shop owes them. */
 export function balanceAfterLabel(after: number): { label: string; amount: number } {
-  return after >= 0 ? { label: "Balance now", amount: after } : { label: "Shop owes you", amount: -after };
+  return after >= 0 ? { label: "Balance now", amount: after } : { label: `${businessWords().One} owes you`, amount: -after };
 }
 
 /** How the refund went out: the account when one was chosen, else the method. */

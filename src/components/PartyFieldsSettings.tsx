@@ -7,6 +7,7 @@
  *
  * ⚠️ COPIED verbatim to the desktop app.
  */
+import { businessWords } from "@/lib/business-word";
 import { Plus, Trash2, ListPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -118,7 +119,7 @@ export function PartyFieldsReceiptSwitches({
         <Label>Your customer fields</Label>
         <p className="text-xs text-muted-foreground">
           {customerFields.length === 0
-            ? "Add your own customer fields under Settings → Shop, then choose here which ones print."
+            ? `Add your own customer fields under Settings → ${businessWords().tab}, then choose here which ones print.`
             : "Print these on the receipt when the bill's customer has filled them in."}
         </p>
       </div>

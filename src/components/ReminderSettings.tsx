@@ -3,6 +3,7 @@
  * Settings → Notifications → Automatic reminders.
  * ⚠️ COPIED verbatim to the desktop (minus "use client"). Never on the phone.
  */
+import { businessWords } from "@/lib/business-word";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, MessageCircle } from "lucide-react";
@@ -45,7 +46,7 @@ export function ReminderSettings({ api, currency, disabled = false }: { api: Rem
     <Card className="shadow-card p-6 space-y-5">
       <div className="flex items-start justify-between gap-4">
         <div><h3 className="font-semibold flex items-center gap-2"><MessageCircle className="size-4 text-primary" /> Automatic payment reminders</h3>
-          <p className="text-sm text-muted-foreground">Once a day, customers who owe you get a WhatsApp message from UC Ultra&apos;s number, with your shop&apos;s name and phone in it. Each one sent uses 1 message credit.</p></div>
+          <p className="text-sm text-muted-foreground">Once a day, customers who owe you get a WhatsApp message from UC Ultra&apos;s number, with your {businessWords().one}&apos;s name and phone in it. Each one sent uses 1 message credit.</p></div>
         <Switch aria-label="Automatic payment reminders" checked={draft.enabled} disabled={disabled} onCheckedChange={(enabled) => setDraft({ ...draft, enabled })} />
       </div>
       <p className="text-sm"><b className="tabular-nums">{state.credits}</b> message credit{state.credits === 1 ? "" : "s"} left.{state.credits < 1 ? " Nothing is sent without credits." : ""} <span className="text-muted-foreground">Contact support to add more.</span></p>

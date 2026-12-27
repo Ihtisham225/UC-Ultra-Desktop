@@ -1,3 +1,4 @@
+import { businessWords } from "@/lib/business-word";
 import { STORE_TYPES, STORE_TYPE_LABELS } from "@/lib/store-types";
 import { normalizeTables } from "@/lib/cafe-order";
 import { orderTypeSettings, serializeOrderTypes, type OrderTypeSetting } from "@/lib/order-types";
@@ -34,7 +35,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { Upload, Download, Trash2, User as UserIcon, Store, Receipt, Bell, Shield, TrendingUp, Layers, Keyboard, Palette, ShieldCheck } from "lucide-react";
+import { Upload, Download, Trash2, User as UserIcon, Store, Hospital, Receipt, Bell, Shield, TrendingUp, Layers, Keyboard, Palette, ShieldCheck } from "lucide-react";
 import { SecuritySettings } from "@/components/security/SecuritySettings";
 import { StoreLocksSettings } from "@/components/security/StoreLocksSettings";
 import { AppearanceSettings } from "@/components/appearance/AppearanceSettings";
@@ -101,7 +102,7 @@ const remindersApi: RemindersApi = {
 };
 
 export default function Settings() {
-  usePageMeta({ title: "Shop Settings — UCU", description: "Configure your shop name, logo, currency, tax and receipt details.", path: "/settings" });
+  usePageMeta({ title: "Settings — UCU", description: "Configure your business name, logo, currency, tax and receipt details.", path: "/settings" });
   const { t } = useTranslation();
   const { currentShop, role, refresh, shops, hasPerm } = useShop();
   const { groups: navGroups } = useAppNav();
@@ -309,7 +310,7 @@ export default function Settings() {
     } finally {
       setBusy(false);
     }
-    toast.success(t("settings.shop.shopSaved"));
+    toast.success(t("settings.shop.shopSaved", words));
     // Dates are formatted all over the app from module state, so a new format
     // needs a fresh window — pull the shop first so the reload starts with it.
     const prefs = getDatePrefs();
@@ -486,7 +487,7 @@ export default function Settings() {
   const deleteShop = async () => {
     if (!currentShop) return;
     // The button is disabled until the name matches, but the rule belongs here.
-    if (!deleteNameMatches) return toast.error("Type the store's name exactly to delete it");
+    if (!deleteNameMatches) return toast.error(`Type the ${words.one}'s name exactly to delete it`);
     const deletedId = currentShop.id;
     setBusy(true);
     try {
@@ -496,7 +497,7 @@ export default function Settings() {
       setBusy(false);
       return toast.error(e instanceof Error ? e.message : "Failed");
     }
-    toast.success(t("settings.danger.shopDeleted"));
+    toast.success(t("settings.danger.shopDeleted", words));
     localStorage.removeItem("pos.currentShopId");
     // ⚠️⚠️ Navigate through the ROUTER. The terminal loads index.html from disk
     // under a HashRouter, so `window.location.href = "/onboarding"` pointed the
@@ -511,6 +512,8 @@ export default function Settings() {
   const [registerFormats, setRegisterFormats] = useState<Record<RegisterSequence, NumberFormat>>(() => numberFormats(null));
   const [printNotes, setPrintNotes] = useState<PrintNotes>({ patient: "", discharge: "" });
   const hospital = isHospital(currentShop);
+  const words = businessWords(currentShop?.store_type);
+  const BusinessIcon = hospital ? Hospital : Store;
   const tabShown = (tab: Parameters<typeof settingsTabFor>[1]) => settingsTabFor(currentShop, tab);
   const shopShown = (sec: Parameters<typeof shopSectionFor>[1]) => shopSectionFor(currentShop, sec);
   const slipShown = (sec: Parameters<typeof receiptSectionFor>[1]) => receiptSectionFor(currentShop, sec);
@@ -524,7 +527,7 @@ export default function Settings() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold">{t("settings.title")}</h1>
-          <p className="text-muted-foreground mt-1">{t("settings.subtitle")}</p>
+          <p className="text-muted-foreground mt-1">{t("settings.subtitle", words)}</p>
         </div>
         <AppVersionBadge />
       </header>
@@ -532,7 +535,7 @@ export default function Settings() {
       <Tabs defaultValue="profile" className="space-y-4">
         <TabsList className="flex-wrap h-auto">
           <TabsTrigger value="profile"><UserIcon className="size-3.5 mr-1.5" />{t("settings.tabs.profile")}</TabsTrigger>
-          <TabsTrigger value="shop"><Store className="size-3.5 mr-1.5" />{hospital ? "Hospital" : t("settings.tabs.shop")}</TabsTrigger>
+          <TabsTrigger value="shop"><BusinessIcon className="size-3.5 mr-1.5" />{hospital ? words.tab : t("settings.tabs.shop")}</TabsTrigger>
           {tabShown("receipt") && (
             <TabsTrigger value="receipt"><Receipt className="size-3.5 mr-1.5" />{hospital ? "Print" : t("settings.tabs.receipt")}</TabsTrigger>
           )}
@@ -584,11 +587,11 @@ export default function Settings() {
               <Card className="shadow-card p-6 space-y-5">
                 <div className="flex items-start gap-4">
                   <div className="size-20 rounded-xl border-2 border-dashed border-border bg-muted flex items-center justify-center overflow-hidden shrink-0">
-                    {logoUrl ? <img src={logoUrl} alt="Shop logo" className="size-full object-cover" /> : <Store className="size-8 text-muted-foreground/40" />}
+                    {logoUrl ? <img src={logoUrl} alt={`${words.One} logo`} className="size-full object-cover" /> : <BusinessIcon className="size-8 text-muted-foreground/40" />}
                   </div>
                   {canEditShop && (
                     <div className="flex-1">
-                      <Label className="block mb-2">{t("settings.shop.logo")}</Label>
+                      <Label className="block mb-2">{t("settings.shop.logo", words)}</Label>
                       <label className="inline-flex cursor-pointer">
                         <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadLogo(e.target.files[0])} />
                         <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border bg-background hover:bg-muted text-sm font-medium">
@@ -599,7 +602,7 @@ export default function Settings() {
                     </div>
                   )}
                 </div>
-                <div className="space-y-1.5"><Label>{t("settings.shop.shopName")}</Label><Input value={name} onChange={(e) => setName(e.target.value)} disabled={!canEditShop} /></div>
+                <div className="space-y-1.5"><Label>{t("settings.shop.shopName", words)}</Label><Input value={name} onChange={(e) => setName(e.target.value)} disabled={!canEditShop} /></div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <Label>{t("settings.shop.currency")}</Label>
@@ -624,7 +627,7 @@ export default function Settings() {
                 <div className="space-y-1.5"><Label>{t("common.address")}</Label><Textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} disabled={!canEditShop} placeholder={t("settings.shop.addressPlaceholder")} /></div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5"><Label>{t("common.phone")}</Label><Input value={phone} onChange={(e) => setPhone(e.target.value)} disabled={!canEditShop} placeholder={t("settings.shop.phonePlaceholder")} /></div>
-                  <div className="space-y-1.5"><Label>{t("common.email")}</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!canEditShop} placeholder={t("settings.shop.emailPlaceholder")} /></div>
+                  <div className="space-y-1.5"><Label>{t("common.email")}</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!canEditShop} placeholder={t("settings.shop.emailPlaceholder", words)} /></div>
                 </div>
                 <div className="space-y-1.5">
                   <Label>Date &amp; time format</Label>
@@ -670,7 +673,7 @@ export default function Settings() {
             <TabsContent value="business" className="mt-0">
               <Card className="shadow-card p-6 space-y-5">
                 <div className="space-y-1.5">
-                  <Label>Store type</Label>
+                  <Label>Business type</Label>
                   <Select
                     value={storeType}
                     onValueChange={(v) => {
@@ -1013,7 +1016,7 @@ export default function Settings() {
           </Tabs>
           {shopTab !== "fields" && shopTab !== "menu" && canEditShop && (
             <div className="mt-4 flex items-center gap-3">
-              <Button disabled={busy} onClick={saveShop} className="bg-gradient-primary text-primary-foreground hover:opacity-90">{t("settings.shop.saveShop")}</Button>
+              <Button disabled={busy} onClick={saveShop} className="bg-gradient-primary text-primary-foreground hover:opacity-90">{t("settings.shop.saveShop", words)}</Button>
               <span className="text-xs text-muted-foreground">Saves every section of this tab.</span>
             </div>
           )}
@@ -1036,7 +1039,7 @@ export default function Settings() {
                   {canEditShop && (
                     <div className="mt-4 flex items-center gap-3">
                       <Button disabled={busy} onClick={saveShop} className="bg-gradient-primary text-primary-foreground hover:opacity-90">
-                        {t("settings.shop.saveShop")}
+                        {t("settings.shop.saveShop", words)}
                       </Button>
                     </div>
                   )}
@@ -1049,19 +1052,19 @@ export default function Settings() {
                 <WhatsAppTargetSetting />
                 <div className="flex items-center justify-between gap-4 py-2">
                   <div>
-                    <Label>Print shop logo</Label>
+                    <Label>Print {words.one} logo</Label>
                     <p className="text-xs text-muted-foreground">
                       {printHeaderIsSet()
                         ? "Set for every print, under All prints."
                         : currentShop?.logo_url
-                        ? "Print your logo above the shop name."
-                        : "Upload a logo under Settings → Shop → Details first."}
+                        ? `Print your logo above the ${words.one} name.`
+                        : `Upload a logo under Settings → ${words.tab} → Details first.`}
                     </p>
                   </div>
                   <Switch checked={showLogo} onCheckedChange={setShowLogo} disabled={!canEditShop || !currentShop?.logo_url || printHeaderIsSet()} />
                 </div>
-                <div className="space-y-1.5"><Label>{t("settings.receipt.header")}</Label><Input value={header} onChange={(e) => setHeader(e.target.value)} disabled={!canEditShop} placeholder={t("settings.receipt.headerPlaceholder")} /></div>
-                <div className="space-y-1.5"><Label>{t("settings.receipt.footer")}</Label><Textarea rows={2} value={footer} onChange={(e) => setFooter(e.target.value)} disabled={!canEditShop} placeholder={t("settings.receipt.footerPlaceholder")} /></div>
+                <div className="space-y-1.5"><Label>{t("settings.receipt.header")}</Label><Input value={header} onChange={(e) => setHeader(e.target.value)} disabled={!canEditShop} placeholder={t("settings.receipt.headerPlaceholder", words)} /></div>
+                <div className="space-y-1.5"><Label>{t("settings.receipt.footer")}</Label><Textarea rows={2} value={footer} onChange={(e) => setFooter(e.target.value)} disabled={!canEditShop} placeholder={t("settings.receipt.footerPlaceholder", words)} /></div>
                 <div className="flex items-center justify-between gap-4 py-2">
                   <div><Label>{t("settings.receipt.showTax")}</Label><p className="text-xs text-muted-foreground">{t("settings.receipt.showTaxHelp")}</p></div>
                   <Switch checked={showTax} onCheckedChange={setShowTax} disabled={!canEditShop} />
@@ -1255,7 +1258,7 @@ export default function Settings() {
             {investorsOn && (
               <>
                 <div className="space-y-2 border-t pt-5">
-                  <Label>How investors work in your shop</Label>
+                  <Label>How investors work in your {words.one}</Label>
                   <div className="grid gap-2 sm:grid-cols-3">
                     {([
                       { v: "individual", title: "Individual", desc: "Each investor funds their own stock and is paid back on its sales." },
@@ -1277,14 +1280,14 @@ export default function Settings() {
 
                 {(investorMode === "individual" || investorMode === "both") && (
                   <div className="space-y-1.5 border-t pt-5">
-                    <Label>Default shop commission %</Label>
+                    <Label>Default {words.one} commission %</Label>
                     <Input
                       type="number" min="0" max="100" step="0.5" className="max-w-[160px]"
                       value={investorCommission}
                       onChange={(e) => setInvestorCommission(e.target.value)}
                     />
                     <p className="text-xs text-muted-foreground">
-                      Prefilled when you add a new individual investor — the share your shop keeps from their stock's sales. You can still change it per investor.
+                      Prefilled when you add a new individual investor — the share your {words.one} keeps from their stock's sales. You can still change it per investor.
                     </p>
                   </div>
                 )}
@@ -1292,9 +1295,9 @@ export default function Settings() {
                 {(investorMode === "shared" || investorMode === "both") && (
                   <div className="flex items-center justify-between gap-4 border-t pt-5">
                     <div>
-                      <Label>Deduct shop expenses from pool profit</Label>
+                      <Label>Deduct {words.one} expenses from pool profit</Label>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        When distributing pool profit, subtract the pool's share of your shop expenses first (by its share of sales). Off = split gross profit.
+                        When distributing pool profit, subtract the pool's share of your {words.one} expenses first (by its share of sales). Off = split gross profit.
                       </p>
                     </div>
                     <Switch checked={investorDeductExpenses} onCheckedChange={setInvestorDeductExpenses} />
@@ -1312,7 +1315,7 @@ export default function Settings() {
         <TabsContent value="data">
           <Card className="shadow-card p-6 space-y-3">
             <h3 className="font-semibold">{t("settings.data.title")}</h3>
-            <p className="text-sm text-muted-foreground">{t("settings.data.subtitle")}</p>
+            <p className="text-sm text-muted-foreground">{t("settings.data.subtitle", words)}</p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {(["sales", "products", "customers", "expenses"] as const).map((tbl) => (
                 <Button key={tbl} variant="outline" disabled={busy} onClick={() => exportCsv(tbl)} className="capitalize">
@@ -1339,17 +1342,17 @@ export default function Settings() {
             <BranchesCard api={branchApi} />
             <Card className="shadow-card p-6 space-y-4 border-destructive/30">
               <div>
-                <h3 className="font-semibold text-destructive">{t("settings.danger.deleteShop")}</h3>
+                <h3 className="font-semibold text-destructive">{t("settings.danger.deleteShop", words)}</h3>
                 <p className="text-sm text-muted-foreground mt-1" dangerouslySetInnerHTML={{ __html: t("settings.danger.deleteShopWarning", { name: currentShop?.name ?? "" }) }} />
               </div>
               <AlertDialog onOpenChange={(o) => { if (!o) setDeleteConfirmName(""); }}>
                 <AlertDialogTrigger asChild>
-                  <Button variant="destructive"><Trash2 className="size-4 mr-2" />{t("settings.danger.deleteShop")}</Button>
+                  <Button variant="destructive"><Trash2 className="size-4 mr-2" />{t("settings.danger.deleteShop", words)}</Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
                     <AlertDialogTitle>{t("settings.danger.deleteShopTitle", { name: currentShop?.name ?? "" })}</AlertDialogTitle>
-                    <AlertDialogDescription>{t("settings.danger.deleteShopConfirm")}</AlertDialogDescription>
+                    <AlertDialogDescription>{t("settings.danger.deleteShopConfirm", words)}</AlertDialogDescription>
                   </AlertDialogHeader>
                   {/* Two clicks deleted a store and everything in it. Typing its
                       name means it can't happen by accident. */}

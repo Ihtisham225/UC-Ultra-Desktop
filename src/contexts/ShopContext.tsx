@@ -5,6 +5,7 @@ import type { DeviceShop, ShopRole } from "@/lib/apiClient";
 import { setDatePrefs } from "@/lib/date-format";
 import { setDefaultRange } from "@/lib/default-range";
 import { setPrintHeader } from "@/lib/print-header";
+import { setBusinessType } from "@/lib/business-word";
 
 export type { ShopRole };
 export type Shop = DeviceShop;
@@ -43,6 +44,8 @@ export const ShopProvider = ({ children }: { children: ReactNode }) => {
   setDefaultRange(state.currentShop?.default_date_range);
   // Same reason: what heads every print is read by plain print builders.
   setPrintHeader(state.currentShop?.print_header, state.currentShop?.logo_url);
+  // Same reason: whether screens and prints say "shop", "hospital"…
+  setBusinessType(state.currentShop?.store_type);
 
   useEffect(() => {
     setState(derive());

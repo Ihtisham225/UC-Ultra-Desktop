@@ -7,6 +7,7 @@
  *
  * ⚠️ COPIED verbatim to the desktop app (`src/components/security/`).
  */
+import { businessWords } from "@/lib/business-word";
 import type { ReactNode } from "react";
 import { Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,7 @@ export function StoreLock({ lock, children }: { lock: string; children: ReactNod
       <div>
         <h2 className="text-xl font-bold">{label} report is locked</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Enter the code from the store owner&apos;s authenticator app to open it. It locks again when you leave Reports.
+          Enter the code from the {businessWords().one} owner&apos;s authenticator app to open it. It locks again when you leave Reports.
         </p>
       </div>
       <Button onClick={() => void locks.unlock(`the ${label} report`, true)}>

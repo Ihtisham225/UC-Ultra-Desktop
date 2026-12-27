@@ -5,6 +5,7 @@
  *
  * ⚠️ COPIED verbatim to the desktop app; each app passes its own save.
  */
+import { businessWords } from "@/lib/business-word";
 import { useMemo } from "react";
 import { Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -42,7 +43,7 @@ export function ReturnReceiptSettings({
   const customerFields = partyFields.filter((f) => f.applies !== "supplier" && f.label.trim());
 
   const toggles: { key: keyof Omit<ReturnReceiptOptions, "field_ids">; label: string; help: string; off?: boolean }[] = [
-    { key: "show_logo", label: "Print shop logo", help: printHeaderIsSet() ? "Set for every print, under All prints." : shop.logo_url ? "Your logo above the shop name." : "Upload a logo under Settings → Shop first.", off: printHeaderIsSet() || !shop.logo_url },
+    { key: "show_logo", label: `Print ${businessWords().one} logo`, help: printHeaderIsSet() ? "Set for every print, under All prints." : shop.logo_url ? `Your logo above the ${businessWords().one} name.` : `Upload a logo under Settings → ${businessWords().tab} first.`, off: printHeaderIsSet() || !shop.logo_url },
     { key: "show_customer", label: "Print customer name & phone", help: "Who the goods came back from." },
     { key: "show_previous_balance", label: "Print customer's old balance", help: "Their khata balance, and where it stands after a refund put on the ledger." },
     { key: "show_reason", label: "Print the reason", help: "Defective, wrong item…" },
@@ -106,7 +107,7 @@ export function ReturnReceiptSettings({
             <Label>Your customer fields</Label>
             <p className="text-xs text-muted-foreground">
               {customerFields.length === 0
-                ? "Add your own customer fields under Settings → Shop, then choose here which ones print."
+                ? `Add your own customer fields under Settings → ${businessWords().tab}, then choose here which ones print.`
                 : "Print these on the return slip when the customer has filled them in."}
             </p>
           </div>

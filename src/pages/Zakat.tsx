@@ -343,7 +343,7 @@ export default function Zakat() {
           <DialogHeader>
             <DialogTitle>Zakat paid</DialogTitle>
             <DialogDescription>
-              Recorded as money the owner took out — not a shop expense, so profit isn&rsquo;t reduced.
+              Recorded as money the owner took out — not an expense, so profit isn&rsquo;t reduced.
             </DialogDescription>
           </DialogHeader>
           {paying && (

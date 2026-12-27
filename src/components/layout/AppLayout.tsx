@@ -41,7 +41,7 @@ import { AppShortcuts } from "@/components/shortcuts/AppShortcuts";
 import { SideItemBody, SideItemDot, sideItemGrow } from "@/components/layout/SideItem";
 import { useAppNav } from "@/hooks/useAppNav";
 import { useIsMac } from "@/hooks/useIsMac";
-import { NAV_SECTION_LABEL, type NavPage } from "@/lib/app-nav";
+import { navSectionLabel, type NavPage } from "@/lib/app-nav";
 import { appShortcutLabel, openShortcutPopup } from "@/lib/shortcuts";
 
 type NavItem = Pick<NavPage, "to" | "label" | "icon">;
@@ -237,7 +237,7 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
           <div className="side-list space-y-3">
           {groups.map(({ section, items }) => (
             <div key={section} className="side-group">
-              <SectionHeading>{NAV_SECTION_LABEL[section]}</SectionHeading>
+              <SectionHeading>{navSectionLabel(section)}</SectionHeading>
               {items.map((item) => renderItem(item))}
             </div>
           ))}

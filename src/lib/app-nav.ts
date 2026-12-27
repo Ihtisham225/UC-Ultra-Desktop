@@ -1,3 +1,4 @@
+import { businessWords } from "./business-word";
 import type { LucideIcon } from "lucide-react";
 import type { HospitalServices } from "./hospital-services";
 import type { ShopFeatures } from "./shop-features";
@@ -26,7 +27,7 @@ export type NavSection = "Overview" | "Selling" | "Stock" | "Lab" | "Hospital" |
 
 /** The sidebar's group order and headings (pages within a group keep list order). */
 export const NAV_SECTION_ORDER: NavSection[] = ["Overview", "Hospital", "Workshop", "Selling", "Lab", "Stock", "Money", "Store"];
-export const NAV_SECTION_LABEL: Record<NavSection, string> = {
+const SECTION_LABEL: Record<NavSection, string> = {
   Overview: "Overview",
   Workshop: "Workshop",
   Selling: "Sales",
@@ -36,6 +37,10 @@ export const NAV_SECTION_LABEL: Record<NavSection, string> = {
   Money: "Money & ledger",
   Store: "Store",
 };
+
+/** A hospital already has a "Hospital" group, so its "Store" one is "Management". */
+export const navSectionLabel = (section: NavSection): string =>
+  section === "Store" && businessWords().one === "hospital" ? "Management" : SECTION_LABEL[section];
 
 export interface NavPage {
   to: string;
