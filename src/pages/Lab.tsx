@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useShop } from "@/contexts/ShopContext";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -8,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { FlaskConical, Printer, RefreshCw, ClipboardList, Ticket, Pencil } from "lucide-react";
+import { FlaskConical, Printer, RefreshCw, ClipboardList, Ticket, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { LabReportDialog } from "@/components/LabReportDialog";
 import { LabTokenDialog } from "@/components/LabTokenDialog";
@@ -20,7 +21,7 @@ import { fmtDateTime } from "@/lib/date-format";
 
 export default function LabClient() {
   usePageMeta({ title: "Lab — UCU", description: "Lab tests waiting for results.", path: "/lab" });
-  const { currentShop } = useShop();
+  const { currentShop, hasPerm } = useShop();
   const [orders, setOrders] = useState<LabOrderDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<"pending" | "completed">("pending");
@@ -112,7 +113,13 @@ export default function LabClient() {
           </h1>
           <p className="text-muted-foreground mt-1">Tests sold at the counter, waiting for results.</p>
         </div>
-        <Button variant="outline" onClick={load}><RefreshCw className="size-4 me-1" /> Refresh</Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={load}><RefreshCw className="size-4 me-1" /> Refresh</Button>
+          {/* A patient can walk in for a test with no doctor's order: it is billed at the till like any other. */}
+          {hasPerm("pos", "create") && (
+            <Button asChild className="bg-gradient-primary text-primary-foreground hover:opacity-90"><Link to="/pos?tab=lab"><Plus className="size-4 me-1" /> New test</Link></Button>
+          )}
+        </div>
       </header>
 
       <div className="inline-flex rounded-lg border bg-muted/40 p-1">
@@ -146,7 +153,7 @@ export default function LabClient() {
             ) : orders.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
-                  {tab === "pending" ? "No tests waiting — sell a lab test at POS to see it here." : "No completed tests yet."}
+                  {tab === "pending" ? "No tests waiting. New test bills one at the till; a doctor's order isn't needed." : "No completed tests yet."}
                 </TableCell>
               </TableRow>
             ) : orders.map((o) => (

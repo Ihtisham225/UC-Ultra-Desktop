@@ -80,7 +80,8 @@ import { DoctorOrdersDialog, type OrderPick } from "@/components/pos/DoctorOrder
 import type { CounterOrderDto } from "@/lib/visits";
 import { UsedItemsDialog } from "@/components/pos/UsedItemsDialog";
 import { shortItems, type TillUse } from "@/lib/used-items";
-import { servicesFor, TILL_KIND_LABEL, tillKindOf, tillKindsFor, type TillKind } from "@/lib/hospital-services";
+import { OffTillNotice, type OffTillItem } from "@/components/pos/OffTillNotice";
+import { hospitalHasTill, servicesFor, TILL_KIND_LABEL, tillKindOf, tillKindsFor, type TillKind } from "@/lib/hospital-services";
 import { localCartCost } from "@/lib/localCartCost";
 import { useCheckoutMode } from "@/components/appearance/useCheckoutMode";
 
@@ -285,6 +286,23 @@ export default function POS() {
     currentShop?.id, !!currentShop?.discount_prices_enabled, !!servicesFor(currentShop)?.walk_in_procedures,
     hasFeature(currentShop, "wholesale"),
   );
+  /** A hospital's products this till doesn't offer, so an empty list can say why. Needs a line. */
+  const [offTill, setOffTill] = useState<OffTillItem[]>([]);
+  const loadOffTill = useCallback(async () => {
+    if (!hospitalHasTill(currentShop)) { setOffTill([]); return; }
+    await rpc<OffTillItem[]>("listOffTillAction").then(setOffTill).catch(() => setOffTill([]));
+  }, [currentShop]);
+  useEffect(() => { void loadOffTill(); }, [loadOffTill]);
+  const sellAtTill = async (ids: string[]) => {
+    try {
+      const r = await rpc<{ ok: boolean; error?: string; count?: number }>("setProductsSellableAction", ids, true);
+      if (!r.ok) { toast.error(r.error); return; }
+      toast.success(`${r.count} product${r.count === 1 ? "" : "s"} now sold at the till`);
+      await Promise.all([refresh(), loadOffTill()]);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't reach the server");
+    }
+  };
   // Settings → Shop → "Product photo or colour": off, the till looks as it always did.
   const lookOn = !!currentShop?.product_look_enabled;
   // For the photo / colour on cart lines.
@@ -1652,6 +1670,15 @@ export default function POS() {
   const productsReady = products.length > 0;
   // "Bill at the till" on a consultation: open that order over the till.
   const fromVisit = searchParams.get("order");
+  // "New test" on the Lab page opens the till on its tests.
+  const tabAsked = searchParams.get("tab");
+  useEffect(() => {
+    if (tabAsked !== "lab") return;
+    setSearchParams((p) => { p.delete("tab"); return p; }, { replace: true });
+    setPosTab("lab");
+    setPickedKind("lab");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per arrival
+  }, [tabAsked]);
   useEffect(() => {
     if (!fromVisit || !productsReady) return;
     setSearchParams((p) => { p.delete("order"); return p; }, { replace: true });
@@ -1888,10 +1915,15 @@ export default function POS() {
     </>
   );
 
+  // A hospital's item can exist and still not be offered here; say so.
+  const noResults = (
+    <OffTillNotice items={offTill} search={search} empty={t("common.noResults")} onSell={posPerms.can("products", "edit") ? sellAtTill : null} />
+  );
+
   const productGrid = (
         <div ref={arrows.listRef} className="md:flex-1 md:overflow-y-auto pr-1">
           {filtered.length === 0 ? (
-            <Card className="p-12 text-center text-muted-foreground">{t("common.noResults")}</Card>
+            noResults
           ) : (
             <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(150px,1fr))]">
               {/* As many cards across as fit at a readable width, so a long
@@ -1971,7 +2003,7 @@ export default function POS() {
   const productList = (
         <div ref={arrows.listRef} className="md:flex-1 md:overflow-y-auto pr-1">
           {filtered.length === 0 ? (
-            <Card className="p-12 text-center text-muted-foreground">{t("common.noResults")}</Card>
+            noResults
           ) : (
             <Card className="overflow-hidden divide-y">
               {filtered.map((p, i) => {

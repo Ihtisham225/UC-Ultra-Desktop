@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Ban, BedDouble, CheckCircle2, Hourglass, MoreHorizontal, Plus, Printer, RotateCcw, ScanBarcode, Ticket, UserRoundCheck } from "lucide-react";
+import { ArrowLeft, Ban, BedDouble, CheckCircle2, FlaskConical, Hourglass, MoreHorizontal, Plus, Printer, RotateCcw, ScanBarcode, Ticket, UserRoundCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useShop } from "@/contexts/ShopContext";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -22,6 +22,7 @@ import {
 } from "@/lib/visits";
 import { PatientPackages, usePatientPackages } from "@/components/packages/PatientPackages";
 import { PhotoStrip, usePhotoAccess } from "@/components/packages/PhotoStrip";
+import { TodaysResults } from "./TodaysResults";
 import { OrderLines, type DraftLine } from "./OrderLines";
 import { OrderStateBadge } from "./OrderStateBadge";
 import { PatientHistory } from "./PatientHistory";
@@ -180,8 +181,8 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
     }
   };
 
-  const print = async (what: "prescription" | "slip") => {
-    const v = dirty && !readOnly ? await save(true) : visit;
+  const print = async (what: "prescription" | "slip", saved?: VisitDto) => {
+    const v = saved ?? (dirty && !readOnly ? await save(true) : visit);
     if (!v || !currentShop) return;
     const shop = {
       name: currentShop.name, address: currentShop.address, phone: currentShop.phone,
@@ -207,24 +208,60 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
     go();
   };
 
-  /** Finished with this patient: the next one waiting comes in. */
+  /** The next one waiting comes in. */
+  const callNext = async (nobody: string) => {
+    const q = await api.queue();
+    // Another doctor may take someone first; then it is the one after.
+    // Someone called and not found waits for the desk, or for a press on the list.
+    for (const v of waitingFor(q.rows, q.me?.id ?? null).filter((r) => !r.skipped).slice(0, 5)) {
+      if (v.id !== visit?.id && (await api.call(v.id)).ok) {
+        toast.success(`${v.patient_name}, ${v.token_number ? `token ${v.token_number}` : `order ${v.number}`}`);
+        return onOpen(v.id);
+      }
+    }
+    toast.success(nobody);
+    onBack();
+  };
   const next = async () => {
     if (!visit || (dirty && !readOnly && !(await save(true)))) return;
     setBusy(true);
     try {
       const done = await api.finish(visit.id, true);
       if (!done.ok) return void toast.error(failure(done));
-      const q = await api.queue();
-      // Another doctor may take someone first; then it is the one after.
-      for (const v of waitingFor(q.rows, q.me?.id ?? null).slice(0, 5)) {
-        if ((await api.call(v.id)).ok) { toast.success(`${v.patient_name}, order ${v.number}`); return onOpen(v.id); }
-      }
-      toast.success("Done. Nobody else is waiting.");
-      onBack();
+      await callNext("Done. Nobody else is waiting.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not finish the visit.");
     } finally {
       setBusy(false);
+    }
+  };
+  /** Out to the lab, and the next one in. They are called again once the results are back. */
+  const sendOut = async () => {
+    if (!visit || !api.sendForTests) return;
+    const v = dirty && !readOnly ? await save(true) : visit;
+    if (!v) return;
+    // With no token slip in their hand, the patient needs the order number for the lab.
+    if (!v.token_number) await print("slip", v);
+    setBusy(true);
+    try {
+      const res = await api.sendForTests(v.id);
+      if (!res.ok) return void toast.error(failure(res));
+      await callNext(`${v.patient.name} is out for tests. Nobody else is waiting.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not send the patient for tests.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  /** Opened from the list without being called: they are with the doctor now. */
+  const callIn = async () => {
+    if (!visit || (dirty && !readOnly && !(await save(true)))) return;
+    try {
+      const res = await api.call(visit.id);
+      if (!res.ok) return void toast.error(failure(res));
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not call the patient.");
     }
   };
   const wait = async () => {
@@ -282,6 +319,9 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
   const patient = visit?.patient ?? record?.patient;
   if (!patient) return <div className="p-12 text-center text-muted-foreground">Loading…</div>;
 
+  const results = visit && record ? record.tests.filter((t) => t.sale_id && visit.bills.some((b) => b.id === t.sale_id)) : [];
+  // Something to go out for: a test not billed yet, or one the lab still has.
+  const testsLeft = !!draft?.lines.some((l) => l.kind === "test" && Number(l.quantity) > l.given) || results.some((t) => t.status !== "completed");
   const onQueue = mayWrite && visit?.status === "open" && (loadedAt - new Date(visit.created_at).getTime()) < QUEUE_HOURS * 3_600_000;
   const doctors = form?.doctors ?? [];
   // A doctor since archived still shows on the visits they saw.
@@ -305,8 +345,9 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
         </div>
         {visit && (
           <div className="text-end">
-            <div className="text-xs text-muted-foreground">Order no.</div>
-            <div className="text-2xl font-bold leading-none tabular-nums">{visit.number}</div>
+            <div className="text-xs text-muted-foreground">{visit.token_number ? "Token" : "Order no."}</div>
+            <div className="text-2xl font-bold leading-none tabular-nums">{visit.token_number ?? visit.number}</div>
+            {visit.token_number && <div className="mt-1 text-xs text-muted-foreground">Order {visit.number}</div>}
             <div className="mt-1 text-xs text-muted-foreground">{fmtDateTime(visit.created_at)}</div>
           </div>
         )}
@@ -314,6 +355,8 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
         {visit && draft ? (
+          <div className="min-w-0 space-y-4">
+          <TodaysResults tests={results} />
           <Card className="space-y-5 p-4 shadow-card">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
@@ -393,6 +436,12 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
               )}
               <Button variant="outline" onClick={() => void print("prescription")} disabled={busy}><Printer className="me-2 size-4" /> Prescription</Button>
               <Button variant="outline" onClick={() => void print("slip")} disabled={busy} title="A small slip with the order number, for the lab and pharmacy"><Ticket className="me-2 size-4" /> Order slip</Button>
+              {onQueue && (queueState(visit) === "waiting" || queueState(visit) === "tests") && (
+                <Button variant="outline" onClick={() => void callIn()} disabled={busy}><UserRoundCheck className="me-2 size-4" /> With me now</Button>
+              )}
+              {onQueue && api.sendForTests && queueState(visit) !== "seen" && queueState(visit) !== "tests" && testsLeft && (
+                <Button variant="outline" onClick={() => void sendOut()} disabled={busy}><FlaskConical className="me-2 size-4" /> Send for tests, next patient</Button>
+              )}
               {onQueue && queueState(visit) !== "seen" && (
                 <Button variant="outline" onClick={() => void next()} disabled={busy}><UserRoundCheck className="me-2 size-4" /> Done, next patient</Button>
               )}
@@ -418,6 +467,7 @@ export function VisitPage({ api, visitId, patientId, onOpen, onBack }: {
               )}
             </div>
           </Card>
+          </div>
         ) : (
           <Card className="space-y-3 p-8 text-center shadow-card">
             <p className="text-muted-foreground">This is the patient&apos;s history. Start a consultation to write today&apos;s visit.</p>

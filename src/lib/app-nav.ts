@@ -8,7 +8,7 @@ import {
   FileCheck2, ScanBarcode, Scissors, ScrollText, Settings, ShieldCheck, Tag, TrendingUp, Truck, Undo2, UserPlus, Users,
   BedDouble, Stethoscope, NotebookPen, ClipboardPlus, CalendarCheck, CalendarClock, CalendarOff,
   Wallet, FileText, Banknote, SlidersHorizontal, KeyRound, MapPin, Building2, HandHeart, ChefHat, PackageMinus, Wheat, Globe, ShoppingBag,
-  Calculator, CalendarRange, FileSignature, ListChecks, ArrowLeftRight, Store, Wrench,
+  Ticket, Calculator, CalendarRange, FileSignature, ListChecks, ArrowLeftRight, Store, Wrench,
 } from "lucide-react";
 
 /**
@@ -84,6 +84,10 @@ export interface NavContext {
   hospitalServices?: HospitalServices | null;
   /** The hospital takes money over a counter: a pharmacy, a lab or walk-in procedures. */
   hospitalTill?: boolean;
+  /** Patients take a token at the desk (lib/clinic-settings). */
+  tokens?: boolean;
+  /** A doctor's login that sees only its own patients: no hospital-wide figures. */
+  ownPatientsOnly?: boolean;
   /** Settings → Track lots: the lot ledger, and so Inventory Health. */
   trackLots?: boolean;
   /**
@@ -140,7 +144,7 @@ export function navPages(ctx: NavContext): NavPage[] {
   // discharge. The one test for every till-shaped page.
   const sellsAtTill = !craft && (!ctx.hospital || !!ctx.hospitalTill);
   const pages: (NavPage & { show: boolean })[] = [
-    { to: "/dashboard", label: t("nav.dashboard"), icon: LayoutDashboard, section: "Overview", show: true, keywords: ["home"] },
+    { to: "/dashboard", label: t("nav.dashboard"), icon: LayoutDashboard, section: "Overview", show: !ctx.ownPatientsOnly, keywords: ["home"] },
     // About the person signed in, so it follows their login, not their role.
     { to: "/my-earnings", label: "My earnings", icon: HandCoins, section: "Overview", show: !!ctx.myEarnings, keywords: ["salary", "commission", "payslip", "wage", "my pay"] },
     { to: "/branches", label: "All branches", icon: Store, section: "Overview", show: ctx.role === "owner" && !!ctx.ownsBranches && !craft && !ctx.hospital, keywords: ["stores", "owner", "compare", "total"] },
@@ -176,6 +180,7 @@ export function navPages(ctx: NavContext): NavPage[] {
     // the doctor and area lists live on its tabs.
     { to: "/patients", label: "Patients", icon: HeartPulse, section: ctx.hospital ? "Hospital" : "Lab", show: labView || hospitalPage(ctx, "patients"), keywords: ["mr number", "register", "doctors", "areas"] },
     // The doctor's page: the day's visits, a patient's history, and what is ordered.
+    { to: "/tokens", label: "Tokens", icon: Ticket, section: "Hospital", show: !!ctx.tokens && hospitalPage(ctx, "patients"), keywords: ["queue", "reception", "front desk", "waiting", "fee", "number", "appointment", "opd"] },
     { to: "/visits", label: "Consultations", icon: NotebookPen, section: "Hospital", show: !!ctx.hospitalServices?.consultations && hospitalPage(ctx, "consultations"), keywords: ["opd", "visit", "doctor", "prescription", "history", "order", "token", "checkup"] },
     { to: "/procedures", label: "Procedures", icon: Stethoscope, section: "Hospital", show: hospitalPage(ctx, "procedures"), keywords: ["operations", "surgery", "angiography", "packages"] },
     // Packages of sessions sold at the till, and who is due for the next one.
@@ -260,6 +265,7 @@ export function navPages(ctx: NavContext): NavPage[] {
  */
 const HOSPITAL_PAGES = new Set([
   "/dashboard",
+  "/tokens",
   "/patients",        // + UHMS's Doctors and Addresses registers
   "/procedures",
   "/discharges",
@@ -291,6 +297,7 @@ const HOSPITAL_LAB_PAGES = new Set(["/lab", "/lab-results"]);
 function hospitalOffers(ctx: NavContext, to: string): boolean {
   const s = ctx.hospitalServices;
   if (to === "/visits") return !!s?.consultations;
+  if (to === "/tokens") return !!ctx.tokens;
   if (to === "/procedures") return s?.procedures !== false;
   if (to === "/admissions") return !!s?.admission_records;
   if (to === "/sessions") return !!s?.walk_in_procedures;

@@ -12,7 +12,7 @@ import { DEFAULT_RANGE_OPTIONS, defaultRangeOf, type DefaultRange } from "@/lib/
 import { useNavigate } from "react-router-dom";
 import { leaveDeletedShop, refreshShops } from "@/lib/deviceSession";
 import { useTranslation } from "react-i18next";
-import { rpc, uploadShopLogo } from "@/lib/apiClient";
+import { API_BASE, rpc, uploadShopLogo } from "@/lib/apiClient";
 import { NavOrderEditor } from "@/components/settings/NavOrderEditor";
 import { BranchesCard, ClearStoreDataCard, ImportFromBranchCard, type BranchToolsApi } from "@/components/settings/BranchTools";
 import { syncNow } from "@/lib/syncEngine";
@@ -42,6 +42,8 @@ import { JobProcessesSection } from "@/components/JobProcessesSection";
 import { isHandicraft } from "@/lib/handicraft";
 import { isHospital } from "@/lib/hospital";
 import { DEFAULT_HOSPITAL_SERVICES, hospitalServicesOf, type HospitalServices } from "@/lib/hospital-services";
+import { ClinicSettingsCard } from "@/components/settings/ClinicSettingsCard";
+import { clinicSettingsOf, DEFAULT_CLINIC_SETTINGS, type ClinicSettings } from "@/lib/clinic-settings";
 import { HospitalServicesSettings } from "@/components/settings/HospitalServicesSettings";
 import { featureFor, receiptSectionFor, settingsTabFor, shopSectionFor, firstVisible } from "@/lib/settings-sections";
 import { numberFormats, type NumberFormat, type RegisterSequence } from "@/lib/number-format";
@@ -144,6 +146,7 @@ export default function Settings() {
   const [showCostInPos, setShowCostInPos] = useState(false);
   const [costBasis, setCostBasis] = useState<PosCostBasis>("average");
   const [labTests, setLabTests] = useState(false);
+  const [clinic, setClinic] = useState<ClinicSettings>(DEFAULT_CLINIC_SETTINGS);
   const [hospitalServices, setHospitalServices] = useState<HospitalServices>(DEFAULT_HOSPITAL_SERVICES);
   const [imeiMode, setImeiMode] = useState<"sale" | "product">("sale");
   const [showCustomer, setShowCustomer] = useState(false);
@@ -186,6 +189,7 @@ export default function Settings() {
       setStoreType(currentShop.store_type ?? "other");
       setLabTests(!!currentShop.lab_tests_enabled);
       setHospitalServices(hospitalServicesOf(currentShop.hospital_services));
+      setClinic(clinicSettingsOf(currentShop.clinic_settings));
       setAllowNegative(!!currentShop.allow_negative_stock);
       setRegisterFormats(numberFormats(currentShop.number_formats));
       setPrintNotes(printNotesOf(currentShop.print_notes));
@@ -273,7 +277,7 @@ export default function Settings() {
         address: address || null, phone: phone || null, email: email || null,
         store_type: storeType,
         lab_tests_enabled: labTests,
-        ...(storeType === "hospital" ? { hospital_services: hospitalServices } : {}),
+        ...(storeType === "hospital" ? { hospital_services: hospitalServices, clinic_settings: { ...clinic } } : {}),
         allow_negative_stock: allowNegative,
         // The hospital's registers and the footer notes on its own papers.
         // Sent by every store type, as the browser does: the server writes a
@@ -687,6 +691,12 @@ export default function Settings() {
                 </div>
                 {storeType === "hospital" && (
                   <HospitalServicesSettings value={hospitalServices} onChange={setHospitalServices} disabled={!canEditShop} />
+                )}
+                {storeType === "hospital" && hospitalServices.consultations && (
+                  <ClinicSettingsCard
+                    value={clinic} onChange={setClinic} disabled={!canEditShop} currency={currency}
+                    portalUrl={currentShop?.portal_code ? `${API_BASE}/patient/${currentShop.portal_code}` : null}
+                  />
                 )}
                 {storeType === "handicraft" && (
                   <div className="rounded-lg border p-3 text-xs text-muted-foreground space-y-1.5">

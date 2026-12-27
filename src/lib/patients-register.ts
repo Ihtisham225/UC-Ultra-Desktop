@@ -9,6 +9,7 @@
  */
 
 import type { ProcedureDto } from "@/lib/procedures";
+import type { PatientLoginResult } from "@/lib/tokens";
 import type { StartVisitInput, StartVisitResult } from "@/lib/visits";
 
 export interface PatientDto {
@@ -61,13 +62,28 @@ export interface RegisterEntryDto {
   /** Doctors: the staff login they sign in with. */
   user_id?: string | null;
   user_name?: string | null;
+  /** Doctors: what a consultation costs; 0 = the hospital's own fee. */
+  fee?: number;
+  room?: string | null;
+  /** Weekdays they see patients, 0 = Sunday; empty = every day. */
+  visit_days?: number[];
+  hours?: string | null;
 }
+
+/** Shown once, when a doctor is given a login. */
+export interface NewLogin { username: string; password: string }
 
 export interface RegisterEntryInput {
   id?: string;
   name: string;
   /** Doctors only. Left out = unchanged, null = no login. */
   user_id?: string | null;
+  fee?: number | null;
+  room?: string | null;
+  visit_days?: number[];
+  hours?: string | null;
+  /** Make them a staff login too. Left empty, the username comes from the name and the password is made up. */
+  new_login?: { username?: string | null; password?: string | null } | null;
 }
 
 /** What the patient's visit list shows: the lab orders raised for them. */
@@ -79,7 +95,7 @@ export interface PatientVisitDto {
   created_at: string;
 }
 
-type Saved = { ok: true; id: string } | { ok: false; error: string };
+type Saved = { ok: true; id: string; login?: NewLogin } | { ok: false; error: string };
 type Done = { ok: true } | { ok: false; error: string };
 
 /** One of the two little registers beside the patient list. */
@@ -118,6 +134,10 @@ export interface PatientsApi {
   openLedger?: (partyId: string, name: string) => void;
   /** The procedures a patient can be admitted for; empty for a lab shop. */
   procedures: () => Promise<ProcedureDto[]>;
+  /** Open the token desk on this patient. */
+  giveToken?: (patientId: string, doctorId: string | null) => void;
+  /** A password for the patient's own page. */
+  patientLogin?: (patientId: string) => Promise<PatientLoginResult>;
   /** Hospitals with consultations: open the doctor's page, start a visit, print its number. */
   consult?: {
     open: (query: string) => void;

@@ -6,7 +6,8 @@ import { Toaster } from "@/components/ui/toaster";
 import { WhatsAppChooser } from "@/components/WhatsAppChooser";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
-import { ShopProvider } from "@/contexts/ShopContext";
+import { ShopProvider, useShop } from "@/contexts/ShopContext";
+import { clinicFor } from "@/lib/clinic-settings";
 import { SearchProvider } from "@/contexts/SearchContext";
 import { RequireAuth } from "@/components/RequireAuth";
 import { RequireShop } from "@/components/RequireShop";
@@ -52,6 +53,7 @@ const PatientsRouter = lazy(() => import("./pages/PatientsRouter"));
 // Hospital shops. Server-side over RPC with no offline store, like the craft
 // screens — a hospital runs on a desk with a line, not a market stall.
 const Visits = lazy(() => import("./pages/Visits"));
+const Tokens = lazy(() => import("./pages/Tokens"));
 const Procedures = lazy(() => import("./pages/Procedures"));
 const Sessions = lazy(() => import("./pages/Sessions"));
 const Admissions = lazy(() => import("./pages/Admissions"));
@@ -203,6 +205,13 @@ const HomeRoute = () => {
   return <Navigate to="/dashboard" replace />;
 };
 
+/** A doctor held to their own patients has no hospital-wide page: their day is the waiting list. */
+const DashboardRoute = () => {
+  const { currentShop, role } = useShop();
+  if (role && role !== "owner" && currentShop?.my_doctor_id && clinicFor(currentShop).own_patients_only) return <Navigate to="/visits" replace />;
+  return <Dashboard />;
+};
+
 const App = () => {
   useMobileKeyboardScroll();
   return (
@@ -232,7 +241,7 @@ const App = () => {
               <Route path="/pending-invite" element={<RequireAuth><PendingInvite /></RequireAuth>} />
               <Route path="/plan-required" element={<RequireAuth><RequireShop><PlanRequired /></RequireShop></RequireAuth>} />
               <Route path="/" element={<HomeRoute />} />
-              <Route path="/dashboard" element={<SubShell><Dashboard /></SubShell>} />
+              <Route path="/dashboard" element={<SubShell><DashboardRoute /></SubShell>} />
               <Route path="/pos" element={<SubShell><POS /></SubShell>} />
               <Route path="/products" element={<SubShell><Products /></SubShell>} />
               <Route path="/categories" element={<SubShell><RequireRole roles={["owner", "manager"]}><Categories /></RequireRole></SubShell>} />
@@ -276,6 +285,7 @@ const App = () => {
               <Route path="/reports" element={<SubShell><RequireRole roles={["owner", "manager"]}><Reports /></RequireRole></SubShell>} />
               <Route path="/inventory" element={<SubShell><RequireRole roles={["owner", "manager"]}><Inventory /></RequireRole></SubShell>} />
               <Route path="/patients" element={<SubShell><PatientsRouter /></SubShell>} />
+              <Route path="/tokens" element={<SubShell><Tokens /></SubShell>} />
               <Route path="/visits" element={<SubShell><Visits /></SubShell>} />
               <Route path="/procedures" element={<SubShell><RequireRole roles={["owner", "manager"]}><Procedures /></RequireRole></SubShell>} />
               <Route path="/sessions" element={<SubShell><Sessions /></SubShell>} />
