@@ -20,6 +20,10 @@ import { formatQty } from "@/lib/format";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import { useShop } from "@/contexts/ShopContext";
+import { hasFeature } from "@/lib/shop-features";
+import { overLimitBy, specialPriceFor, type CustomerPricing } from "@/lib/price-levels";
+import { localCustomerPricing } from "@/lib/localCustomerPricing";
+import type { QuotationDto } from "@/lib/quotations";
 import { usePermissions } from "@/hooks/usePermissions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -174,6 +178,10 @@ interface CartItem {
   /** The chosen unit's name; null means the product's own unit. */
   unit_label?: string | null;
   unit_factor: number;
+  /** Where a customer's special price came from; absent = the ordinary price (lib/price-levels). */
+  price_source?: "customer" | "wholesale";
+  /** Typed by hand, or agreed on a quotation or delivery order: the customer chosen doesn't change it. */
+  price_fixed?: boolean;
   /** Price of one BASE unit, so changing unit can re-price the line. */
   base_price: number;
   /**
@@ -249,6 +257,7 @@ interface HeldCart {
   commission_override?: CommissionTerms;
   /** The delivery order this bill is being made from. */
   delivery_order?: { id: string; number: string } | null;
+  quotation?: { id: string; number: string } | null;
   /** The doctor\'s order it is being given from. */
   visit?: TillVisit | null;
 }
@@ -274,6 +283,7 @@ export default function POS() {
   const weakLine = useWeakLine();
   const { products, isOnline, lastSynced, refresh } = useOfflineProducts(
     currentShop?.id, !!currentShop?.discount_prices_enabled, !!servicesFor(currentShop)?.walk_in_procedures,
+    hasFeature(currentShop, "wholesale"),
   );
   // Settings → Shop → "Product photo or colour": off, the till looks as it always did.
   const lookOn = !!currentShop?.product_look_enabled;
@@ -369,6 +379,11 @@ export default function POS() {
   const [commissionOverride, setCommissionOverride] = useState<CommissionTerms | undefined>(undefined);
   /** "Convert to bill" on a delivery order: Charge closes it along with the bill. */
   const [deliveryOrder, setDeliveryOrder] = useState<{ id: string; number: string } | null>(null);
+  /** "Make the bill" on a quotation: closed along with the bill. */
+  const [quotation, setQuotation] = useState<{ id: string; number: string } | null>(null);
+  /** The chosen customer's prices, limit and what they last paid (wholesale shops). */
+  const wholesale = hasFeature(currentShop, "wholesale");
+  const [pricing, setPricing] = useState<CustomerPricing | null>(null);
   /** The doctor's order on the till (hospitals with consultations). */
   const [visit, setVisit] = useState<TillVisit | null>(null);
   /** The orders pop-up: null = closed, else what to search for. */
@@ -528,6 +543,37 @@ export default function POS() {
 
   useEffect(() => { document.title = `${t("nav.pos")} — UCU`; }, [t]);
 
+  /** One line at the price this customer pays, or back at the ordinary one. */
+  const repriced = (c: CartItem, forWhom: CustomerPricing | null): CartItem => {
+    if (c.price_fixed || c.amount != null) return c;
+    const p = products.find((x) => x.id === c.product_id);
+    const v = c.variant_id ? p?.variants?.find((x) => x.id === c.variant_id) : null;
+    if (!p || (c.variant_id && !v)) return c;
+    const ordinary = v ? Number(v.price_override ?? p.price) : Number(p.price);
+    const special = specialPriceFor(forWhom, { product_id: c.product_id, variant_id: c.variant_id, ordinary, wholesale: (v ? v.wholesale_price : p.wholesale_price) ?? null });
+    // A line nobody gave a special price is left exactly as it is.
+    if (!special && !c.price_source) return c;
+    const base = special?.price ?? ordinary;
+    return {
+      ...c, base_price: base, unit_price: Math.round(base * c.unit_factor * 100) / 100, price_source: special?.source,
+      list_price: special ? null : ((v ? v.list_price : p.list_price) ?? null),
+    };
+  };
+  const customerId = customer?.id ?? null;
+  useEffect(() => {
+    if (!wholesale) return;
+    let live = true;
+    const apply = (c: CustomerPricing | null) => {
+      if (!live) return;
+      setPricing(c);
+      setCart((prev) => prev.map((l) => repriced(l, c)));
+    };
+    if (!customerId) { apply(null); return () => { live = false; }; }
+    localCustomerPricing(currentShop!.id, customerId).then(apply).catch(() => apply(null));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- as the customer changes, or the products first arrive
+  }, [customerId, wholesale, products.length > 0]);
+
   /** Add a (product, optional variant) to the cart. */
   const pushToCart = (p: Product, v: Variant | null) => {
     const stock = Number(v ? v.stock : p.stock);
@@ -557,7 +603,7 @@ export default function POS() {
       }
       if (existing) return prev.map((c) => c.key === key ? { ...c, quantity: c.quantity + 1 } : c);
       const src = (v ?? p) as { imei1?: string | null; imei2?: string | null };
-      return [...prev, {
+      return [...prev, repriced({
         key,
         product_id: p.id,
         variant_id: v?.id ?? null,
@@ -577,7 +623,7 @@ export default function POS() {
         unit_factor: 1,
         base_price: unit_price,
         list_price,
-      }];
+      }, pricing)];
     });
   };
 
@@ -711,6 +757,7 @@ export default function POS() {
         unit_factor: factor,
         unit_price: Math.round(c.base_price * factor * 100) / 100,
         amount: undefined,
+        price_fixed: undefined,
       };
     }));
   };
@@ -934,6 +981,17 @@ export default function POS() {
       );
     }
 
+    // Past the customer's credit limit: a warning, not a refusal.
+    const over = customer && !toPatient ? overLimitBy(pricing, owed) : 0;
+    if (over > 0) {
+      const go = await confirm({
+        title: `${customer!.name} goes over the credit limit`,
+        description: `The limit is ${formatMoney(pricing!.credit_limit!, cur)}. They owe ${formatMoney(Math.max(0, pricing!.balance), cur)} now, and this bill adds ${formatMoney(owed, cur)}: ${formatMoney(over, cur)} past it.`,
+        confirmLabel: "Sell anyway", variant: "default",
+      });
+      if (!go) return;
+    }
+
     if (submittingRef.current) return;
     submittingRef.current = true;
     try {
@@ -1005,6 +1063,8 @@ export default function POS() {
         : {}),
       // Not a column: the push closes the delivery order with it.
       ...(deliveryOrder ? { delivery_order_id: deliveryOrder.id } : {}),
+      // Not a column either: the push closes the quotation with it.
+      ...(quotation ? { quotation_id: quotation.id } : {}),
       // A column: the push numbers the bill from the doctor's order (1045, 1045-2).
       ...(visit ? { visit_id: visit.id } : {}),
       updated_at: now,
@@ -1277,7 +1337,7 @@ export default function POS() {
     setDueDate("");
     setTableLabel("");
     setReturnOpen({}); setReturnDraft({});
-    setSalesmanPick(undefined); setCommissionOverride(undefined); setDeliveryOrder(null); setVisit(null);
+    setSalesmanPick(undefined); setCommissionOverride(undefined); setDeliveryOrder(null); setQuotation(null); setVisit(null);
     if (heldId) {
       if (heldNotClosed) toast.warning(`"${heldLabel}" is still under Open bills — discard it there once this till is online.`, { duration: 10000 });
       setHeldId(null); setHeldLabel(""); refreshHeld();
@@ -1316,7 +1376,7 @@ export default function POS() {
     // bill stays saved under Open bills. Discarding it is done from that list.
     if (heldId) { setHeldId(null); setHeldLabel(""); }
     // The delivery order stays open on its page; what is rung up next isn't it.
-    setDeliveryOrder(null); setVisit(null);
+    setDeliveryOrder(null); setQuotation(null); setVisit(null);
     focusSoon(SEARCH);
   };
 
@@ -1379,6 +1439,7 @@ export default function POS() {
       salesman_id: salesmanPick,
       commission_override: commissionOverride,
       delivery_order: deliveryOrder,
+      quotation,
       visit,
     };
     setHolding(true);
@@ -1401,7 +1462,7 @@ export default function POS() {
       setTendersTouched(false);
       setTenders((prev) => (prev.length > 0 ? [{ ...prev[0], amount: "" }] : prev));
       setHeldId(null); setHeldLabel("");
-      setSalesmanPick(undefined); setCommissionOverride(undefined); setDeliveryOrder(null); setVisit(null);
+      setSalesmanPick(undefined); setCommissionOverride(undefined); setDeliveryOrder(null); setQuotation(null); setVisit(null);
       refreshHeld();
       focusSoon(SEARCH);
     } finally {
@@ -1452,6 +1513,7 @@ export default function POS() {
     setSalesmanPick(c.salesman_id);
     setCommissionOverride(c.commission_override);
     setDeliveryOrder(c.delivery_order ?? null);
+    setQuotation(c.quotation ?? null);
     setVisit(c.visit ?? null);
     setHeldId(bill.id);
     setHeldLabel(bill.label);
@@ -1459,10 +1521,11 @@ export default function POS() {
     focusSoon(SEARCH);
   };
 
-  /** "Convert to bill" on the Delivery orders page: fill the till from the order. */
-  const openDeliveryOrder = async (id: string) => {
-    const o = await rpc<DeliveryOrderRowDto | null>("getDeliveryOrderAction", id).catch(() => null);
-    if (!o) return toast.error("Could not open the delivery order. Check the connection.");
+  /** "Convert to bill" on a delivery order, or "Make the bill" on a quotation: fill the till from it. */
+  const openDocument = async (kind: "delivery" | "quote", id: string) => {
+    const quote = kind === "quote" ? await rpc<QuotationDto | null>("getQuotationAction", id).catch(() => null) : null;
+    const o = quote ? { ...quote, salesman_id: null } : kind === "delivery" ? await rpc<DeliveryOrderRowDto | null>("getDeliveryOrderAction", id).catch(() => null) : null;
+    if (!o) return toast.error(`Could not open the ${kind === "quote" ? "quotation" : "delivery order"}. Check the connection.`);
     if (o.status !== "open") return toast.error(`${o.number} is already ${o.status}`);
     const missing: string[] = [];
     const short: string[] = [];
@@ -1494,6 +1557,7 @@ export default function POS() {
         unit_label: factor !== 1 ? i.unit : null,
         unit_factor: factor,
         base_price: i.unit_price / factor,
+        price_fixed: true,
         list_price: (v ? v.list_price : p.list_price) ?? null,
       }];
     });
@@ -1501,7 +1565,10 @@ export default function POS() {
     if (o.customer_id) setCustomer({ id: o.customer_id, name: o.customer_name ?? "Customer", phone: o.customer_phone });
     setNotes([o.number, o.customer_id ? null : [o.customer_name, o.customer_phone].filter(Boolean).join(" "), o.notes].filter(Boolean).join(" · ").slice(0, 500));
     if (o.salesman_id) { setSalesmanPick(o.salesman_id); setCommissionOverride(undefined); }
-    setDeliveryOrder({ id: o.id, number: o.number });
+    if (quote) {
+      setQuotation({ id: o.id, number: o.number });
+      if (quote.discount > 0) { setDiscountType("amount"); setDiscountValue(String(quote.discount)); }
+    } else setDeliveryOrder({ id: o.id, number: o.number });
     if (missing.length) toast.error(`No longer sold, so left off the bill: ${missing.join(", ")}`, { duration: 10000 });
     if (short.length) {
       const text = `Not enough stock for: ${short.join(", ")}`;
@@ -1581,6 +1648,7 @@ export default function POS() {
   // ⚠️ HashRouter: the query lives in the router, not in window.location.search.
   const [searchParams, setSearchParams] = useSearchParams();
   const fromDo = searchParams.get("from_do");
+  const fromQuote = searchParams.get("from_quote");
   const productsReady = products.length > 0;
   // "Bill at the till" on a consultation: open that order over the till.
   const fromVisit = searchParams.get("order");
@@ -1591,11 +1659,12 @@ export default function POS() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the till first has its products
   }, [fromVisit, productsReady]);
   useEffect(() => {
-    if (!fromDo || !productsReady) return;
-    setSearchParams((p) => { p.delete("from_do"); return p; }, { replace: true });
-    void openDeliveryOrder(fromDo);
+    const id = fromQuote ?? fromDo;
+    if (!id || !productsReady) return;
+    setSearchParams((p) => { p.delete("from_do"); p.delete("from_quote"); return p; }, { replace: true });
+    void openDocument(fromQuote ? "quote" : "delivery", id);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the till first has its products
-  }, [fromDo, productsReady]);
+  }, [fromDo, fromQuote, productsReady]);
 
   const discardHeldBill = async (b: HeldBillSummary) => {
     const ok = await confirm({
@@ -1993,6 +2062,21 @@ export default function POS() {
                             </div>
                           ) : null;
                         })()}
+                        {wholesale && (() => {
+                          const last = pricing?.last[c.variant_id ?? c.product_id];
+                          const lastPrice = last ? Math.round(last.price * c.unit_factor * 100) / 100 : null;
+                          return (
+                            <div className="text-[11px] text-muted-foreground tabular-nums flex flex-wrap gap-x-2">
+                              {c.price_source && <span className="text-primary">{c.price_source === "customer" ? "Their own price" : "Wholesale price"}</span>}
+                              {last && lastPrice !== null && (
+                                <button type="button" className="hover:underline" title="Use this price"
+                                  onClick={() => setCart((prev) => prev.map((x) => (x.key === c.key ? { ...x, unit_price: lastPrice, amount: undefined, price_fixed: true } : x)))}>
+                                  Last paid {formatMoney(lastPrice, cur)} on {fmtDate(last.at)}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                     {/* The line's amount, editable: type what the customer wants to
@@ -2094,7 +2178,7 @@ export default function POS() {
                         }}
                         onChange={(e) => {
                           const v = parseFloat(e.target.value);
-                          setCart((prev) => prev.map((x) => x.key === c.key ? { ...x, unit_price: isNaN(v) ? 0 : v, amount: undefined } : x));
+                          setCart((prev) => prev.map((x) => x.key === c.key ? { ...x, unit_price: isNaN(v) ? 0 : v, amount: undefined, price_fixed: true } : x));
                         }}
                         className="h-7 w-20 text-xs px-2 tabular-nums"
                       />
@@ -2576,6 +2660,10 @@ export default function POS() {
         ) : deliveryOrder ? (
           <span className="truncate" title="Charging this bill closes the delivery order">
             From <span className="text-primary">{deliveryOrder.number}</span>
+          </span>
+        ) : quotation ? (
+          <span className="truncate" title="Charging this bill closes the quotation">
+            From <span className="text-primary">{quotation.number}</span>
           </span>
         ) : visit ? (
           <span className="truncate" title="This bill takes its number from the doctor's order">

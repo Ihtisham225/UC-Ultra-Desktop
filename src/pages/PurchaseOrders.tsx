@@ -3,6 +3,7 @@ import { useShop } from "@/contexts/ShopContext";
 import { usePermissions } from "@/hooks/usePermissions";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { rpc } from "@/lib/apiClient";
+import { uploadFirst } from "@/lib/uploadFirst";
 import { PurchaseOrdersScreen } from "@/components/purchase-orders/PurchaseOrdersScreen";
 import type { OrderSlipDto } from "@/lib/order-slip";
 import type {
@@ -37,6 +38,7 @@ const api: PurchaseOrdersApi = {
     return r.ok ? { ok: true as const } : { ok: false as const, error: r.error ?? "Could not delete" };
   },
   slip: (id: string) => rpc<OrderSlipDto | null>("getPurchaseOrderSlipAction", id),
+  suggest: async (...a) => { await uploadFirst(); return rpc("suggestReorderAction", ...a); },
   formData: () => rpc<{ suppliers: PoSupplierOption[]; products: PoProductOption[] }>("purchaseOrderFormDataAction"),
 };
 
@@ -60,6 +62,7 @@ export default function PurchaseOrders() {
         receipt_header: currentShop.receipt_header ?? null,
         receipt_footer: currentShop.receipt_footer ?? null,
       }}
+      canCreate={hasPerm("purchase_orders", "create")}
       canDelete={hasPerm("purchase_orders", "delete")}
       onConvert={(o) => navigate(`/purchases?from_po=${o.id}`)}
     />

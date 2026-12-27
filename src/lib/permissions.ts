@@ -1,13 +1,15 @@
+import type { ShopFeatures } from "./shop-features";
+
 // Per-shop module permissions definition (mirrors UHMS structure).
 export const MODULES = [
   // Selling
-  "pos","sales","returns","customers","delivery_orders","online_orders","vehicles","lab",
+  "pos","sales","returns","customers","delivery_orders","quotations","online_orders","repairs","vehicles","lab",
   // Stock
-  "products","categories","brands","inventory","shelves","production","write_offs",
+  "products","categories","brands","inventory","stock_counts","stock_transfers","shelves","production","write_offs",
   // Buying
   "purchases","purchase_orders","suppliers","job_work",
   // Money
-  "expenses","debts","cheques","accounts","payroll","assets","investors","zakat","daybook",
+  "expenses","debts","instalments","till_closing","cheques","accounts","payroll","assets","investors","zakat","daybook",
   // Hospital
   "patients","consultations","procedures","discharge",
   // Attendance & leave
@@ -45,6 +47,12 @@ export const MODULE_LABEL: Record<Module, string> = {
   staff: "Staff & Roles",
   settings: "Settings",
   delivery_orders: "Delivery orders",
+  quotations: "Quotations",
+  repairs: "Repairs & warranty",
+  stock_counts: "Stock counts",
+  stock_transfers: "Branch transfers",
+  instalments: "Instalments",
+  till_closing: "Till closing",
   online_orders: "Online orders",
   vehicles: "Oil changes & vehicles",
   categories: "Categories",
@@ -89,10 +97,10 @@ const VIEW_ONLY = new Set<Module>(["profit", "reports", "activity"]);
 
 /** Heading a module sits under in the role editor. */
 export const MODULE_GROUP: Record<Module, string> = {
-  pos: "Selling", sales: "Selling", returns: "Selling", customers: "Selling", delivery_orders: "Selling", online_orders: "Selling", vehicles: "Selling", lab: "Selling",
-  products: "Stock", categories: "Stock", brands: "Stock", inventory: "Stock", shelves: "Stock", production: "Stock", write_offs: "Stock",
+  pos: "Selling", sales: "Selling", returns: "Selling", customers: "Selling", delivery_orders: "Selling", quotations: "Selling", repairs: "Selling", online_orders: "Selling", vehicles: "Selling", lab: "Selling",
+  products: "Stock", categories: "Stock", brands: "Stock", inventory: "Stock", stock_counts: "Stock", stock_transfers: "Stock", shelves: "Stock", production: "Stock", write_offs: "Stock",
   purchases: "Buying", purchase_orders: "Buying", suppliers: "Buying", job_work: "Buying",
-  expenses: "Money", debts: "Money", cheques: "Money", accounts: "Money", payroll: "Money", assets: "Money", investors: "Money", zakat: "Money", daybook: "Money",
+  expenses: "Money", debts: "Money", instalments: "Money", till_closing: "Money", cheques: "Money", accounts: "Money", payroll: "Money", assets: "Money", investors: "Money", zakat: "Money", daybook: "Money",
   patients: "Hospital", consultations: "Hospital", procedures: "Hospital", discharge: "Hospital",
   attendance: "Staff time", rosters: "Staff time", leaves: "Staff time",
   analytics: "Overview", reports: "Overview", profit: "Overview", activity: "Overview",
@@ -112,6 +120,8 @@ export interface ModuleFeatures {
   /** Settings → Attendance — the register, rosters and leave. */
   attendance?: boolean;
   investors?: boolean; cheques?: boolean; daybook?: boolean; onlineStore?: boolean;
+  /** Settings → Features (lib/shop-features). */
+  extra?: ShopFeatures;
 }
 export function moduleApplies(m: Module, f: ModuleFeatures): boolean {
   switch (m) {
@@ -130,6 +140,12 @@ export function moduleApplies(m: Module, f: ModuleFeatures): boolean {
     case "cheques": return !f.craft && !!f.cheques;
     case "daybook": return !!f.craft || !!f.daybook;
     case "online_orders": return !!f.onlineStore && !f.craft;
+    case "quotations": return !f.craft && !!f.extra?.wholesale;
+    case "repairs": return !f.craft && !!f.extra?.repairs;
+    case "instalments": return !f.craft && !!f.extra?.instalments;
+    case "till_closing": return !!f.extra?.till_closing;
+    case "stock_transfers": return !f.craft && !!f.extra?.transfers;
+    case "stock_counts": return !f.craft;
     case "pos": case "sales": case "returns": case "products": case "categories": case "brands":
     case "inventory": case "shelves": case "purchase_orders": case "delivery_orders": return !f.craft;
     default: return true;
@@ -138,6 +154,9 @@ export function moduleApplies(m: Module, f: ModuleFeatures): boolean {
 
 /** What a module's View cell really means, where it isn't a page. */
 export const MODULE_HINT: Partial<Record<Module, string>> = {
+  till_closing: "Create = open and close a till. Only roles that can edit see what should be in the drawer before counting it",
+  stock_counts: "Create = count. Edit = post the differences into stock",
+  stock_transfers: "Create = send. Edit = receive what another branch sent",
   profit: "See gross profit on the dashboard and each product's cost at the till",
   patients: "Hospital stores: the patient register, with its doctors and areas",
   consultations: "For doctors: every visit, diagnosis, prescription and test result of a patient. Create = start a visit",
@@ -160,6 +179,10 @@ export const CASHIER_PERMISSIONS: string[] = [
   "sales:view", "sales:create", "products:view", "customers:view", "customers:create",
   "vehicles:view", "vehicles:create",
   "delivery_orders:view", "delivery_orders:create",
+  "till_closing:view", "till_closing:create",
+  "quotations:view", "quotations:create",
+  "repairs:view", "repairs:create", "repairs:edit",
+  "instalments:view",
 ];
 
 /**

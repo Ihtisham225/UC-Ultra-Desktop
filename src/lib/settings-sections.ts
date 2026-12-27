@@ -74,7 +74,9 @@ export type FeatureKey =
   | "discounts"
   | "product_look"
   | "capitals"
-  | "pos_cost";
+  | "pos_cost"
+  /** Till closing, instalments, wholesale, repairs, transfers (lib/shop-features). */
+  | "extras";
 
 /**
  * A hospital's set. Everything not named here is a shop's and a hospital does
@@ -143,6 +145,8 @@ export function receiptSectionFor(shop: SectionShop | null | undefined, section:
 }
 
 export function featureFor(shop: SectionShop | null | undefined, key: FeatureKey): boolean {
+  // A workshop has no till for any of them to belong to.
+  if (key === "extras" && isHandicraft(shop)) return false;
   if (isHospital(shop)) {
     return HOSPITAL.features.includes(key) || (hospitalHasTill(shop) && HOSPITAL_TILL.features.includes(key));
   }

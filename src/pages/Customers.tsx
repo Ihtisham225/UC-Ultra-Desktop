@@ -11,13 +11,16 @@ import { useTranslation } from "react-i18next";
 import { rpc } from "@/lib/apiClient";
 import { syncNow } from "@/lib/syncEngine";
 import { useShop } from "@/contexts/ShopContext";
+import { hasFeature } from "@/lib/shop-features";
+import { uploadFirst } from "@/lib/uploadFirst";
+import { CustomerPricesDialog } from "@/components/customers/CustomerPricesDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { RowActions } from "@/components/RowActions";
-import { Plus, Users as UsersIcon, Trash2, Search, Eye, Edit2, Archive, ArchiveRestore, HandCoins } from "lucide-react";
+import { Plus, Users as UsersIcon, Trash2, Search, Eye, Edit2, Archive, ArchiveRestore, HandCoins, Tag } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { DetailsDialog } from "@/components/DetailsDialog";
@@ -39,12 +42,20 @@ import { areaKey, areaOf, areaOptions, locationMatches, locationText } from "@/l
 
 interface Customer { id: string; party_number?: number | null; name: string; phone: string | null; email: string | null; notes: string | null; address?: string | null; city?: string | null; is_supplier?: boolean; custom_fields?: PartyFieldValues; is_archived?: boolean; }
 
+type PricesApi = Parameters<typeof CustomerPricesDialog>[0]["api"];
+// A customer just added here has to reach the server before their prices can.
+const pricesApi: PricesApi = {
+  load: async (...a) => { await uploadFirst(); return rpc("loadCustomerPricesAction", ...a); },
+  save: (...a) => rpc("saveCustomerPricesAction", ...a),
+};
+
 export default function Customers() {
   usePageMeta({ title: "Customers — UCU", description: "Manage customer profiles, contact details and purchase history.", path: "/customers" });
   const { t } = useTranslation();
   const navigate = useNavigate();
   const canLedger = usePermissions().can("debts", "view");
   const { currentShop, role, hasPerm } = useShop();
+  const [pricesFor, setPricesFor] = useState<{ id: string; name: string } | null>(null);
   /** A bill reopened from the customer's history, for a reprint. */
   const [openSale, setOpenSale] = useState<Record<string, unknown> | null>(null);
   const openReceipt = async (saleId: string) => {
@@ -370,6 +381,7 @@ export default function Customers() {
                       },
                       { label: t("common.details"), icon: Eye, onClick: () => setDetails(c) },
                       { label: t("common.edit"), icon: Edit2, onClick: () => setEditing(c), hidden: false },
+                      { label: "Prices and limit", icon: Tag, onClick: () => setPricesFor(c), hidden: !hasFeature(currentShop, "wholesale") || !hasPerm("customers", "edit") },
                       {
                         label: c.is_archived ? "Restore" : "Archive",
                         icon: c.is_archived ? ArchiveRestore : Archive,
@@ -462,6 +474,7 @@ export default function Customers() {
       )}
       {/* Over the details, so closing the slip returns to the history. */}
       {openSale && <ReceiptDialog sale={openSale} onClose={() => setOpenSale(null)} />}
+      {pricesFor && <CustomerPricesDialog api={pricesApi} customer={pricesFor} currency={currentShop?.currency ?? "PKR"} onClose={() => setPricesFor(null)} />}
       {confirmDialog}
       {duplicateDialog}
     </div>

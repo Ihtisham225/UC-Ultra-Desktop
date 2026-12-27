@@ -23,6 +23,7 @@ import { isCafe } from "@/lib/cafe";
 import { isHandicraft } from "@/lib/handicraft";
 import { isHospital } from "@/lib/hospital";
 import { servicesFor } from "@/lib/hospital-services";
+import { featuresOf } from "@/lib/shop-features";
 import { isLabEnabled } from "@/lib/lab";
 import { useAddNew } from "@/hooks/useAddNew";
 
@@ -41,6 +42,7 @@ export default function Staff() {
     cheques: !!currentShop?.cheques_enabled, daybook: !!currentShop?.daybook_enabled,
     onlineStore: !!currentShop?.online_store,
     hospital: isHospital(currentShop), consultations: !!servicesFor(currentShop)?.consultations, attendance: !!currentShop?.attendance_enabled,
+    extra: featuresOf(currentShop?.extra_features),
   };
   const { confirm, dialog: confirmDialog } = useConfirm();
 

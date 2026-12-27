@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { HospitalServices } from "./hospital-services";
+import type { ShopFeatures } from "./shop-features";
 import {
   RotateCcw, ClipboardList,
   BadgeDollarSign, BarChart3, BookOpenCheck, Boxes, Car, CarFront, ClipboardCheck, Factory, FileBarChart, FlaskConical,
@@ -7,6 +8,7 @@ import {
   FileCheck2, ScanBarcode, Scissors, ScrollText, Settings, ShieldCheck, Tag, TrendingUp, Truck, Undo2, UserPlus, Users,
   BedDouble, Stethoscope, NotebookPen, ClipboardPlus, CalendarCheck, CalendarClock, CalendarOff,
   Wallet, FileText, Banknote, SlidersHorizontal, KeyRound, MapPin, Building2, HandHeart, ChefHat, PackageMinus, Wheat, Globe, ShoppingBag,
+  Calculator, CalendarRange, FileSignature, ListChecks, ArrowLeftRight, Store, Wrench,
 } from "lucide-react";
 
 /**
@@ -89,6 +91,10 @@ export interface NavContext {
    * a cafe with eight staff wants a register as much as a hospital does.
    */
   attendanceEnabled?: boolean;
+  /** Settings → Features (lib/shop-features). Optional so older callers still type. */
+  extra?: ShopFeatures;
+  /** This person owns more than one store. */
+  ownsBranches?: boolean;
   /** The shop has an online store on Zapzetta (Sell online). */
   onlineStore?: boolean;
   /** This login belongs to someone on the payroll here. */
@@ -137,6 +143,7 @@ export function navPages(ctx: NavContext): NavPage[] {
     { to: "/dashboard", label: t("nav.dashboard"), icon: LayoutDashboard, section: "Overview", show: true, keywords: ["home"] },
     // About the person signed in, so it follows their login, not their role.
     { to: "/my-earnings", label: "My earnings", icon: HandCoins, section: "Overview", show: !!ctx.myEarnings, keywords: ["salary", "commission", "payslip", "wage", "my pay"] },
+    { to: "/branches", label: "All branches", icon: Store, section: "Overview", show: ctx.role === "owner" && !!ctx.ownsBranches && !craft && !ctx.hospital, keywords: ["stores", "owner", "compare", "total"] },
     // The shawl trade's daily book: every movement is written here as it
     // happens, then raised as a real record at the end of the day. It sits
     // first because it is the screen they are on all day.
@@ -150,6 +157,8 @@ export function navPages(ctx: NavContext): NavPage[] {
     { to: "/categories", label: "Categories", icon: FolderTree, section: "Stock", show: !craft && v("categories") },
     { to: "/brands", label: "Brands", icon: Tag, section: "Stock", show: !craft && v("brands") },
     { to: "/inventory", label: "Inventory", icon: Boxes, section: "Stock", show: !craft && v("inventory"), keywords: ["stock", "adjustment"] },
+    { to: "/stock-counts", label: "Stock count", icon: ListChecks, section: "Stock", show: !craft && v("stock_counts"), keywords: ["physical count", "stock take", "audit", "count"] },
+    { to: "/transfers", label: "Branch transfers", icon: ArrowLeftRight, section: "Stock", show: !craft && !!ctx.extra?.transfers && v("stock_transfers"), keywords: ["send stock", "branch", "godown", "receive"] },
     // Where goods are kept. Not for handicraft shops: they hold no catalogue.
     // Cafes make mix milk, kheer, cake ahead of selling them.
     { to: "/production", label: "Production", icon: ChefHat, section: "Stock", show: !!ctx.cafe && v("production"), keywords: ["batch", "make", "kitchen", "recipe"] },
@@ -180,6 +189,8 @@ export function navPages(ctx: NavContext): NavPage[] {
     { to: "/vehicles", label: "Vehicles", icon: CarFront, section: "Selling", show: oil && v("vehicles"), keywords: ["cars", "register", "plates"] },
     { to: "/sales", label: t("nav.sales"), icon: Receipt, section: "Selling", show: sellsAtTill && v("sales"), keywords: ["bills", "receipts", "orders"] },
     { to: "/delivery-orders", label: "Delivery orders", icon: ClipboardCheck, section: "Selling", show: !craft && v("delivery_orders"), keywords: ["do", "gate pass", "truck", "dispatch", "order"] },
+    { to: "/quotations", label: "Quotations", icon: FileSignature, section: "Selling", show: sellsAtTill && !!ctx.extra?.wholesale && v("quotations"), keywords: ["quote", "estimate", "price offer", "proforma"] },
+    { to: "/repairs", label: "Repairs", icon: Wrench, section: "Selling", show: sellsAtTill && !!ctx.extra?.repairs && v("repairs"), keywords: ["job card", "warranty", "imei", "service", "claim"] },
     { to: "/returns", label: t("nav.returns"), icon: Undo2, section: "Selling", show: sellsAtTill && v("returns"), keywords: ["refunds"] },
     { to: "/customers", label: t("nav.customers"), icon: Users, section: "Selling", show: sellsAtTill && v("customers") },
     // Craft shops sell to customers on a challan, not through the till, so
@@ -199,6 +210,8 @@ export function navPages(ctx: NavContext): NavPage[] {
     // Parties page, and what customers owe it, on Customers — so the general
     // khata would be a third place for the same money.
     { to: "/debts", label: `${t("nav.debts")} (Khata)`, icon: HandCoins, section: "Money", show: !craft && v("debts"), keywords: ["ledger", "khata", "debts", "udhaar"] },
+    { to: "/instalments", label: "Instalments", icon: CalendarRange, section: "Money", show: sellsAtTill && !!ctx.extra?.instalments && v("instalments"), keywords: ["qist", "emi", "guarantor", "schedule", "due"] },
+    { to: "/till-closing", label: "Till closing", icon: Calculator, section: "Money", show: !!ctx.extra?.till_closing && v("till_closing"), keywords: ["cash count", "drawer", "shift", "day end", "short", "over"] },
     { to: "/cheques", label: "Cheques", icon: FileCheck2, section: "Money", show: !craft && !!ctx.chequesEnabled && v("cheques"), keywords: ["cheque", "check", "post-dated", "bank"] },
     { to: "/investors", label: t("nav.investors"), icon: TrendingUp, section: "Money", show: v("investors") && ctx.investorsEnabled },
     { to: "/payroll", label: t("nav.payroll"), icon: BadgeDollarSign, section: "Money", show: v("payroll"), keywords: ["salary", "wages"] },
@@ -314,6 +327,8 @@ export function newActions(ctx: NavContext): NewAction[] {
     { id: "manual-sale", label: "Past sale (record)", icon: Receipt, to: "/sales", show: sellsAtTill && c("sales"), keywords: ["manual", "record"] },
     { id: "return", label: "Return", icon: Undo2, to: "/returns", show: sellsAtTill && c("returns"), keywords: ["refund", "sale return", "exchange"] },
     { id: "delivery-order", label: "Delivery order", icon: ClipboardCheck, to: "/delivery-orders", show: !craft && c("delivery_orders"), keywords: ["do", "gate pass", "dispatch", "order"] },
+    { id: "quotation", label: "Quotation", icon: FileSignature, to: "/quotations", show: sellsAtTill && !!ctx.extra?.wholesale && c("quotations"), keywords: ["quote", "estimate"] },
+    { id: "repair", label: "Repair job", icon: Wrench, to: "/repairs", show: sellsAtTill && !!ctx.extra?.repairs && c("repairs"), keywords: ["job card", "device"] },
     { id: "customer", label: "Customer", icon: Users, to: "/customers", show: c("customers") },
     { id: "vehicle", label: "Vehicle", icon: CarFront, to: "/vehicles", show: oil && c("vehicles"), keywords: ["car", "register"] },
     { id: "wastage", label: "Wastage / used in shop", icon: PackageMinus, to: "/write-offs", show: !!ctx.cafe && c("write_offs"), keywords: ["waste", "spilt", "write off"] },
@@ -328,6 +343,8 @@ export function newActions(ctx: NavContext): NewAction[] {
     { id: "purchase-order", label: "Purchase order", icon: ClipboardList, to: "/purchase-orders", show: !craft && c("purchase_orders"), keywords: ["po", "order", "supplier"] },
     { id: "supplier", label: craft ? "Party" : "Supplier", icon: Truck, to: "/suppliers", show: c("suppliers"), keywords: craft ? ["supplier", "maker", "factory"] : ["vendor"] },
     { id: "stock-adjustment", label: "Stock adjustment", icon: SlidersHorizontal, to: "/inventory", show: !craft && ctx.hasPerm("inventory", "edit"), keywords: ["inventory", "count"] },
+    { id: "stock-count", label: "Stock count", icon: ListChecks, to: "/stock-counts", show: !craft && c("stock_counts"), keywords: ["physical count"] },
+    { id: "transfer", label: "Branch transfer", icon: ArrowLeftRight, to: "/transfers", show: !craft && !!ctx.extra?.transfers && c("stock_transfers"), keywords: ["send stock"] },
     { id: "category", label: "Category", icon: FolderTree, to: "/categories", show: !craft && c("categories") },
     { id: "brand", label: "Brand", icon: Tag, to: "/brands", show: !craft && c("brands") },
     { id: "storage-location", label: "Shelf / rack", icon: MapPin, to: "/shelves", show: !craft && c("shelves"), keywords: ["location", "godown"] },
@@ -335,6 +352,7 @@ export function newActions(ctx: NavContext): NewAction[] {
     // Money
     { id: "expense", label: "Expense", icon: Wallet, to: "/expenses", show: c("expenses") },
     { id: "ledger-entry", label: "Ledger entry", icon: HandCoins, to: "/debts", show: !craft && c("debts"), keywords: ["khata", "debt", "udhaar"] },
+    { id: "instalment-plan", label: "Instalment plan", icon: CalendarRange, to: "/instalments", show: sellsAtTill && !!ctx.extra?.instalments && c("instalments"), keywords: ["qist"] },
     { id: "account", label: "Money account", icon: Landmark, to: "/accounts", show: ctx.hasPerm("accounts", "edit"), keywords: ["cash", "bank", "wallet"] },
     { id: "asset", label: "Asset", icon: Building2, to: "/assets", show: c("assets"), keywords: ["equipment", "fridge", "generator", "furniture"] },
     { id: "payroll-payment", label: "Wage advance", icon: BadgeDollarSign, to: "/payroll", show: c("payroll"), keywords: ["payroll", "advance", "salary", "wages", "employee"] },

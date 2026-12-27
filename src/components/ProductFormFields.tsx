@@ -26,6 +26,7 @@ import { ProductLookField } from "@/components/ProductLook";
 import { formatMoney } from "@/lib/format";
 import { costBaseFor, markupFromPrice, priceFromMarkup, type PurchaseCosts } from "@/lib/purchase-costs";
 import { offLabel, offPercent } from "@/lib/discount";
+import { hasFeature } from "@/lib/shop-features";
 
 /**
  * Shape the shared fields read/write. Deliberately loose so both the Products
@@ -38,6 +39,10 @@ export interface ProductFormValue {
   price?: number;
   /** Discounted-price shops: what the till sells at instead of `price` (lib/discount). */
   discounted_price?: number | null;
+  /** Wholesale shops: what a wholesale customer pays (lib/price-levels). */
+  wholesale_price?: number | null;
+  /** Repair shops: days of warranty from the sale. */
+  warranty_days?: number | null;
   /** Price-by-markup shops: the % on the current cost. */
   markup_percent?: number | null;
   /**
@@ -373,6 +378,28 @@ export function ProductFormFields<T extends ProductFormValue>({
       )}
 
       {/* Services have no stock, so low-stock alert and unit don't apply. */}
+      {(hasFeature(currentShop, "wholesale") || (hasFeature(currentShop, "repairs") && !isService)) && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {hasFeature(currentShop, "wholesale") && (
+            <div className="space-y-1.5">
+              <Label>Wholesale price (optional)</Label>
+              <Input type="number" step="0.01" min="0" value={value.wholesale_price ?? ""} placeholder="Same as normal"
+                onChange={(e) => { const n = parseFloat(e.target.value); set({ wholesale_price: Number.isFinite(n) ? n : null }); }} />
+              {value.wholesale_price != null && value.price != null && Number(value.wholesale_price) >= Number(value.price)
+                ? <p className="text-xs text-destructive">It has to be below the selling price.</p>
+                : (value.variants?.length ?? 0) > 0 && <p className="text-xs text-muted-foreground">Sizes with their own price get the same % off.</p>}
+            </div>
+          )}
+          {hasFeature(currentShop, "repairs") && !isService && (
+            <div className="space-y-1.5">
+              <Label>Warranty in days (optional)</Label>
+              <Input type="number" step="1" min="0" max="36500" value={value.warranty_days ?? ""} placeholder="365 = one year"
+                onChange={(e) => { const n = parseInt(e.target.value, 10); set({ warranty_days: Number.isFinite(n) ? n : null }); }} />
+            </div>
+          )}
+        </div>
+      )}
+
       <div className={`grid grid-cols-1 gap-3 ${isService ? "sm:grid-cols-1" : byMarkup ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
         {!byMarkup && (
           <div className="space-y-1.5">
