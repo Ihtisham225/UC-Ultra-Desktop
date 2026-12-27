@@ -52,6 +52,8 @@ import { generateSku, generateBarcode } from "@/lib/sku";
 import { v4 as uuid } from "uuid";
 import { ProductFormFields, type ProductFormValue } from "@/components/ProductFormFields";
 import { AccountPicker } from "@/components/AccountPicker";
+import { ExpensesPaidTo } from "@/components/ExpensesPaidTo";
+import { expensesApart, purchaseMoney, storedPaid, supplierSide } from "@/lib/purchase-money";
 import { PartySelect } from "@/components/PartySelect";
 import { useAddNew } from "@/hooks/useAddNew";
 import { DateInput } from "@/components/DateInput";
@@ -290,6 +292,11 @@ export default function Purchases() {
    * supplier's khata.
    */
   const [amountPaid, setAmountPaid] = useState<string>("");
+  /** The expenses went to someone other than the supplier (lib/purchase-money). `amountPaid` is then the SUPPLIER's money only. */
+  const [paidApart, setPaidApart] = useState(false);
+  const [expensesAccountId, setExpensesAccountId] = useState<string | null>(null);
+  /** The purchase being edited was saved this way, so its account (or none) stands. */
+  const [savedApart, setSavedApart] = useState(false);
   /** When the balance owed should be paid ("yyyy-mm-dd", optional) — the khata row's due date. */
   const [dueDate, setDueDate] = useState("");
   const [notes, setNotes] = useState("");
@@ -461,9 +468,14 @@ export default function Purchases() {
     setDueDate((data as any).due_date ?? "");
     setAmountPaid(
       Number((data as any).paid_amount) < Number((data as any).total)
-        ? String(Number((data as any).paid_amount))
+        ? String(purchaseMoney(data as any).supplier.amount)
         : "",
     );
+    // The account it was paid from, or saving would move the money to the drawer.
+    setPurchaseAccountId((data as any).account_id ?? null);
+    setPaidApart(!!(data as any).expenses_paid_apart);
+    setSavedApart(!!(data as any).expenses_paid_apart);
+    setExpensesAccountId((data as any).expenses_account_id ?? null);
     setNotes((data as any).notes ?? "");
     setBillTaxLabel((data as any).bill_tax_label || "Income tax");
     setBillTaxRate((data as any).bill_tax_rate && Number((data as any).bill_tax_amount) > 0 ? String(Number((data as any).bill_tax_rate)) : "");
@@ -563,6 +575,13 @@ export default function Purchases() {
   const billTaxRateNum = Math.min(100, Math.max(0, parseFloat(billTaxRate) || 0));
   const billTax = billTaxAmount(billTaxBase(billTaxParts), billTaxRateNum);
   const purchaseTotal = Math.round((subtotal + taxTotal + expensesTotal + billTax) * 100) / 100;
+  // Settings → Shop → "Expenses on purchases". Off hides the boxes, except on a
+  // purchase that already has some: they must stay in its total and its cost.
+  const [hadExpenses, setHadExpenses] = useState(false);
+  const showExpenses = currentShop?.purchase_expenses_enabled !== false || hadExpenses;
+  /** Paid to a driver or loader, so not on the supplier's bill. */
+  const apartExpenses = expensesApart({ expenses_total: expensesTotal, expenses_paid_apart: paidApart && showExpenses });
+  const supplierBill = Math.round((purchaseTotal - apartExpenses) * 100) / 100;
   const shopTaxRate = Number(currentShop?.purchase_tax_rate ?? 0) || null;
   /** Shops that don't use purchase tax never see the column. */
   const showTax = shopTaxRate !== null || lines.some((l) => (l.tax_rate ?? 0) > 0);
@@ -573,13 +592,9 @@ export default function Purchases() {
     if (amountPaid.trim() === "") return 0;
     const paid = parseFloat(amountPaid);
     if (!Number.isFinite(paid)) return 0;
-    return Math.max(0, Math.round((purchaseTotal - paid) * 100) / 100);
+    return Math.max(0, Math.round((supplierBill - paid) * 100) / 100);
   })();
   const [sharedExpense, setSharedExpense] = useState<string>("");
-  // Settings → Shop → "Expenses on purchases". Off hides the boxes, except on a
-  // purchase that already has some: they must stay in its total and its cost.
-  const [hadExpenses, setHadExpenses] = useState(false);
-  const showExpenses = currentShop?.purchase_expenses_enabled !== false || hadExpenses;
 
   /**
    * Split a shared charge (e.g. one transport bill) across the lines,
@@ -844,6 +859,9 @@ export default function Purchases() {
     setEditingId(null);
     setSupplierId(""); setInvestorId(""); setReference(generateReference()); setPaymentMethod("cash"); setNotes(""); setLines([]);
     setAmountPaid("");
+    // The next purchase starts on the drawer, not on the edited one's account.
+    if (editingId) setPurchaseAccountId(null);
+    setPaidApart(false); setSavedApart(false); setExpensesAccountId(null);
     setDueDate("");
     setSharedExpense("");
     setHadExpenses(false);
@@ -904,7 +922,9 @@ export default function Purchases() {
       investor_id: investorsEnabled ? investorId || null : null,
       reference_number: reference || null,
       payment_method: paymentMethod,
-      amount_paid: amountPaid.trim() === "" ? null : (parseFloat(amountPaid) || 0),
+      amount_paid: amountPaid.trim() === "" ? null : Math.round(((parseFloat(amountPaid) || 0) + apartExpenses) * 100) / 100,
+      expenses_paid_apart: apartExpenses > 0,
+      expenses_account_id: apartExpenses > 0 ? expensesAccountId : null,
       due_date: purchaseOwed > 0 && dueDate ? dueDate : null,
       account_id: purchaseAccountId,
       purchased_at: purchaseInstant(purchaseDay, savedAt),
@@ -976,7 +996,7 @@ export default function Purchases() {
         const { subtotal: goods, tax, expenses, total: grand } = purchaseTotals(
           input.items.map((l) => ({ goods: goodsOf(l), expense_amount: l.expense_amount, tax_amount: l.tax_amount })),
         );
-        const paidNow = input.amount_paid == null ? grand : Math.min(Math.max(input.amount_paid, 0), grand);
+        const paidNow = storedPaid(grand, input.amount_paid, input.expenses_paid_apart ? expenses : 0);
 
         await upsertLocal("purchases", {
           id: purchaseId,
@@ -994,6 +1014,8 @@ export default function Purchases() {
           due_date: input.due_date,
           payment_method: input.payment_method,
           account_id: input.account_id,
+          expenses_paid_apart: input.expenses_paid_apart,
+          expenses_account_id: input.expenses_account_id,
           notes: input.notes,
           bill_tax_label: input.bill_tax_label,
           bill_tax_rate: input.bill_tax_rate,
@@ -1792,6 +1814,15 @@ export default function Purchases() {
                     </div>
                   </div>
 
+                  {showExpenses && expensesTotal > 0 && (
+                    <ExpensesPaidTo
+                      apart={paidApart} onApart={setPaidApart}
+                      accountId={expensesAccountId} onAccount={setExpensesAccountId}
+                      autoDefault={!savedApart}
+                      expenses={formatMoney(expensesTotal, cur)} supplierBill={formatMoney(supplierBill, cur)}
+                    />
+                  )}
+
                   <div className="border-t pt-3 space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold me-1">{t("purchases.payment", { defaultValue: "Payment" })}</span>
@@ -1818,7 +1849,7 @@ export default function Purchases() {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1.5">
-                        <AccountPicker value={purchaseAccountId} onChange={setPurchaseAccountId} label="Paid from" />
+                        <AccountPicker value={purchaseAccountId} onChange={setPurchaseAccountId} label="Paid from" autoDefault={!editingId} />
                       </div>
                       <div className="space-y-1.5">
                         <Label>{t("purchases.amountPaid", { defaultValue: "Amount paid" })}</Label>
@@ -1827,7 +1858,7 @@ export default function Purchases() {
                           step="0.01"
                           min="0"
                           inputMode="decimal"
-                          placeholder={`${formatMoney(purchaseTotal, cur)} (in full)`}
+                          placeholder={`${formatMoney(supplierBill, cur)} (in full)`}
                           value={amountPaid}
                           onChange={(e) => setAmountPaid(e.target.value)}
                         />
@@ -2108,7 +2139,12 @@ export default function Purchases() {
               ? purchaseTaxRows({ ...details, tax: Number(details.tax) }).map((r) => ({ label: r.label === "Tax" ? t("common.tax") : r.label, value: formatMoney(r.amount, cur) }))
               : [{ label: t("common.tax"), value: formatMoney(0, cur) }]),
             { label: t("common.total"), value: <span className="font-bold">{formatMoney(Number(details.total), cur)}</span> },
-            { label: t("common.paid"), value: formatMoney(Number(details.paid_amount), cur) },
+            ...(expensesApart(details) > 0
+              ? [
+                  { label: "Paid to supplier", value: formatMoney(supplierSide(details).paid, cur) },
+                  { label: "Expenses paid to others", value: formatMoney(expensesApart(details), cur) },
+                ]
+              : [{ label: t("common.paid"), value: formatMoney(Number(details.paid_amount), cur) }]),
             {
               label: t("purchases.lineItems"),
               full: true,

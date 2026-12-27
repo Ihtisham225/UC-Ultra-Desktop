@@ -5,7 +5,7 @@
  * choose a printer), so the receipt dialogs are copied between the apps as-is.
  *
  * With no printer chosen nothing changes from before this existed: a roll slip
- * opens the system's print window, and an A4 one opens as a PDF.
+ * opens the system's print window, and an A4 or A5 one opens as a PDF.
  */
 import { toast } from "sonner";
 import { printDocumentA4 } from "@/lib/printA4";
@@ -41,7 +41,7 @@ export async function printRollSlip(html: string): Promise<void> {
 
 async function send(html: string, size: ReceiptPaperSize, name: string): Promise<void> {
   const prefs = loadPrintPrefs();
-  const printer = size === "a4" ? prefs.a4Printer : prefs.rollPrinter;
+  const printer = size === "roll" ? prefs.rollPrinter : prefs.a4Printer;
   const api = window.electronAPI;
   if (printer && api?.printSlip) {
     const res = await api.printSlip(stripAutoPrint(html), printer, size);
@@ -54,7 +54,8 @@ async function send(html: string, size: ReceiptPaperSize, name: string): Promise
         : `Couldn't print on "${printer}". Choose a printer for this print.`,
     );
   }
-  if (size === "a4") return printDocumentA4(html, `${name}-receipt`);
+  // The PDF takes its size and direction from the page's own @page rule.
+  if (size !== "roll") return printDocumentA4(html, `${name}-receipt`);
   try {
     await printThermalHtml(html);
   } catch (e) {

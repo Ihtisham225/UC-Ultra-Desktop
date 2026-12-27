@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { rollPage } from "../../electron/roll-page";
-import { htmlForPaper, loadPrintPrefs, normalizePrintPrefs, savePrintPrefs } from "@/lib/receipt-paper";
+import { htmlForPaper, loadPrintPrefs, normalizePrintPrefs, pageOf, PAPER_SIZES, savePrintPrefs } from "@/lib/receipt-paper";
 import { buildReturnPrintHtml } from "@/lib/return-receipt";
 import { buildPurchasePrintHtml } from "@/lib/purchase-receipt";
 import { buildPaymentReceiptHtml } from "@/lib/payment-receipt";
@@ -40,11 +40,18 @@ describe("A4 receipts", () => {
 
   it("adds only a stylesheet, so both papers say the same thing", () => {
     for (const [kind, html] of Object.entries(slips)) {
-      const a4 = htmlForPaper(html, "a4");
       const body = (h: string) => h.slice(h.indexOf("</head>"));
-      expect(a4, kind).toContain("size: A4");
-      expect(body(a4), kind).toBe(body(html));
+      for (const paper of PAPER_SIZES) expect(body(htmlForPaper(html, paper)), `${kind} ${paper}`).toBe(body(html));
     }
+  });
+
+  it("prints each page at its own size and direction", () => {
+    expect(htmlForPaper(slips.sale, "a4")).toContain("size: A4 portrait");
+    expect(htmlForPaper(slips.sale, "a4-landscape")).toContain("size: A4 landscape");
+    expect(htmlForPaper(slips.sale, "a5")).toContain("size: A5 portrait");
+    expect(htmlForPaper(slips.sale, "a5-landscape")).toContain("size: A5 landscape");
+    expect(pageOf("roll")).toBeNull();
+    expect(pageOf("a5-landscape")).toEqual({ size: "A5", landscape: true });
   });
 
   it("every slip has the parts the A4 layout places, with its tags balanced", () => {
@@ -62,7 +69,7 @@ describe("A4 receipts", () => {
     if (!dir) return;
     mkdirSync(dir, { recursive: true });
     for (const [kind, html] of Object.entries(slips)) {
-      for (const paper of ["a4", "roll"] as const) {
+      for (const paper of PAPER_SIZES) {
         writeFileSync(`${dir}/${kind}-${paper}.html`, htmlForPaper(html, paper).replace(/<script>[\s\S]*?<\/script>/g, ""));
       }
     }
@@ -79,8 +86,9 @@ describe("this computer's print choices", () => {
   });
 
   it("keeps what was chosen and ignores junk", () => {
-    savePrintPrefs({ ...loadPrintPrefs(), rollPrinter: "XP-80", paper: { ...loadPrintPrefs().paper, payment: "a4" } });
+    savePrintPrefs({ ...loadPrintPrefs(), rollPrinter: "XP-80", paper: { ...loadPrintPrefs().paper, payment: "a4", purchase: "a5-landscape" } });
     expect(loadPrintPrefs().paper.payment).toBe("a4");
+    expect(loadPrintPrefs().paper.purchase).toBe("a5-landscape");
     expect(loadPrintPrefs().rollPrinter).toBe("XP-80");
     expect(normalizePrintPrefs({ paper: { sale: "a3" }, a4Printer: 5 })).toEqual(normalizePrintPrefs(null));
   });

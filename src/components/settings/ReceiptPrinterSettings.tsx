@@ -1,6 +1,6 @@
 /**
  * Settings → Receipt → Printer: which printer receipts go to, and which of them
- * print on an A4 page instead of the 80mm roll. Saved on THIS computer as soon
+ * print on an A4 or A5 page instead of the 80mm roll. Saved on THIS computer as soon
  * as it is changed. ⚠️ COPIED verbatim to the desktop; `lib/print-receipt` is
  * what differs (a browser can't choose a printer, the desktop app can).
  */
@@ -12,7 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  PAPER_LABEL, RECEIPT_KINDS, loadPrintPrefs, normalizePrintPrefs, savePrintPrefs, testSlipHtml,
+  PAPER_LABEL, PAPER_SIZES, RECEIPT_KINDS, loadPrintPrefs, normalizePrintPrefs, savePrintPrefs, testSlipHtml,
   type ReceiptPaperSize, type ReceiptPrintPrefs,
 } from "@/lib/receipt-paper";
 import { CAN_CHOOSE_PRINTER, listPrinters, printReceipt, type PrinterChoice } from "@/lib/print-receipt";
@@ -41,6 +41,9 @@ export function ReceiptPrinterSettings({ shopName }: { shopName: string }) {
   const test = (paper: ReceiptPaperSize) =>
     void printReceipt("sale", testSlipHtml(shopName), paper)
       .catch((e) => toast.error(e instanceof Error ? e.message : "Couldn't print"));
+
+  /** The page these receipts really use, so the test shows its size and direction. */
+  const testPage = Object.values(prefs.paper).find((p) => p !== "roll") ?? "a4";
 
   const printerRow = (
     label: string, help: string, paper: ReceiptPaperSize, field: "rollPrinter" | "a4Printer", ask: string,
@@ -79,7 +82,7 @@ export function ReceiptPrinterSettings({ shopName }: { shopName: string }) {
       {CAN_CHOOSE_PRINTER ? (
         <div className="space-y-4">
           {printerRow("Receipt printer (80mm roll)", "With a printer chosen, receipts print straight away with no print window.", "roll", "rollPrinter", "Ask every time")}
-          {printerRow("A4 printer", "With none chosen, an A4 receipt opens as a PDF to print or save.", "a4", "a4Printer", "Open as PDF")}
+          {printerRow("Page printer (A4 and A5)", "With none chosen, an A4 or A5 receipt opens as a PDF to print or save. For A5, put A5 paper in the printer.", testPage, "a4Printer", "Open as PDF")}
           <Button type="button" variant="ghost" size="sm" onClick={() => void look()} disabled={looking}>
             <RefreshCw className={`size-4 me-2 ${looking ? "animate-spin" : ""}`} /> Look for printers again
           </Button>
@@ -91,8 +94,9 @@ export function ReceiptPrinterSettings({ shopName }: { shopName: string }) {
             To send receipts straight to a chosen printer, use the desktop app.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => test("roll")}>Test on 80mm</Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => test("a4")}>Test on A4</Button>
+            {PAPER_SIZES.map((p) => (
+              <Button key={p} type="button" variant="outline" size="sm" onClick={() => test(p)}>Test {PAPER_LABEL[p]}</Button>
+            ))}
           </div>
         </div>
       )}
@@ -100,7 +104,7 @@ export function ReceiptPrinterSettings({ shopName }: { shopName: string }) {
       <div className="space-y-3 border-t pt-4">
         <div>
           <Label>Print each one on</Label>
-          <p className="text-xs text-muted-foreground">Every receipt also has a button to print it on the other paper once.</p>
+          <p className="text-xs text-muted-foreground">Every receipt also has an &quot;Other paper&quot; button, to print it on another size once.</p>
         </div>
         {RECEIPT_KINDS.map(({ kind, label }) => (
           <div key={kind} className="flex items-center justify-between gap-4">
@@ -109,9 +113,9 @@ export function ReceiptPrinterSettings({ shopName }: { shopName: string }) {
               value={prefs.paper[kind]}
               onValueChange={(v) => change({ ...prefs, paper: { ...prefs.paper, [kind]: v as ReceiptPaperSize } })}
             >
-              <SelectTrigger className="w-40" aria-label={`Paper for ${label}`}><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-60" aria-label={`Paper for ${label}`}><SelectValue /></SelectTrigger>
               <SelectContent>
-                {(Object.keys(PAPER_LABEL) as ReceiptPaperSize[]).map((p) => (
+                {PAPER_SIZES.map((p) => (
                   <SelectItem key={p} value={p}>{PAPER_LABEL[p]}</SelectItem>
                 ))}
               </SelectContent>

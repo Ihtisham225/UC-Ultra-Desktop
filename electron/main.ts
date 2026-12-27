@@ -150,7 +150,7 @@ ipcMain.handle('print-receipt', async (_event, html: string, printerName?: strin
  * and a silent job never asks the printer for its own paper, so a roll would
  * feed a 297mm sheet per bill. A roll's page is as long as the slip itself.
  */
-ipcMain.handle('print-slip', async (_event, html: string, printerName: string, paper: 'roll' | 'a4') => {
+ipcMain.handle('print-slip', async (_event, html: string, printerName: string, paper: string) => {
   const htmlFile = path.join(app.getPath('temp'), `ucultra-slip-${Date.now()}.html`)
   const win = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: false, contextIsolation: true } })
   try {
@@ -159,8 +159,10 @@ ipcMain.handle('print-slip', async (_event, html: string, printerName: string, p
     await fs.promises.writeFile(htmlFile, html, 'utf8')
     await win.loadFile(htmlFile)
     const options: Electron.WebContentsPrintOptions = { silent: true, printBackground: true, deviceName: printerName }
-    if (paper === 'a4') {
-      options.pageSize = 'A4'
+    if (paper !== 'roll') {
+      // 'a4', 'a4-landscape', 'a5', 'a5-landscape' (lib/receipt-paper).
+      options.pageSize = paper.startsWith('a5') ? 'A5' : 'A4'
+      options.landscape = paper.endsWith('-landscape')
     } else {
       const px: number = await win.webContents.executeJavaScript('Math.ceil(document.body.getBoundingClientRect().height)')
       options.margins = { marginType: 'none' }

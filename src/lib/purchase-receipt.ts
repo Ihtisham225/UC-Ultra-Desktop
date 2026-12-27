@@ -34,6 +34,8 @@ export interface PurchaseSlip {
   bill_tax_rate?: number | null;
   bill_tax_amount?: number | null;
   expenses_total: number;
+  /** Expenses the shop paid to someone else: not in `total`, printed apart. Older servers send none. */
+  expenses_apart?: number;
   total: number;
   paid: number;
   /** The money account the payment left, when one was chosen. */
@@ -59,6 +61,9 @@ export interface PurchaseSlip {
     logo_url?: string | null;
   };
 }
+
+/** How a slip words expenses that were not the supplier's. */
+export const EXPENSES_APART = "Expenses paid to others";
 
 type Money = (n: number, currency: string) => string;
 
@@ -115,6 +120,7 @@ export function buildPurchaseMessage(p: PurchaseSlip, money: Money, date: string
   if (o.show_expenses && p.expenses_total > 0) out.push(`Expenses: ${m(p.expenses_total)}`);
   for (const t of purchaseTaxRows(p)) out.push(`${t.label}: ${m(t.amount)}`);
   out.push(`*Total: ${m(p.total)}*`, `Paid: ${m(p.paid)}`);
+  if (o.show_expenses && p.expenses_apart) out.push(`${EXPENSES_APART}: ${m(p.expenses_apart)}`);
   const led = purchaseSlipLedger(p);
   if (led) {
     const prev = payableLine(led.previous);
@@ -182,6 +188,7 @@ export function buildPurchasePrintHtml(p: PurchaseSlip, money: Money, date: stri
   ${purchaseTaxRows(p).map((t) => row(t.label, m(t.amount))).join("")}
   ${row("TOTAL", m(p.total), "big")}
   ${row(`Paid${p.account_name ? ` (${p.account_name})` : ""}`, m(p.paid), "s")}
+  ${o.show_expenses && p.expenses_apart ? row(EXPENSES_APART, m(p.expenses_apart), "s") : ""}
   ${led
     ? `<div class="rule"></div>${row(payableLine(led.previous).label, m(payableLine(led.previous).amount))}` +
       `${row("This bill (unpaid)", m(led.bill))}<div class="rule"></div>` +
