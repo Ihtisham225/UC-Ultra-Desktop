@@ -1,6 +1,8 @@
 // Detailed reports hub: Sales / Purchases / Returns / Inventory / P&L / Expenses / Payroll / Assets /
 // Cash & bank / Customers & Ledger / Cheques / Tax.
 // Each report has a date range, KPI cards, a sortable table, CSV export, and print-to-PDF.
+import { loadExpenseCategories } from "@/lib/expenseCategories";
+import { splitByProfit } from "@/lib/expense-profit";
 import { writeOffTotals } from "@/lib/write-offs";
 import { untrackedMaterialsCost } from "@/lib/raw-materials";
 import { productionCostLinesOf, typedCostLinesOf } from "@/lib/production";
@@ -702,6 +704,16 @@ function InventoryReport({ shopId, formatMoney, cur }: Omit<ReportProps, "range"
 
 /* ---------- P&L ---------- */
 
+/**
+ * ⚠️ A synced expense's date arrives as "2026-12-27T00:00:00.000Z", which as
+ * text comes AFTER "2026-12-27": comparing it whole dropped every expense of
+ * the range's last day — today's, usually — from the P&L.
+ */
+function dayIn(day: unknown, from: string, to: string) {
+  const d = String(day ?? "").slice(0, 10);
+  return d >= from.slice(0, 10) && d <= to.slice(0, 10);
+}
+
 function PnlReport({ shopId, range, formatMoney, cur }: ReportProps) {
   const { fromISO, toISO, fromDate, toDate } = useRange(range);
   const [data, setData] = useState<Pnl | null>(null);
@@ -713,7 +725,7 @@ function PnlReport({ shopId, range, formatMoney, cur }: ReportProps) {
         getAll<any>("sale_items", shopId),
         getAll<any>("expenses", shopId),
         getAll<any>("purchase_items", shopId),
-        rpc<{ id: string; name: string }[]>("listExpenseCategoriesAction").catch(() => [] as { id: string; name: string }[]),
+        loadExpenseCategories(shopId),
         // Wages and asset depreciation live only on the server (0 offline).
         rpc<{ payroll: number; depreciation: number; asset_gain: number }>("pnlExtrasAction", fromDate, toDate)
           .catch(() => ({ payroll: 0, depreciation: 0, asset_gain: 0 })),
@@ -735,7 +747,10 @@ function PnlReport({ shopId, range, formatMoney, cur }: ReportProps) {
       for (const it of allReturnItems) { const arr = itemsByReturn.get(it.return_id) ?? []; arr.push(it); itemsByReturn.set(it.return_id, arr); }
       const sales = allSales.filter((sl) => sl.created_at >= fromISO && sl.created_at <= toISO);
       const returns = allReturns.filter((r) => r.created_at >= fromISO && r.created_at <= toISO);
-      const exps = allExpenses.filter((ex) => String(ex.expense_date) >= fromDate && String(ex.expense_date) <= toDate);
+      // Only what the shop counts in profit; the rest is named under the statement.
+      const { counted: exps, leftOut } = splitByProfit(
+        allExpenses.filter((ex) => dayIn(ex.expense_date, fromDate, toDate)), cats,
+      );
       const catMap = new Map<string, string>((cats as any[]).map((c) => [c.id, c.name]));
       const byCat = new Map<string, number>();
       exps.forEach((ex) => {
@@ -751,6 +766,7 @@ function PnlReport({ shopId, range, formatMoney, cur }: ReportProps) {
         recipes: bookFromRows(allProducts, recipeLines),
         expenses: exps.reduce((a, x) => a + Number(x.amount), 0),
         expensesByCategory: Array.from(byCat.entries()).map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total),
+        expensesLeftOut: leftOut,
         payroll: extras.payroll ?? 0,
         depreciation: extras.depreciation ?? 0,
         assetGain: extras.asset_gain ?? 0,
@@ -787,7 +803,7 @@ function PnlReport({ shopId, range, formatMoney, cur }: ReportProps) {
             <TableHeader><TableRow><TableHead>Line</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
             <TableBody>
               {rows.map((r, i) => (
-                <TableRow key={i} className={r.strong ? "bg-muted/40 font-semibold" : ""}>
+                <TableRow key={i} className={r.strong ? "bg-muted/40 font-semibold" : r.memo ? "text-muted-foreground italic" : ""}>
                   <TableCell>{r.label}</TableCell>
                   <TableCell className={`text-right tabular-nums ${r.value < 0 ? "text-destructive" : ""}`}>{formatMoney(r.value, cur)}</TableCell>
                 </TableRow>
@@ -817,7 +833,7 @@ function ExpensesReport({ shopId, range, formatMoney, cur }: ReportProps) {
       ]);
       const catById = new Map((cats as any[]).map((c) => [c.id, c]));
       const data = allExpenses
-        .filter((e) => String(e.expense_date) >= fromDate && String(e.expense_date) <= toDate)
+        .filter((e) => dayIn(e.expense_date, fromDate, toDate))
         .sort((a, b) => String(b.expense_date).localeCompare(String(a.expense_date)))
         .map((e) => ({ ...e, expense_categories: e.category_id ? catById.get(e.category_id) ?? null : null }));
       setRows(data);
@@ -836,7 +852,7 @@ function ExpensesReport({ shopId, range, formatMoney, cur }: ReportProps) {
   }, [rows]);
 
   const columns: CsvColumn<any>[] = [
-    { header: "Date", value: (r) => r.expense_date },
+    { header: "Date", value: (r) => String(r.expense_date).slice(0, 10) },
     { header: "Category", value: (r) => r.expense_categories?.name ?? "Uncategorized" },
     { header: "Paid to", value: (r) => r.paid_to ?? "" },
     { header: "Description", value: (r) => r.description ?? "" },

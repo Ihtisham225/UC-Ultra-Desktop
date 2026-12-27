@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { ReceiptPaper } from "@/components/ReceiptDialog";
+import { isCloth } from "@/lib/cloth";
 import { isOil } from "@/lib/oil";
 import { defaultTillOrderType } from "@/lib/order-types";
 import type { DeviceShop } from "@/lib/apiClient";
@@ -42,7 +43,12 @@ export function ReceiptPreview({ shop, settings }: { shop: DeviceShop; settings:
     const phoneShop = shop.store_type === "phone";
     const oilShop = isOil(shop);
 
-    const items = oilShop
+    const items = isCloth(shop)
+      ? [
+          { product_name: "Bread & Butter", quantity: 4, unit_price: 850, line_total: 3400, unit_label: "metre", pieces: 2, detail: "2×2", shelf: "Rack A › Shelf 2" },
+          { product_name: "Discovery", quantity: 1, unit_price: 600, line_total: 600, unit_label: "metre", pieces: 1, detail: null, shelf: "Rack B › Shelf 1" },
+        ]
+      : oilShop
       ? [
           { product_name: "Castrol GTX 20W50", quantity: 4, unit_price: 850, line_total: 3400, unit_label: "LIT", shelf: "Rack A › Shelf 2" },
           { product_name: "Oil filter", quantity: 1, unit_price: 600, line_total: 600, unit_label: "PCS", shelf: "Rack B › Shelf 1" },

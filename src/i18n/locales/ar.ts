@@ -701,6 +701,7 @@ const ar: Translations = {
       industry: "صناعة",
       wholesale: "بيع بالجملة",
       accessories: "إكسسوارات",
+      cloth: "أقمشة (جملة وتجزئة)",
       handicraft: "حرف يدوية / شالات",
       oil: "تغيير زيوت / زيوت تشحيم",
       cafe: "مقهى، مطعم ووجبات سريعة",

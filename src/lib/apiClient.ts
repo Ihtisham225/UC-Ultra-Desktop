@@ -182,6 +182,10 @@ export interface DeviceShop {
   raw_materials_enabled?: boolean;
   /** Product form: selling price = latest purchase cost + markup %. */
   price_by_markup?: boolean;
+  /** Cloth shops: words and options of the two tills (lib/cloth). */
+  cloth_settings?: import("@/lib/cloth").ClothSettings | null;
+  /** Purchase form: boxes for transport and other expenses. Missing = on. */
+  purchase_expenses_enabled?: boolean;
   /** Settings → Features (lib/shop-features): read with featuresOf / hasFeature. Missing = all off. */
   extra_features?: import("@/lib/shop-features").ShopFeatures;
   /** The shop's own bank QR for its bills (lib/raast-qr); null = none. */

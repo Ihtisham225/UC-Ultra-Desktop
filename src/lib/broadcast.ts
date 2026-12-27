@@ -53,7 +53,7 @@ export const CHANNEL_LABELS: Record<BroadcastChannels, string> = {
 
 export const BROADCAST_STORE_TYPES = [
   "phone", "computer", "pharmacy", "supermarket", "industry", "wholesale",
-  "accessories", "handicraft", "oil", "cafe", "other",
+  "accessories", "handicraft", "oil", "cafe", "cloth", "other",
 ];
 
 /** One line saying who a past broadcast went to. */

@@ -53,6 +53,8 @@ export interface PnlInput {
   purchaseItems: (Line & { unit_cost: Num; expense_amount?: Num })[];
   expenses: number;
   expensesByCategory?: { name: string; total: number }[];
+  /** Spent under categories the shop keeps out of profit (lib/expense-profit). Shown, never subtracted. */
+  expensesLeftOut?: number;
   payroll?: number;
   depreciation?: number;
   /** Gain (or, below zero, loss) on fixed assets sold or written off. */
@@ -95,6 +97,8 @@ export interface Pnl {
   margin: number;
   expenses: number;
   expensesByCategory: { name: string; total: number }[];
+  /** Spent, but kept out of profit by its category. In no total here. */
+  expensesLeftOut: number;
   payroll: number;
   depreciation: number;
   assetGain: number;
@@ -222,6 +226,7 @@ export function computePnl(input: PnlInput): Pnl {
     margin: netSales > 0 ? Math.round((grossProfit / netSales) * 1000) / 10 : 0,
     expenses: r2(input.expenses),
     expensesByCategory: input.expensesByCategory ?? [],
+    expensesLeftOut: r2(input.expensesLeftOut ?? 0),
     payroll: r2(payroll),
     depreciation: r2(depreciation),
     assetGain: r2(assetGain),
@@ -236,7 +241,7 @@ export function computePnl(input: PnlInput): Pnl {
 }
 
 /** The P&L as statement lines, top to bottom — for the table, CSV and print. */
-export function pnlStatement(p: Pnl): { label: string; value: number; strong?: boolean; note?: string }[] {
+export function pnlStatement(p: Pnl): { label: string; value: number; strong?: boolean; note?: string; memo?: boolean }[] {
   return [
     { label: "Sales before discounts", value: p.salesBeforeDiscount },
     ...(p.discounts ? [{ label: "Discounts given", value: -p.discounts }] : []),
@@ -256,5 +261,7 @@ export function pnlStatement(p: Pnl): { label: string; value: number; strong?: b
     ...(p.rawMaterials ? [{ label: "Raw materials (not tracked)", value: -p.rawMaterials }] : []),
     ...(p.assetGain ? [{ label: p.assetGain > 0 ? "Gain on assets sold" : "Loss on assets sold / written off", value: p.assetGain }] : []),
     { label: "Net profit", value: p.netProfit, strong: true },
+    // Below the line on purpose: money spent, but not taken off the profit above.
+    ...(p.expensesLeftOut ? [{ label: "Expenses not counted in profit", value: p.expensesLeftOut, memo: true }] : []),
   ];
 }

@@ -1,3 +1,4 @@
+import { clothPricesToSave, clothSettingsOf, isCloth, listedSuitPrice, suitsOnly } from "@/lib/cloth";
 import { businessWords } from "@/lib/business-word";
 import { offLabel, offPercent, productSellingPrice, validDiscounted } from "@/lib/discount";
 import { printLabelHtml } from "@/lib/printThermal";
@@ -219,7 +220,7 @@ export default function Products() {
   const sel = useRowSelection();
 
   const canEdit = hasPerm("products", "edit");
-  useAddNew({ product: canEdit && (() => setEditing({ ...blank, variants: [] })) });
+  useAddNew({ product: canEdit && (() => setEditing(newBlank())) });
 
   useEffect(() => { document.title = "UCU"; }, []);
 
@@ -337,6 +338,9 @@ export default function Products() {
       .map((p) => ({ id: p.id, name: p.name, unit: p.unit, cost: avg.get(p.id) ?? null, is_active: p.is_active !== false }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [cafe, items, costLines, productionRuns, recipeLineRows]);
+
+  // A cloth shop's goods are metres unless it says otherwise.
+  const newBlank = (): EditingProduct => ({ ...blank, variants: [], ...(isCloth(currentShop) ? { unit: "meter" } : {}) });
 
   const startEdit = (p: Product) => {
     const variants = (p.product_variants ?? []).map((v) => ({ ...v }));
@@ -459,6 +463,7 @@ export default function Products() {
         ? 5
         : Number(editing.low_stock_threshold) || 0;
 
+    const unit = editing.unit?.trim() || (isCloth(currentShop) ? "meter" : "pcs");
     const productId = editing.id ?? uuid();
     const productPayload: Record<string, unknown> = {
       id: productId,
@@ -471,6 +476,8 @@ export default function Products() {
       brand: editing.brand ?? null,
       brand_id: editing.brand_id ?? null,
       price: Number(editing.price) || 0,
+      // The suit price and its metres; empty for every other shop.
+      ...clothPricesToSave(currentShop, { ...editing, unit }),
       // A plain column, so it rides the product row offline. Carried through
       // while the shop's switch is off, so turning it off never wipes it.
       discounted_price: validDiscounted(Number(editing.price) || 0, typedDiscount),
@@ -493,7 +500,7 @@ export default function Products() {
         ? (items.find((p) => p.id === editing.id)?.stock ?? 0)
         : 0,
       low_stock_threshold,
-      unit: editing.unit || "pcs",
+      unit,
       imei1: !wantsVariants ? ((editing as any).imei1?.trim() || null) : null,
       tracks_imei: (editing as { tracks_imei?: boolean }).tracks_imei !== false,
       imei2: !wantsVariants ? ((editing as any).imei2?.trim() || null) : null,
@@ -796,7 +803,7 @@ export default function Products() {
       setSearch(code);
       toast.success(`Found: ${match.name}`);
     } else {
-      setEditing({ ...blank, variants: [], barcode: code });
+      setEditing({ ...newBlank(), barcode: code });
       toast.info("New barcode — fill in the details to add this product");
     }
   };
@@ -885,7 +892,7 @@ export default function Products() {
             <Button size="lg" variant="outline" onClick={() => setImportOpen(true)}>
               <Upload className="size-4 mr-2" /> Import
             </Button>
-            <Button size="lg" onClick={() => setEditing({ ...blank, variants: [] })} className="bg-gradient-primary hover:opacity-90 text-primary-foreground">
+            <Button size="lg" onClick={() => setEditing(newBlank())} className="bg-gradient-primary hover:opacity-90 text-primary-foreground">
               <Plus className="size-4 mr-2" /> {t("products.addNew")}
             </Button>
           </div>
@@ -1160,6 +1167,16 @@ export default function Products() {
                       <td data-label={t("common.price")} className="px-3 py-2.5 text-end font-semibold tabular-nums">
                         {/* An unpriced raw material reads as blank, not "PKR 0.00". */}
                         {(() => {
+                          const suit = listedSuitPrice(currentShop, p);
+                          if (suit != null) {
+                            const word = clothSettingsOf(currentShop?.cloth_settings).suit_label;
+                            return (
+                              <span className="inline-flex flex-col items-end leading-tight">
+                                {!suitsOnly(currentShop) && <span>{formatMoney(p.price, cur)} <span className="text-xs font-normal text-muted-foreground">/ metre</span></span>}
+                                <span className={suitsOnly(currentShop) ? "" : "text-xs font-normal text-muted-foreground"}>{formatMoney(suit, cur)} / {word}</span>
+                              </span>
+                            );
+                          }
                           if (!(Number(p.price) > 0)) return <span className="text-muted-foreground font-normal">—</span>;
                           const sp = productSellingPrice(!!currentShop?.discount_prices_enabled, p.price, (p as { discounted_price?: number | null }).discounted_price);
                           if (sp.list_price == null) return formatMoney(p.price, cur);

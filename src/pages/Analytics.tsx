@@ -1,3 +1,5 @@
+import { loadExpenseCategories } from "@/lib/expenseCategories";
+import { splitByProfit } from "@/lib/expense-profit";
 import { writeOffTotals } from "@/lib/write-offs";
 import { untrackedMaterialsCost } from "@/lib/raw-materials";
 import { productionCostLinesOf, typedCostLinesOf } from "@/lib/production";
@@ -82,7 +84,7 @@ export default function Analytics() {
   const [avgCost, setAvgCost] = useState<Map<string, number>>(new Map());
   const [customerCount, setCustomerCount] = useState(0);
   const [caseNet, setCaseNet] = useState<number | null>(null);
-  const [pnlExtra, setPnlExtra] = useState<{ returns: any[]; purchaseItems: any[]; serviceIds: Set<string>; recipes?: RecipeBook; writeOffs?: { shopUse: number; wastage: number }; rawMaterials?: number }>({
+  const [pnlExtra, setPnlExtra] = useState<{ returns: any[]; purchaseItems: any[]; serviceIds: Set<string>; recipes?: RecipeBook; writeOffs?: { shopUse: number; wastage: number }; rawMaterials?: number; expensesLeftOut?: number }>({
     returns: [], purchaseItems: [], serviceIds: new Set(),
   });
 
@@ -101,7 +103,7 @@ export default function Analytics() {
       const dayIn = (day: unknown) => { const d = String(day).slice(0, 10); return d >= win.from && d <= win.to; };
       const shopId = currentShop.id;
       // Read from the local sync store — offline-capable, all these tables sync.
-      const [allSales, allSaleItems, allProducts, allExpenses, allCustomers, allPurchaseItems, allReturns, allReturnItems, runs, recipeLines, writeOffRows, allPurchases] = await Promise.all([
+      const [allSales, allSaleItems, allProducts, allExpenses, allCustomers, allPurchaseItems, allReturns, allReturnItems, runs, recipeLines, writeOffRows, allPurchases, expenseCats] = await Promise.all([
         getAll<any>("sales", shopId),
         getAll<any>("sale_items", shopId),
         getAll<any>("products", shopId),
@@ -117,6 +119,7 @@ export default function Analytics() {
         getAll<any>("stock_write_offs", shopId),
         // Untracked raw materials count as used when bought (lib/raw-materials).
         getAll<any>("purchases", shopId),
+        perms.can("expenses", "view") ? loadExpenseCategories(shopId) : Promise.resolve([]),
       ]);
       // Returns in the range take their refund off sales and their goods' cost
       // off COGS (lib/pnl).
@@ -126,7 +129,10 @@ export default function Analytics() {
         arr.push(it);
         itemsByReturn.set(it.return_id, arr);
       }
+      // Every figure here is about profit, so a category kept out of it stays out (lib/expense-profit).
+      const spending = splitByProfit(allExpenses.filter((e) => dayIn(e.expense_date)), expenseCats);
       setPnlExtra({
+        expensesLeftOut: spending.leftOut,
         returns: allReturns
           .filter((r) => inWindow(new Date(r.created_at).toISOString()))
           .map((r) => ({ total_refund: r.total_refund, items: itemsByReturn.get(r.id) ?? [] })),
@@ -152,7 +158,7 @@ export default function Analytics() {
       setSales(salesData);
       setItems(salesData.flatMap((sl: any) => (sl.sale_items ?? []).map((it: any) => ({ ...it, created_at: sl.created_at }))));
       setProducts(allProducts.filter((p) => p.is_active !== false && !p.is_procedure));
-      setExpenses(allExpenses.filter((e) => dayIn(e.expense_date)));
+      setExpenses(spending.counted);
       // Customers are parties flagged as customers (the legacy customers table is frozen).
       setCustomerCount(allCustomers.filter((p: any) => p.is_customer && !p.is_archived).length);
 
@@ -211,6 +217,7 @@ export default function Analytics() {
     returns: pnlExtra.returns,
     purchaseItems: pnlExtra.purchaseItems,
     expenses: expenses.reduce((a, e) => a + Number(e.amount), 0),
+    expensesLeftOut: pnlExtra.expensesLeftOut ?? 0,
     payroll: payroll.reduce((a, p) => a + Number(p.amount), 0),
     depreciation: assetEffects.depreciation,
     assetGain: assetEffects.disposal_gain,

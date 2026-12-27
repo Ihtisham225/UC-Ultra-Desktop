@@ -8,6 +8,7 @@ import {
   effectiveTillOrderType,
   oilChangeEnabled,
   regularSaleEnabled,
+  WHOLESALE_TILL,
   regularSaleLabel,
   tillOrderTypes,
 } from "@/lib/order-types";
@@ -57,6 +58,12 @@ import { useWeakLine } from "@/hooks/useWeakLine";
 import { isOnline as lineUsable, withinDeadline } from "@/lib/connectivity";
 import type { LabOrderDto } from "@/lib/labTypes";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ClothLineFields } from "@/components/pos/ClothLineFields";
+import { TillTabs } from "@/components/pos/TillTabs";
+import {
+  clothKindFor, clothProblem, clothSettingsOf, isCloth, newClothLine, pieceColumns, suitPriceOf, variantSuitPriceOf,
+  type ClothKind, type WholesaleDraft,
+} from "@/lib/cloth";
 import { VariantPickerDialog, type VariantOption } from "@/components/VariantPickerDialog";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { cn } from "@/lib/utils";
@@ -183,6 +190,9 @@ interface CartItem {
   price_source?: "customer" | "wholesale";
   /** Typed by hand, or agreed on a quotation or delivery order: the customer chosen doesn't change it. */
   price_fixed?: boolean;
+  /** Cloth shops: which till's boxes this line has, and what was typed in them (lib/cloth). */
+  cloth?: ClothKind;
+  piece?: WholesaleDraft;
   /** Price of one BASE unit, so changing unit can re-price the line. */
   base_price: number;
   /**
@@ -346,7 +356,7 @@ export default function POS() {
    * nothing typed. Only a split or a part payment needs the boxes touched.
    */
   const openCharge = () => {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || stopForCloth()) return;
     if (!tendersTouched) {
       setTenders((prev) =>
         prev.length > 0 ? [{ ...prev[0], amount: total > 0 ? String(total) : "" }] : prev,
@@ -535,6 +545,16 @@ export default function POS() {
     setOrderType(defaultTillOrderType(currentShop));
   }
   const cafeTables = currentShop?.cafe_tables ?? [];
+  // A cloth shop's two tills: the bill's order type is the till it is made at.
+  const clothShop = isCloth(currentShop);
+  const clothSettings = useMemo(() => clothSettingsOf(currentShop?.cloth_settings), [currentShop?.cloth_settings]);
+  const clothKind = (p: Product) => clothKindFor(currentShop, chosenType, p);
+  /** What the card and the picker show: at the retail till, the price of a suit. */
+  const cardPrice = (p: Product) => (clothKind(p) === "retail" ? suitPriceOf(p, clothSettings) : Number(p.price));
+  const cardUnit = (p: Product) => {
+    const k = clothKind(p);
+    return k ? <span className="text-xs font-normal text-muted-foreground"> / {k === "retail" ? clothSettings.suit_label : "metre"}</span> : null;
+  };
   const [vehicle, setVehicle] = useState<VehicleDraft>({ ...blankVehicle });
   /** The car chosen from the register; null until one is picked. */
   const [pickedVehicle, setPickedVehicle] = useState<VehicleLite | null>(null);
@@ -605,17 +625,21 @@ export default function POS() {
     if (exp === "expired") toast.error(`${p.name} has EXPIRED — check before selling`);
     else if (exp === "soon") toast.warning(`${p.name} expires within 30 days`);
     const key = v ? v.id : p.id;
+    const cloth = clothKind(p);
+    const clothLine = cloth ? newClothLine(cloth, p, v?.price_override ?? null, clothSettings) : null;
     const unit_price = v ? Number(v.price_override ?? p.price) : Number(p.price);
     // The normal price while a discount is in force (Settings → Shop → Discounted prices).
     const list_price = v ? (v.list_price ?? null) : (p.list_price ?? null);
     const display_name = v ? `${p.name} — ${v.name}` : p.name;
     setCart((prev) => {
       const existing = prev.find((c) => c.key === key);
+      // Already on the bill: its boxes are filled in again, not counted up.
+      if (existing?.cloth === "wholesale") return prev;
       const currentQty = existing ? netQty(existing) : 0;
       // Stock is in base units, the line's quantity is in whatever the cashier
       // picked, so the comparison has to go through the factor.
-      const factor = existing?.unit_factor ?? 1;
-      if (!p.is_service && (currentQty + 1) * factor > stock && !allowNegativeStock) {
+      const factor = existing?.unit_factor ?? clothLine?.unit_factor ?? 1;
+      if (!p.is_service && cloth !== "wholesale" && (currentQty + 1) * factor > stock && !allowNegativeStock) {
         toast.error(t("pos.insufficientStock", { name: display_name }));
         return prev;
       }
@@ -641,6 +665,7 @@ export default function POS() {
         unit_factor: 1,
         base_price: unit_price,
         list_price,
+        ...(clothLine ?? {}),
       }, pricing)];
     });
   };
@@ -717,14 +742,15 @@ export default function POS() {
     clearQtyDraft(key);
     setCart((prev) => prev.map((c) => {
       if (c.key !== key) return c;
-      if (c.is_service || allowNegativeStock) return c;
+      // A cloth line says so beside its boxes instead (lib/cloth clothProblem).
+      if (c.is_service || allowNegativeStock || c.cloth) return c;
       const max = c.stock / (c.unit_factor || 1);
       if (netQty(c) > max) {
         toast.error(t("pos.insufficientStock", { name: c.product_name }));
         return { ...c, quantity: Math.max(0, Math.round((max + (c.returned ?? 0)) * 10000) / 10000), amount: undefined };
       }
       return c;
-    }).filter((c) => c.quantity > 0));
+    }).filter((c) => c.quantity > 0 || c.cloth));
   };
 
   const updateQty = (key: string, delta: number) => {
@@ -745,7 +771,35 @@ export default function POS() {
           ...(c.returned ? { returned: Math.min(c.returned, Math.max(0, newQty)) } : {}),
         };
       })
-      .filter((c) => c.quantity > 0));
+      .filter((c) => c.quantity > 0 || c.cloth === "wholesale"));
+  };
+
+  /** To the other till. Cloth already on the bill starts again in that till's boxes. */
+  const switchTill = async (key: string) => {
+    const lines = cart.filter((c) => c.cloth);
+    if (lines.length > 0) {
+      const label = tillTypes.find((x) => x.key === key)?.label ?? key;
+      const ok = await confirm({
+        title: `Move this bill to the ${label} till?`,
+        description: `${lines.length === 1 ? "The item" : `The ${lines.length} items`} on it will need the quantity and price entered again.`,
+        confirmLabel: `Move to ${label}`, variant: "default",
+      });
+      if (!ok) return;
+      setQtyDraft({}); setAmountDraft({}); setReturnOpen({}); setReturnDraft({});
+      setCart((prev) => prev.map((c) => {
+        const p = c.cloth ? products.find((x) => x.id === c.product_id) : undefined;
+        const v = c.variant_id ? p?.variants?.find((x) => x.id === c.variant_id) : null;
+        const kind = p ? clothKindFor(currentShop, key, p) : null;
+        if (!p || !kind) return c;
+        return repriced({
+          ...c, amount: undefined, returned: undefined, piece: undefined, price_fixed: undefined, price_source: undefined,
+          list_price: (v ? v.list_price : p.list_price) ?? null,
+          ...newClothLine(kind, p, v?.price_override ?? null, clothSettings),
+        }, pricing);
+      }));
+    }
+    setOrderType(key);
+    focusSoon(SEARCH);
   };
 
   const removeItem = (key: string) => {
@@ -975,8 +1029,19 @@ export default function POS() {
     return type === "cash" ? "cash" : type === "wallet" ? "mobile" : type === "bank" ? "card" : "other";
   };
 
+  /** A cloth line that isn't finished: say which, and go to it. */
+  const stopForCloth = () => {
+    const bad = clothProblem(cart, allowNegativeStock);
+    if (!bad) return false;
+    toast.error(bad.text);
+    setChargeOpen(false);
+    focusSoon(qtySel(bad.key));
+    return true;
+  };
+
   const completeSale = async () => {
     if (!user || !currentShop || cart.length === 0) return;
+    if (stopForCloth()) return;
     if (hasLabTests && !patient) return toast.error("Select a patient for the lab test");
     if (hasProcedures && !patient) return toast.error("Select the patient the procedure is for");
     // What the procedures use, together with the same items sold on this bill.
@@ -1115,6 +1180,8 @@ export default function POS() {
       unit_factor: c.unit_label ? c.unit_factor : null,
       // Normal base-unit price — only while the line really was sold below it.
       list_price: storedListPrice(c.list_price, c.unit_price / c.unit_factor),
+      // Cloth shops: taan and detail, printed only (lib/cloth).
+      ...pieceColumns(c),
       // IMEI(s) of the specific unit sold, entered at checkout (phone shops).
       imei1: c.imei1?.trim() || null,
       imei2: c.imei2?.trim() || null,
@@ -1547,6 +1614,7 @@ export default function POS() {
     if (o.status !== "open") return toast.error(`${o.number} is already ${o.status}`);
     const missing: string[] = [];
     const short: string[] = [];
+    const byMetre = tillTypes.some((x) => x.key === WHOLESALE_TILL) ? WHOLESALE_TILL : null;
     const lines = o.items.flatMap((i): CartItem[] => {
       const p = products.find((x) => x.id === i.product_id);
       const v = i.variant_id ? p?.variants?.find((x) => x.id === i.variant_id) : null;
@@ -1577,8 +1645,11 @@ export default function POS() {
         base_price: i.unit_price / factor,
         price_fixed: true,
         list_price: (v ? v.list_price : p.list_price) ?? null,
+        // Agreed in metres, so it is billed at the wholesale till.
+        ...(factor === 1 && clothKindFor(currentShop, byMetre, p) ? { cloth: "wholesale" as const, units: [], piece: { pieces: "", detail: "", meters: String(i.quantity) } } : {}),
       }];
     });
+    if (lines.some((l) => l.cloth)) setOrderType(byMetre);
     setCart(lines);
     if (o.customer_id) setCustomer({ id: o.customer_id, name: o.customer_name ?? "Customer", phone: o.customer_phone });
     setNotes([o.number, o.customer_id ? null : [o.customer_name, o.customer_phone].filter(Boolean).join(" "), o.notes].filter(Boolean).join(" · ").slice(0, 500));
@@ -1734,7 +1805,9 @@ export default function POS() {
       const hit = findByCode(code);
       handleScanned(code);
       // A product with variants opens its picker, which takes the focus itself.
-      if (!(hit && !hit.v && (hit.p.variants?.length ?? 0) > 0)) focusSoon(SEARCH);
+      // Wholesale cloth can't be sold by scanning alone: on to its boxes.
+      if (hit && !(!hit.v && (hit.p.variants?.length ?? 0) > 0) && clothKind(hit.p) === "wholesale") focusSoon(qtySel(hit.v?.id ?? hit.p.id), true, SEARCH);
+      else if (!(hit && !hit.v && (hit.p.variants?.length ?? 0) > 0)) focusSoon(SEARCH);
     },
   });
 
@@ -1780,13 +1853,16 @@ export default function POS() {
     if (!variantPicker) return [];
     return (variantPicker.variants ?? []).map((v) => ({
       id: v.id, name: v.name, sku: v.sku, barcode: v.barcode,
-      price_override: v.price_override, stock: Number(v.stock),
+      // At a cloth shop's retail till every price shown is a suit's.
+      price_override: clothKind(variantPicker) === "retail" && v.price_override != null ? variantSuitPriceOf(variantPicker, v.price_override, clothSettings) : v.price_override,
+      stock: Number(v.stock),
       imei1: v.imei1, imei2: v.imei2,
       expiry_date: v.expiry_date, batch_no: v.batch_no,
       // Kept apart from the product? Say where; otherwise the card already did.
       location: v.location ?? null,
     }));
-  }, [variantPicker]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- clothKind reads the shop and the till below
+  }, [variantPicker, currentShop, chosenType, clothSettings]);
 
 
   // ─── The pieces of the till, shared by both checkout layouts ─────────────
@@ -1798,6 +1874,7 @@ export default function POS() {
 
   const searchBar = (
     <>
+        {clothShop && <TillTabs tills={tillTypes} value={chosenType} onChange={(k) => void switchTill(k)} />}
         {kinds.length > 1 && (
           <div className="inline-flex max-w-full overflow-x-auto rounded-lg border bg-muted/40 p-1 mb-3 self-start" role="tablist" aria-label="What to sell">
             {kinds.map((k) => (
@@ -1961,8 +2038,8 @@ export default function POS() {
                       </span>
                     )}
                     <div className={cn("font-semibold text-sm leading-snug [overflow-wrap:anywhere] group-hover:text-primary mb-2", hasVariants && "pe-8")}>{p.name}{p.is_deal && <span className="ms-1.5 align-middle text-[10px] uppercase rounded px-1 py-0.5 bg-primary/10 text-primary font-semibold">Deal</span>}</div>
-                    <div className={cn("font-bold break-words", formatMoney(p.price, cur).length > 12 ? "text-sm" : "text-base")}>{formatMoney(p.price, cur)}</div>
-                    {p.list_price != null && (
+                    <div className={cn("font-bold break-words", formatMoney(p.price, cur).length > 12 ? "text-sm" : "text-base")}>{formatMoney(cardPrice(p), cur)}{cardUnit(p)}</div>
+                    {p.list_price != null && clothKind(p) !== "retail" && (
                       <div className="text-xs text-muted-foreground tabular-nums">
                         <s>{formatMoney(p.list_price, cur)}</s>{" "}
                         <span className="text-success font-semibold">{offLabel(offPercent(p.list_price, p.price), false)}</span>
@@ -2038,8 +2115,8 @@ export default function POS() {
                       )}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[11px] text-muted-foreground">
-                      <span className="text-sm font-semibold tabular-nums text-foreground">{formatMoney(p.price, cur)}</span>
-                      {p.list_price != null && (
+                      <span className="text-sm font-semibold tabular-nums text-foreground">{formatMoney(cardPrice(p), cur)}{cardUnit(p)}</span>
+                      {p.list_price != null && clothKind(p) !== "retail" && (
                         <span className="tabular-nums">
                           <s>{formatMoney(p.list_price, cur)}</s>{" "}
                           <span className="text-success font-semibold">{offLabel(offPercent(p.list_price, p.price), false)}</span>
@@ -2143,7 +2220,15 @@ export default function POS() {
                       className="h-7 w-24 text-end font-semibold tabular-nums px-2"
                     />
                   </div>
-                  <div className="flex items-center gap-1 mt-2">
+                  {c.cloth && (
+                    <ClothLineFields
+                      line={c} settings={clothSettings} allowNegative={allowNegativeStock}
+                      onChange={(patch) => setCart((prev) => prev.map((x) => (x.key === c.key ? { ...x, ...patch } : x)))}
+                      onDone={() => focusSoon(SEARCH)}
+                      onRemove={() => removeItem(c.key)}
+                    />
+                  )}
+                  {!c.cloth && <div className="flex items-center gap-1 mt-2">
                     <Button size="icon" variant="outline" className="size-7" onClick={() => updateQty(c.key, -1)}><Minus className="size-3" /></Button>
                     {/* Typed as well as stepped: oil goes out in 3.7 litres,
                         which is a lot of clicking on a + button. */}
@@ -2225,7 +2310,7 @@ export default function POS() {
                       <Undo2 className="size-3" />
                     </Button>
                     <Button size="icon" variant="ghost" className="size-7" onClick={() => removeItem(c.key)}><X className="size-3" /></Button>
-                  </div>
+                  </div>}
                   {(returnOpen[c.key] || (c.returned ?? 0) > 0) && (
                     // Handed back before the bill is closed: the line keeps what
                     // was taken, and only the rest leaves stock and is charged.
@@ -2323,7 +2408,7 @@ export default function POS() {
 
   const customerSection = (
     <>
-                {tillTypes.length > 0 && (
+                {tillTypes.length > 0 && !clothShop && (
                   <div className="space-y-2">
                     {/* Keyboard: the first stop in the checkout chain. ←/→ switch the
                         type, Enter moves on (to the table for dine-in, else the customer). */}
@@ -2757,7 +2842,7 @@ export default function POS() {
           open={!!variantPicker}
           onClose={() => setVariantPicker(null)}
           productName={variantPicker.name}
-          basePrice={Number(variantPicker.price)}
+          basePrice={cardPrice(variantPicker)}
           variants={variantOptions}
           onPick={(v) => {
             const variant = variantPicker.variants?.find((x) => x.id === v.id) ?? null;

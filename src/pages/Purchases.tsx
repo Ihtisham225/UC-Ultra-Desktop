@@ -1,3 +1,5 @@
+import { PieceFields } from "@/components/pos/PieceFields";
+import { blankWholesale, clothPricesToSave, clothSettingsOf, draftOf, isCloth, metersOf, pieceColumns, pieceNote, soldByLength, type WholesaleDraft } from "@/lib/cloth";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CatalogFilterBar, useCatalogFilter } from "@/components/reports/CatalogFilterBar";
 import type { CatalogBrand, CatalogCategory } from "@/lib/sales-report";
@@ -69,6 +71,7 @@ interface Variant {
 }
 interface Product {
   id: string; name: string; price: number; variants?: Variant[];
+  unit?: string | null;
   is_service?: boolean;
   /** False for a raw material (cafes): listed under "Add material", not "Add product". */
   is_sellable?: boolean;
@@ -109,6 +112,8 @@ interface Line {
    *  instead of being re-worked from the rounded quantity. Cleared when the
    *  unit cost or quantity is typed by hand. */
   goods_total?: number | null;
+  /** Cloth shops: taan and detail as typed; the metres are `quantity` (lib/cloth). */
+  piece?: WholesaleDraft;
   /** The lot this line is, for a shop that tracks them. */
   expiry_date?: string | null;
   batch_no?: string | null;
@@ -156,6 +161,12 @@ function goodsOfLine(l: Line): number {
 }
 
 const taxOfLine = (l: Line) => purchaseLineTax(goodsOfLine(l), l.tax_rate);
+
+/** Taan or detail typed: the metres follow while the detail is what set them. */
+const pieceLinePatch = (l: Line, piece: WholesaleDraft): Partial<Line> => ({
+  piece,
+  ...(piece.meters !== l.piece?.meters ? { quantity: metersOf(piece) || null, goods_total: null } : {}),
+});
 
 /** What the line comes to: goods, its tax and its own expenses. */
 const totalOfLine = (l: Line) => goodsOfLine(l) + taxOfLine(l) + (l.expense_amount ?? 0);
@@ -211,7 +222,7 @@ export default function Purchases() {
   // just-added product must appear instantly, before background sync runs.
   const { data: localProducts } = useProductsWithVariants<{
     id: string; name: string; price: number | string; is_active?: boolean; is_service?: boolean; is_sellable?: boolean;
-    category_id?: string | null; category?: string | null; brand_id?: string | null; brand?: string | null;
+    category_id?: string | null; category?: string | null; brand_id?: string | null; brand?: string | null; unit?: string | null;
   }>(currentShop?.id);
   const products: Product[] = useMemo(
     () =>
@@ -221,6 +232,7 @@ export default function Purchases() {
           id: p.id,
           name: p.name,
           price: Number(p.price),
+          unit: p.unit ?? null,
           is_service: !!p.is_service,
           is_sellable: p.is_sellable,
           category_id: p.category_id ?? null,
@@ -286,6 +298,12 @@ export default function Purchases() {
   const [purchaseDay, setPurchaseDay] = useState("");
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
+  // Cloth shops write the taan and the detail beside the metres (lib/cloth).
+  const clothSettings = clothSettingsOf(currentShop?.cloth_settings);
+  const hasPieces = (productId: string | null | undefined, known?: Product) => {
+    const p = known ?? products.find((x) => x.id === productId);
+    return isCloth(currentShop) && clothSettings.purchase_pieces && !p?.is_service && soldByLength(p?.unit);
+  };
   const [invoiceImageUrl, setInvoiceImageUrl] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
 
@@ -304,7 +322,7 @@ export default function Purchases() {
   // Quick "new product" from inside the purchase form, so the user never has
   // to leave the page to stock an item they haven't catalogued yet.
   const [productOpen, setProductOpen] = useState(false);
-  const blankProduct: ProductFormValue = { name: "", sku: "", barcode: "", unit: "pcs", hasVariants: false, variants: [] };
+  const blankProduct: ProductFormValue = { name: "", sku: "", barcode: "", unit: isCloth(currentShop) ? "meter" : "pcs", hasVariants: false, variants: [] };
   const [newProduct, setNewProduct] = useState<ProductFormValue>({ ...blankProduct });
   const [savingProduct, setSavingProduct] = useState(false);
   // Stocking a brand-new batch of an existing medicine, mid-purchase.
@@ -475,7 +493,9 @@ export default function Purchases() {
       expiry_date: it.expiry_date ?? null,
       batch_no: it.batch_no ?? null,
       selling_price: it.selling_price ?? null,
+      ...(it.pieces || it.detail || hasPieces(it.product_id) ? { piece: draftOf(it) } : {}),
     })));
+    setHadExpenses((data.purchase_items ?? []).some((it) => splitCharges(it).expenses > 0));
     setDetails(null);
     setOpen(true);
   };
@@ -556,6 +576,10 @@ export default function Purchases() {
     return Math.max(0, Math.round((purchaseTotal - paid) * 100) / 100);
   })();
   const [sharedExpense, setSharedExpense] = useState<string>("");
+  // Settings → Shop → "Expenses on purchases". Off hides the boxes, except on a
+  // purchase that already has some: they must stay in its total and its cost.
+  const [hadExpenses, setHadExpenses] = useState(false);
+  const showExpenses = currentShop?.purchase_expenses_enabled !== false || hadExpenses;
 
   /**
    * Split a shared charge (e.g. one transport bill) across the lines,
@@ -602,6 +626,7 @@ export default function Purchases() {
       expense_amount: null,
       tax_rate: shopTaxRate,
       is_service: (p as { is_service?: boolean }).is_service,
+      ...(hasPieces(p.id, p) ? { piece: { ...blankWholesale } } : {}),
     }]);
   };
 
@@ -713,9 +738,10 @@ export default function Purchases() {
         brand: null,
         brand_id: newProduct.brand_id ?? null,
         price,
+        ...clothPricesToSave(currentShop, newProduct),
         stock: 0,
         low_stock_threshold: lowStock,
-        unit: (newProduct.unit ?? "").trim() || "pcs",
+        unit: (newProduct.unit ?? "").trim() || (isCloth(currentShop) ? "meter" : "pcs"),
         imei1: wantsVariants ? null : ((newProduct.imei1 ?? "") || null),
         tracks_imei: newProduct.tracks_imei !== false,
         imei2: wantsVariants ? null : ((newProduct.imei2 ?? "") || null),
@@ -806,8 +832,10 @@ export default function Purchases() {
 
   const updateLine = (key: string, patch: Partial<Line>) => {
     // Typing the cost or quantity by hand means the arithmetic decides again.
+    // Metres typed by hand are no longer what the detail came to.
+    const metersTyped = "quantity" in patch && !("piece" in patch);
     const typedByHand = ("unit_cost" in patch || "quantity" in patch) && !("goods_total" in patch);
-    setLines((prev) => prev.map((l) => l.key === key ? { ...l, ...patch, ...(typedByHand ? { goods_total: null } : {}) } : l));
+    setLines((prev) => prev.map((l) => l.key === key ? { ...l, ...patch, ...(typedByHand ? { goods_total: null } : {}), ...(metersTyped && l.piece ? { piece: { ...l.piece, meters: String(patch.quantity ?? ""), meters_auto: false } } : {}) } : l));
   };
 
   const removeLine = (key: string) => setLines((prev) => prev.filter((l) => l.key !== key));
@@ -818,6 +846,7 @@ export default function Purchases() {
     setAmountPaid("");
     setDueDate("");
     setSharedExpense("");
+    setHadExpenses(false);
     setBillTaxLabel("Income tax"); setBillTaxRate("");
     setSavedAt(null);
     setPurchaseDay(localDay(new Date()));
@@ -910,6 +939,7 @@ export default function Purchases() {
               selling_price: l.selling_price ?? null,
             }
           : {}),
+        ...(l.piece ? { pieces: null, detail: null, ...pieceColumns({ cloth: "wholesale", piece: l.piece }) } : {}),
       })),
     };
     // Editing rebuilds stock, the supplier's khata and any investor holding
@@ -994,6 +1024,7 @@ export default function Purchases() {
             ...(trackLots
               ? { expiry_date: l.expiry_date ?? null, batch_no: l.batch_no ?? null, selling_price: l.selling_price ?? null }
               : {}),
+            ...("pieces" in l ? { pieces: l.pieces ?? null, detail: l.detail ?? null } : {}),
             created_at: now,
           }, true);
         }
@@ -1144,6 +1175,7 @@ export default function Purchases() {
         quantity: i.quantity,
         expense_amount: null,
         tax_rate: Number(currentShop?.purchase_tax_rate ?? 0) || null,
+        ...(hasPieces(i.product_id) ? { piece: draftOf({ quantity: i.quantity }) } : {}),
       })));
       const typed = po.items.length - known.length;
       if (typed > 0) toast.warning(`${typed} item${typed === 1 ? " isn't" : "s aren't"} in your products yet — add ${typed === 1 ? "it" : "them"} to the purchase by hand`);
@@ -1485,14 +1517,14 @@ export default function Purchases() {
                           <TableHead className="w-32">{t("purchases.unitCost")}</TableHead>
                           <TableHead className="w-24">{t("purchases.qty")}</TableHead>
                           {showTax && <TableHead className="w-20">{t("common.tax")} %</TableHead>}
-                          <TableHead className="w-32">{t("purchases.expenses", { defaultValue: "Expenses" })}</TableHead>
+                          {showExpenses && <TableHead className="w-32">{t("purchases.expenses", { defaultValue: "Expenses" })}</TableHead>}
                           <TableHead className="w-32 text-end">{t("purchases.lineTotal")}</TableHead>
                           <TableHead className="w-10"></TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {lines.length === 0 ? (
-                          <TableRow><TableCell colSpan={showTax ? 7 : 6} className="text-center text-muted-foreground py-6 text-sm">{t("purchases.addProductFirst")}</TableCell></TableRow>
+                          <TableRow><TableCell colSpan={5 + (showTax ? 1 : 0) + (showExpenses ? 1 : 0)} className="text-center text-muted-foreground py-6 text-sm">{t("purchases.addProductFirst")}</TableCell></TableRow>
                         ) : lines.flatMap((l) => [
                           <TableRow key={l.key}>
                             <TableCell className="font-medium">{l.product_name}</TableCell>
@@ -1528,14 +1560,16 @@ export default function Purchases() {
                                   }} />
                               </TableCell>
                             )}
-                            <TableCell className="p-2">
-                              <Input type="number" inputMode="decimal" step="0.01" placeholder="0.00" value={l.expense_amount ?? ""}
-                                className="h-9 px-2 text-sm tabular-nums"
-                                onChange={(e) => {
-                                  const v = e.target.value;
-                                  updateLine(l.key, { expense_amount: v === "" ? null : (parseFloat(v) || 0) });
-                                }} />
-                            </TableCell>
+                            {showExpenses && (
+                              <TableCell className="p-2">
+                                <Input type="number" inputMode="decimal" step="0.01" placeholder="0.00" value={l.expense_amount ?? ""}
+                                  className="h-9 px-2 text-sm tabular-nums"
+                                  onChange={(e) => {
+                                    const v = e.target.value;
+                                    updateLine(l.key, { expense_amount: v === "" ? null : (parseFloat(v) || 0) });
+                                  }} />
+                              </TableCell>
+                            )}
                             <TableCell className="p-2 text-end tabular-nums">
                               {l.is_service ? formatMoney(totalOfLine(l), cur) : (
                                 <LineTotalInput line={l} className="h-9 px-2 text-sm tabular-nums text-end"
@@ -1546,12 +1580,20 @@ export default function Purchases() {
                               <Button variant="ghost" size="icon" onClick={() => removeLine(l.key)}><X className="size-4" /></Button>
                             </TableCell>
                           </TableRow>,
+                          l.piece ? (
+                            <TableRow key={`${l.key}-taan`} className="bg-muted/20">
+                              <TableCell colSpan={5 + (showTax ? 1 : 0) + (showExpenses ? 1 : 0)} className="p-2">
+                                <PieceFields value={l.piece} settings={clothSettings} name={l.product_name} className="max-w-md"
+                                  onChange={(piece) => updateLine(l.key, pieceLinePatch(l, piece))} />
+                              </TableCell>
+                            </TableRow>
+                          ) : null,
                           // The lot sits on its own row rather than three more
                           // columns: the table is already six wide, and these
                           // are filled once a delivery, not on every line.
                           trackLots && !l.is_service ? (
                             <TableRow key={`${l.key}-lot`} className="bg-muted/20">
-                              <TableCell colSpan={showTax ? 7 : 6} className="p-2">
+                              <TableCell colSpan={5 + (showTax ? 1 : 0) + (showExpenses ? 1 : 0)} className="p-2">
                                 <div className="grid grid-cols-3 gap-2">
                                   <div className="space-y-1">
                                     <Label className="text-xs text-muted-foreground">Expires</Label>
@@ -1630,17 +1672,23 @@ export default function Purchases() {
                                 }} />
                             </div>
                           )}
-                          <div className="space-y-1">
-                            <Label className="text-xs">{t("purchases.expenses", { defaultValue: "Expenses" })}</Label>
-                            <Input type="number" inputMode="decimal" step="0.01" placeholder="0.00"
-                              className="h-11 text-base"
-                              value={l.expense_amount ?? ""}
-                              onChange={(e) => {
-                                const v = e.target.value;
-                                updateLine(l.key, { expense_amount: v === "" ? null : (parseFloat(v) || 0) });
-                              }} />
-                          </div>
+                          {showExpenses && (
+                            <div className="space-y-1">
+                              <Label className="text-xs">{t("purchases.expenses", { defaultValue: "Expenses" })}</Label>
+                              <Input type="number" inputMode="decimal" step="0.01" placeholder="0.00"
+                                className="h-11 text-base"
+                                value={l.expense_amount ?? ""}
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  updateLine(l.key, { expense_amount: v === "" ? null : (parseFloat(v) || 0) });
+                                }} />
+                            </div>
+                          )}
                         </div>
+                        {l.piece && (
+                          <PieceFields value={l.piece} settings={clothSettings} name={l.product_name}
+                            onChange={(piece) => updateLine(l.key, pieceLinePatch(l, piece))} />
+                        )}
                         {trackLots && !l.is_service && (
                           <div className="grid grid-cols-2 gap-2 pt-1 border-t">
                             <div className="space-y-1">
@@ -1678,7 +1726,7 @@ export default function Purchases() {
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-2 sm:items-end rounded-lg border bg-muted/30 p-3">
+                {showExpenses && <div className="flex flex-col sm:flex-row gap-2 sm:items-end rounded-lg border bg-muted/30 p-3">
                   <div className="space-y-1.5 flex-1">
                     <Label>{t("purchases.sharedExpenses", { defaultValue: "Shared expenses (transport, loading…)" })}</Label>
                     <Input type="number" inputMode="decimal" step="0.01" placeholder="0.00"
@@ -1689,7 +1737,7 @@ export default function Purchases() {
                     disabled={!(parseFloat(sharedExpense) > 0) || lines.length === 0}>
                     {t("purchases.splitAcrossItems", { defaultValue: "Split across items" })}
                   </Button>
-                </div>
+                </div>}
 
                 {/* Payment: the total and how it was paid sit in ONE card, so the
                     account and the amount are read together with the figure
@@ -1711,10 +1759,10 @@ export default function Purchases() {
                         <span className="tabular-nums">{formatMoney(taxTotal, cur)}</span>
                       </div>
                     )}
-                    <div className="flex justify-between gap-4">
+                    {showExpenses && <div className="flex justify-between gap-4">
                       <span className="text-muted-foreground">{t("purchases.expenses", { defaultValue: "Expenses" })}</span>
                       <span className="tabular-nums">{formatMoney(expensesTotal, cur)}</span>
-                    </div>
+                    </div>}
                     {/* Tax on the whole bill, as the supplier's invoice adds it under
                         the line totals ("Income tax 0.10%"). */}
                     <div className="flex items-center justify-between gap-2 py-0.5">
@@ -2093,6 +2141,7 @@ export default function Purchases() {
                           <div className="min-w-0 flex-1">
                             <div className="font-medium truncate">{it.product_name}</div>
                             <div className="text-muted-foreground">
+                              {pieceNote(it, clothSettings, { always: true }) && <>{pieceNote(it, clothSettings, { always: true })} · </>}
                               {Number(it.quantity)} × {formatMoney(Number(it.unit_cost), cur)} {t("purchases.perItem")}
                               {splitCharges(it).tax > 0 && <> + {formatMoney(splitCharges(it).tax, cur)} tax{Number(it.tax_rate) > 0 ? ` (${Number(it.tax_rate)}%)` : ""}</>}
                               {splitCharges(it).expenses > 0 && (

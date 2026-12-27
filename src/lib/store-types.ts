@@ -5,7 +5,7 @@
  */
 export const STORE_TYPES = [
   "phone", "computer", "pharmacy", "supermarket", "industry", "wholesale", "accessories",
-  "handicraft", "oil", "cafe", "hospital", "other",
+  "cloth", "handicraft", "oil", "cafe", "hospital", "other",
 ] as const;
 
 export type StoreType = (typeof STORE_TYPES)[number];
@@ -18,6 +18,7 @@ export const STORE_TYPE_LABELS: Record<StoreType, string> = {
   industry: "Industry",
   wholesale: "Whole Sale",
   accessories: "Accessories",
+  cloth: "Cloth / Fabrics (wholesale & retail)",
   handicraft: "Handicraft / Shawls",
   oil: "Oil Change / Lubricants",
   cafe: "Cafe, Restaurant and Fast Food",

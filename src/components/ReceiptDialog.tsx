@@ -1,3 +1,4 @@
+import { clothSettingsOf, isCloth, pieceNote, pieceTotals, slipUnit } from "@/lib/cloth";
 import { PrintShopHeading } from "@/components/PrintShopHeading";
 import { printHeadHtml } from "@/lib/print-header";
 import { buildKitchenSlipHtml, orderBanner } from "@/lib/cafe-order";
@@ -76,6 +77,10 @@ const noteFor = (sale: ReceiptGateSale): string | null =>
   sale.shop?.show_notes_on_receipt && typeof sale.notes === "string" && sale.notes.trim()
     ? sale.notes.trim()
     : null;
+
+/** A cloth shop's "14 Taan · 14×20" under an item, and the bill's total of them (lib/cloth). */
+const pieceNoteFor = (sale: any, item: any) => pieceNote(item, clothSettingsOf(sale.shop?.cloth_settings));
+const pieceTotalsFor = (sale: any) => pieceTotals(sale.items ?? [], clothSettingsOf(sale.shop?.cloth_settings));
 
 /** The shop's logo, when Settings → Receipt says to print it and there is one. */
 const logoFor = (sale: { shop?: { show_logo_on_receipt?: boolean; logo_url?: string | null } | null }): string | null =>
@@ -192,10 +197,11 @@ export const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: {
               <tr>
                 <td class="d">${escapeHtml(item.product_name ?? "")}</td>
                 <td class="q">${escapeHtml(formatUnitQty(sold.quantity))}</td>
-                <td class="u">${escapeHtml(sold.unit ?? "")}</td>
+                <td class="u">${escapeHtml(slipUnit(sale.shop, sold.unit))}</td>
                 <td class="r">${escapeHtml(formatAmount(sold.unitPrice, currency))}</td>
                 <td class="a">${escapeHtml(formatAmount(item.line_total, currency))}</td>
               </tr>
+              ${pieceNoteFor(sale, item) ? `<tr class="sub"><td colspan="5">${escapeHtml(pieceNoteFor(sale, item))}</td></tr>` : ""}
               ${discountRow(item, currency)}
               ${imeis}
               ${shelfRow}`;
@@ -218,7 +224,7 @@ export const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: {
                  <tr>
                    <td class="d">${escapeHtml(item.product_name ?? "")}</td>
                    <td class="q">${escapeHtml(formatUnitQty(back.quantity))}</td>
-                   <td class="u">${escapeHtml(back.unit ?? "")}</td>
+                   <td class="u">${escapeHtml(slipUnit(sale.shop, back.unit))}</td>
                    <td class="r">${escapeHtml(formatAmount(back.unitPrice, currency))}</td>
                    <td class="a">-${escapeHtml(formatAmount(item.line_total, currency))}</td>
                  </tr>`;
@@ -231,7 +237,11 @@ export const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: {
   const ledger = ledgerFor(sale);
   const note = noteFor(sale);
   const payQr = payQrFor(sale);
+  const taan = pieceTotalsFor(sale);
   const summaryRows = [
+    taan
+      ? `<div class="row"><span>${escapeHtml(taan.pieces)}</span><span class="value">${escapeHtml(taan.meters)} metres</span></div>`
+      : "",
     ...(returnTotals
       ? [
           `<div class="row"><span>Sold</span><span class="value">${escapeHtml(formatMoney(returnTotals.taken, currency))}</span></div>`,
@@ -374,9 +384,9 @@ export const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: {
         }
         .items .d { width: auto; padding-right: 3px; }
         .items .q { width: 12%; text-align: right; padding-right: 3px; }
-        .items .u { width: 13%; text-align: left; padding-right: 3px; }
-        .items .r { width: 21%; text-align: right; padding-right: 3px; }
-        .items .a { width: 22%; text-align: right; }
+        .items .u { width: ${isCloth(sale.shop) ? "11%" : "13%"}; text-align: left; padding-right: 3px; }
+        .items .r { width: ${isCloth(sale.shop) ? "19%" : "21%"}; text-align: right; padding-right: 3px; }
+        .items .a { width: ${isCloth(sale.shop) ? "28%" : "22%"}; text-align: right; }
         .items th.q, .items th.r, .items th.a { text-align: right; }
         .items tr.sub td { padding: 0 0 3px; font-size: 11px; }
         .item {
@@ -601,9 +611,9 @@ export const ReceiptPaper = ({
           <tr className="border-b border-current">
             <th className="text-start font-bold pb-0.5 pe-1">Description</th>
             <th className="text-end font-bold pb-0.5 pe-1 w-[12%]">Qty</th>
-            <th className="text-start font-bold pb-0.5 pe-1 w-[13%]">Unit</th>
-            <th className="text-end font-bold pb-0.5 pe-1 w-[21%]">@</th>
-            <th className="text-end font-bold pb-0.5 w-[22%]">Amt</th>
+            <th className={`text-start font-bold pb-0.5 pe-1 ${isCloth(sale.shop) ? "w-[11%]" : "w-[13%]"}`}>Unit</th>
+            <th className={`text-end font-bold pb-0.5 pe-1 ${isCloth(sale.shop) ? "w-[19%]" : "w-[21%]"}`}>@</th>
+            <th className={`text-end font-bold pb-0.5 ${isCloth(sale.shop) ? "w-[28%]" : "w-[22%]"}`}>Amt</th>
           </tr>
         </thead>
         <tbody>
@@ -620,7 +630,7 @@ export const ReceiptPaper = ({
                 <tr className="align-top">
                   <td className="py-0.5 pe-1 break-words [overflow-wrap:anywhere]">{it.product_name}</td>
                   <td className="py-0.5 pe-1 text-end tabular-nums">{formatUnitQty(sold.quantity)}</td>
-                  <td className="py-0.5 pe-1 break-words">{sold.unit ?? ""}</td>
+                  <td className="py-0.5 pe-1 break-words">{slipUnit(sale.shop, sold.unit)}</td>
                   <td className="py-0.5 pe-1 text-end tabular-nums break-words">{formatAmount(sold.unitPrice, cur)}</td>
                   <td className="py-0.5 text-end tabular-nums break-words">{formatAmount(it.line_total, cur)}</td>
                 </tr>
@@ -630,6 +640,9 @@ export const ReceiptPaper = ({
                     <tr><td colSpan={5} className="pb-0.5 text-[10px]">Was <s>{formatAmount(d.originalUnitPrice, cur)}</s> · <b>{offLabel(d.pct)}</b></td></tr>
                   ) : null;
                 })()}
+                {pieceNoteFor(sale, it) && (
+                  <tr><td colSpan={5} className="pb-0.5 text-[10px]">{pieceNoteFor(sale, it)}</td></tr>
+                )}
                 {imeis.map((v: string, k: number) => (
                   <tr key={k}><td colSpan={5} className="pb-0.5 text-[10px]">IMEI {v}</td></tr>
                 ))}
@@ -654,7 +667,7 @@ export const ReceiptPaper = ({
                   <tr key={i} className="align-top">
                     <td className="py-0.5 pe-1 break-words [overflow-wrap:anywhere]">{it.product_name}</td>
                     <td className="py-0.5 pe-1 text-end tabular-nums w-[12%]">{formatUnitQty(back.quantity)}</td>
-                    <td className="py-0.5 pe-1 break-words w-[13%]">{back.unit ?? ""}</td>
+                    <td className="py-0.5 pe-1 break-words w-[13%]">{slipUnit(sale.shop, back.unit)}</td>
                     <td className="py-0.5 pe-1 text-end tabular-nums break-words w-[21%]">{formatAmount(back.unitPrice, cur)}</td>
                     <td className="py-0.5 text-end tabular-nums break-words w-[22%]">-{formatAmount(it.line_total, cur)}</td>
                   </tr>
@@ -677,6 +690,9 @@ export const ReceiptPaper = ({
             </>
           );
         })()}
+        {pieceTotalsFor(sale) && (
+          <div className="flex justify-between gap-2"><span>{pieceTotalsFor(sale)!.pieces}</span><span className="tabular-nums text-right">{pieceTotalsFor(sale)!.meters} metres</span></div>
+        )}
         <div className="flex justify-between gap-2"><span>{hasBillReturns(sale.items) ? "Net" : "Subtotal"}</span><span className="tabular-nums text-right">{formatMoney(sale.subtotal, cur)}</span></div>
         {billSaving(sale.items ?? []) > 0 && (
           <div className="flex justify-between gap-2"><span>You saved</span><span className="tabular-nums text-right">{formatMoney(billSaving(sale.items ?? []), cur)}</span></div>
@@ -832,7 +848,7 @@ export const ReceiptDialog = ({ sale: given, onClose }: { sale: any; onClose: ()
           .map((raw: any) => {
             const it = takenLine(raw);
             return {
-              name: it.product_name,
+              name: [it.product_name, pieceNoteFor(sale, it)].filter(Boolean).join(" · "),
               quantity: Number(it.quantity),
               unit_label: it.unit_label,
               line_total: Number(it.line_total),

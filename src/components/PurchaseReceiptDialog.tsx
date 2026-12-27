@@ -140,7 +140,7 @@ export function PurchaseSlipPaper({ slip }: { slip: PurchaseSlip }) {
         <tbody className="font-normal">
           {slip.items.map((it, i) => (
             <tr key={i} className="align-top">
-              <td className="py-0.5 break-words [overflow-wrap:anywhere]">{it.product_name}</td>
+              <td className="py-0.5 break-words [overflow-wrap:anywhere]">{it.product_name}{it.note && <div className="text-[10px]">{it.note}</div>}</td>
               <td className="text-right pl-1.5 whitespace-nowrap">{Number(Number(it.quantity).toFixed(3))}</td>
               {o.show_unit_cost && <td className="text-right pl-1.5 whitespace-nowrap">{formatAmount(it.unit_cost, cur)}</td>}
               <td className="text-right pl-1.5 whitespace-nowrap">{formatAmount(it.line_total, cur)}</td>
@@ -150,6 +150,7 @@ export function PurchaseSlipPaper({ slip }: { slip: PurchaseSlip }) {
       </table>
       <div className="border-t border-black my-2" />
       <div className="space-y-0.5 text-[11px]">
+        {slip.piece_totals && row(slip.piece_totals.pieces, `${slip.piece_totals.meters} metres`)}
         {row("Subtotal", formatMoney(slip.subtotal, cur))}
         {o.show_expenses && slip.expenses_total > 0 && row("Expenses", formatMoney(slip.expenses_total, cur))}
         {purchaseTaxRows(slip).map((t) => <div key={t.label}>{row(t.label, formatMoney(t.amount, cur))}</div>)}
