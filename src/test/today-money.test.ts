@@ -99,6 +99,13 @@ describe("computeTodayMoney", () => {
     expect(m.expenses).toMatchObject({ cash: 60, total: 60 });
   });
 
+  it("puts purchase expenses paid to someone else under their own account", () => {
+    const m = computeTodayMoney(base({
+      purchases: [{ paid_amount: 1300, expenses_total: 300, expenses_paid_apart: true, account_id: "hbl", expenses_account_id: "cash", created_at: NOW }],
+    }));
+    expect(m.purchases).toMatchObject({ bank: 1000, cash: 300, total: 1300 });
+  });
+
   it("counts an added debt as money only when it names an account, facing the other way", () => {
     const m = computeTodayMoney(base({
       debts: [

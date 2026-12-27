@@ -20,6 +20,7 @@ import { fmtDateTime } from "@/lib/date-format";
 import {
   buildPurchaseMessage,
   buildPurchasePrintHtml,
+  EXPENSES_APART,
   payableLine,
   purchaseSlipLedger,
   purchaseSlipLogo,
@@ -156,6 +157,7 @@ export function PurchaseSlipPaper({ slip }: { slip: PurchaseSlip }) {
         {purchaseTaxRows(slip).map((t) => <div key={t.label}>{row(t.label, formatMoney(t.amount, cur))}</div>)}
         {row("TOTAL", formatMoney(slip.total, cur), "text-[13px] font-bold border-t border-black mt-1 pt-1")}
         {row(`Paid${slip.account_name ? ` (${slip.account_name})` : ""}`, formatMoney(slip.paid, cur))}
+        {o.show_expenses && !!slip.expenses_apart && row(EXPENSES_APART, formatMoney(slip.expenses_apart, cur))}
         {led ? (
           <>
             <div className="border-t border-black my-1.5" />

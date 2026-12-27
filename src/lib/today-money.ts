@@ -33,6 +33,8 @@
  * bank, mobile → wallet); only what has neither lands in `none`.
  */
 
+import { purchaseMoney } from "@/lib/purchase-money";
+
 export type Instrument = "cash" | "bank" | "wallet" | "cheque" | "none";
 export const INSTRUMENTS: Instrument[] = ["cash", "bank", "wallet", "cheque", "none"];
 
@@ -97,6 +99,10 @@ export interface TodayMoneyInput {
   purchases: {
     paid_amount?: Money;
     account_id?: string | null;
+    /** Expenses paid to someone else, from their own account (lib/purchase-money). */
+    expenses_total?: Money;
+    expenses_paid_apart?: boolean | null;
+    expenses_account_id?: string | null;
     payment_method?: string | null;
     created_at?: Stamp;
   }[];
@@ -211,7 +217,8 @@ export function computeTodayMoney(input: TodayMoneyInput): TodayMoney {
 
   for (const p of input.purchases) {
     if (!onOrAfter(p.created_at, input.since)) continue;
-    add("purchases", instrumentOf(p.account_id, p.payment_method), num(p.paid_amount));
+    const { supplier, expenses } = purchaseMoney(p);
+    for (const part of [supplier, expenses]) add("purchases", instrumentOf(part.account_id, p.payment_method), part.amount);
   }
 
   for (const e of input.expenses) {

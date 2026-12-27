@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('get-printers'),
 
   /** Straight to a named printer, no print window. */
-  printSlip: (html: string, printerName: string, paper: 'roll' | 'a4'): Promise<{ success: boolean; reason?: string }> =>
+  printSlip: (html: string, printerName: string, paper: string): Promise<{ success: boolean; reason?: string }> =>
     ipcRenderer.invoke('print-slip', html, printerName, paper),
 
   printReceipt: (html: string, printerName?: string, silent?: boolean): Promise<{ success: boolean }> =>
