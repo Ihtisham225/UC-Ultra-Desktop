@@ -23,9 +23,19 @@ import { isCafe } from "@/lib/cafe";
 import { isHandicraft } from "@/lib/handicraft";
 import { isHospital } from "@/lib/hospital";
 import { servicesFor } from "@/lib/hospital-services";
+import { DoctorsRegister } from "@/components/DoctorsRegister";
+import type { RegisterApi } from "@/lib/patients-register";
 import { featuresOf } from "@/lib/shop-features";
 import { isLabEnabled } from "@/lib/lab";
 import { useAddNew } from "@/hooks/useAddNew";
+
+const doctorsApi: RegisterApi = {
+  list: () => rpc("listDoctorsAction"),
+  save: (input) => rpc("saveDoctorAction", input),
+  setArchived: (id, archived) => rpc("setDoctorArchivedAction", id, archived),
+  remove: (id) => rpc("deleteDoctorAction", id),
+  logins: () => rpc("listDoctorLoginsAction"),
+};
 
 type Member = { user_id: string; role: "owner" | "manager" | "cashier"; disabled: boolean; display_name: string | null };
 type Role = { id: string; name: string; is_system: boolean };
@@ -62,6 +72,7 @@ export default function Staff() {
   const [roleName, setRoleName] = useState("");
   const [roleMatrix, setRoleMatrix] = useState<Set<string>>(new Set());
   const [resetCreds, setResetCreds] = useState<{ email: string; password: string } | null>(null);
+  const [doctorOf, setDoctorOf] = useState<Record<string, string>>({});
   const [usernames, setUsernames] = useState<Record<string, string>>({});
   const [editStaff, setEditStaff] = useState<{ user_id: string; full_name: string; username: string } | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -80,12 +91,14 @@ export default function Staff() {
         rolePerms: RP[];
         assignments: URA[];
         usernames: Record<string, string>;
+        doctors?: Record<string, string>;
       }>("loadStaffDataAction");
       setMembers(data.members ?? []);
       setRoles(data.roles ?? []);
       setRolePerms(data.rolePerms ?? []);
       setAssignments(data.assignments ?? []);
       setUsernames(data.usernames ?? {});
+      setDoctorOf(data.doctors ?? {});
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to load");
     } finally {
@@ -237,6 +250,7 @@ export default function Staff() {
       <Tabs defaultValue="staff">
         <TabsList>
           <TabsTrigger value="staff">Staff</TabsTrigger>
+          {features.hospital && <TabsTrigger value="doctors">Doctors</TabsTrigger>}
           <TabsTrigger value="roles">Roles</TabsTrigger>
         </TabsList>
 
@@ -265,6 +279,7 @@ export default function Staff() {
                             <div>{m.display_name ?? "—"}
                               {isOwner && <span className="ml-2 text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary">Owner</span>}
                               {m.disabled && <span className="ml-2 text-xs px-2 py-0.5 rounded-full bg-destructive/10 text-destructive">Blocked</span>}
+                              {doctorOf[m.user_id] && <span className="ml-2 text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary" title={doctorOf[m.user_id]}>Doctor</span>}
                               {m.user_id === user?.id && <span className="ml-2 text-xs text-muted-foreground">(you)</span>}
                             </div>
                             {usernames[m.user_id] && <div className="text-xs text-muted-foreground font-normal">@{usernames[m.user_id]}</div>}
@@ -306,6 +321,10 @@ export default function Staff() {
             )}
           </Card>
         </TabsContent>
+
+        {features.hospital && (
+          <TabsContent value="doctors"><DoctorsRegister api={doctorsApi} canEdit={isAdmin} onChanged={load} /></TabsContent>
+        )}
 
         <TabsContent value="roles" className="space-y-4">
           <div className="flex justify-end">

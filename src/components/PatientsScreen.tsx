@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { RowActions } from "@/components/RowActions";
-import { Plus, HeartPulse, Trash2, Search, Eye, Edit2, Stethoscope, MapPin, Hash, BookText, History, NotebookPen } from "lucide-react";
+import { Plus, HeartPulse, Trash2, Search, Eye, Edit2, Stethoscope, MapPin, Hash, BookText, History, NotebookPen, KeyRound, Ticket } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -28,7 +28,10 @@ import type {
 } from "@/lib/patients-register";
 import type { ProcedureDto } from "@/lib/procedures";
 import type { ScreenNav } from "@/lib/screen-nav";
+import { DoctorsRegister } from "@/components/DoctorsRegister";
 import { NameRegister } from "@/components/NameRegister";
+import { PatientLoginDialog } from "@/components/tokens/PatientLoginDialog";
+import { clinicFor, tokensOn } from "@/lib/clinic-settings";
 import { isLabEnabled } from "@/lib/lab";
 import { isHospital } from "@/lib/hospital";
 import { servicesFor } from "@/lib/hospital-services";
@@ -82,6 +85,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
   const [search, setSearch] = useState(params.get("q") ?? "");
   const [details, setDetails] = useState<Patient | null>(null);
   const [visits, setVisits] = useState<PatientVisitDto[]>([]);
+  const [loginFor, setLoginFor] = useState<string | null>(null);
   const [doctors, setDoctors] = useState<RegisterEntryDto[]>([]);
   const [areas, setAreas] = useState<RegisterEntryDto[]>([]);
   const [procedures, setProcedures] = useState<ProcedureDto[]>([]);
@@ -206,7 +210,11 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
 
   const consults = !!api.consult && !!servicesFor(currentShop)?.consultations;
   const seesHistory = consults && hasPerm("consultations", "view");
-  const startsVisits = consults && (hasPerm("consultations", "create") || hasPerm("patients", "create"));
+  const mayRegister = hasPerm("patients", "create") || hasPerm("patients", "edit");
+  // With tokens on, the desk's way in is a token; only a doctor starts one straight away.
+  const givesTokens = consults && !!api.giveToken && tokensOn(currentShop) && mayRegister;
+  const givesLogins = !!api.patientLogin && clinicFor(currentShop).portal && !!currentShop?.portal_code && mayRegister;
+  const startsVisits = consults && (hasPerm("consultations", "create") || (hasPerm("patients", "create") && !givesTokens));
   /** The desk gives the patient a number; whoever may read the visit goes to it. */
   const startVisit = async (p: Patient, doctorId: string | null = p.doctor_id) => {
     if (starting) return;
@@ -376,8 +384,10 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
                   <RowActions
                     actions={[
                       { label: "Details", icon: Eye, onClick: () => setDetails(p) },
+                      { label: "Give token", icon: Ticket, onClick: () => api.giveToken?.(p.id, p.doctor_id), hidden: !givesTokens },
                       { label: "Start consultation", icon: NotebookPen, onClick: () => askDoctor(p), hidden: !startsVisits },
                       { label: "Visits and history", icon: History, onClick: () => api.consult?.open(`patient=${p.id}`), hidden: !seesHistory },
+                      { label: "Patient page login", icon: KeyRound, onClick: () => setLoginFor(p.id), hidden: !givesLogins },
                       { label: "Ledger account", icon: BookText, onClick: () => api.openLedger?.(p.party_id!, p.name), hidden: !p.party_id || !api.openLedger },
                       { label: "Edit", icon: Edit2, onClick: () => setEditing(p) },
                       {
@@ -432,19 +442,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
           </TabsList>
           <TabsContent value="patients" className="space-y-6 mt-4">{patientList}</TabsContent>
           <TabsContent value="doctors" className="mt-4">
-            <NameRegister
-              noun="doctor"
-              plural="doctors"
-              placeholder="Doctor's name"
-              canEdit={canEditRegisters}
-              api={{
-                list: api.doctors.list,
-                logins: servicesFor(currentShop)?.consultations ? api.doctors.logins : undefined,
-                save: async (i) => { const r = await api.doctors.save(i); if (r.ok) loadRegisters(); return r; },
-                setArchived: async (id, a) => { const r = await api.doctors.setArchived(id, a); if (r.ok) loadRegisters(); return r; },
-                remove: async (id) => { const r = await api.doctors.remove(id); if (r.ok) loadRegisters(); return r; },
-              }}
-            />
+            <DoctorsRegister api={api.doctors} canEdit={canEditRegisters} onChanged={loadRegisters} />
           </TabsContent>
           <TabsContent value="areas" className="mt-4">
             <NameRegister
@@ -463,6 +461,9 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
         </Tabs>
       ) : patientList}
 
+      {loginFor && api.patientLogin && api.consult && (
+        <PatientLoginDialog patientId={loginFor} create={api.patientLogin} printSlip={api.consult.printSlip} onClose={() => setLoginFor(null)} />
+      )}
       <Dialog open={!!sending} onOpenChange={(o) => !o && setSending(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader><DialogTitle>Which doctor is {sending?.patient.name} here to see?</DialogTitle></DialogHeader>

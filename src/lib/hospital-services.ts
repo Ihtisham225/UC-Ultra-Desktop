@@ -59,7 +59,7 @@ export function hospitalServicesOf(raw: unknown): HospitalServices {
   };
 }
 
-type HospitalShop = { store_type?: string | null; hospital_services?: unknown } | null | undefined;
+type HospitalShop = { store_type?: string | null; hospital_services?: unknown; clinic_settings?: unknown } | null | undefined;
 
 /** This shop's services, or null when it isn't a hospital. */
 export function servicesFor(shop: HospitalShop): HospitalServices | null {
@@ -72,7 +72,8 @@ export const needsTill = (s: HospitalServices): boolean => s.pharmacy || s.lab |
 /** A hospital with a till. False for every other store type — ask their own rule. */
 export function hospitalHasTill(shop: HospitalShop): boolean {
   const s = servicesFor(shop);
-  return !!s && needsTill(s);
+  // Tokens (lib/clinic-settings) take the consultation fee, which is a bill.
+  return !!s && (needsTill(s) || (s.consultations && (shop?.clinic_settings as { tokens?: unknown } | null | undefined)?.tokens === true));
 }
 
 /** What a till item is, for a hospital's tabs. */
@@ -102,6 +103,25 @@ export function tillKindsFor(s: HospitalServices): TillKind[] {
   if (s.walk_in_procedures) kinds.push("procedure");
   kinds.push("service");
   return kinds;
+}
+
+/**
+ * Why an item can't be rung up at this hospital's till, or null when it can.
+ * Three switches can keep a thing off the till, and the till itself used to
+ * say only "No results": the item's own "Sold at the till", and the Pharmacy
+ * and Lab services. Null for every other store type.
+ */
+export function offTillReason(
+  shop: HospitalShop,
+  p: { is_sellable?: boolean | null; is_procedure?: boolean | null; is_lab_test?: boolean | null; is_service?: boolean | null },
+): string | null {
+  const s = servicesFor(shop);
+  if (!s || !hospitalHasTill(shop)) return null;
+  if (p.is_sellable === false) return "Not sold at the till";
+  const kind = tillKindOf(p);
+  if (kind === "medicine" && !s.pharmacy) return "Pharmacy is off";
+  if (kind === "lab" && !s.lab) return "Lab is off";
+  return null;
 }
 
 export interface HospitalSetup {

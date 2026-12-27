@@ -1,6 +1,7 @@
 import { ProductFeesBuilder } from "@/components/ProductFeesBuilder";
 import { emptyFees, type ProductFeesDraft } from "@/lib/product-fees";
 import { isHospital } from "@/lib/hospital";
+import { hospitalHasTill } from "@/lib/hospital-services";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -604,7 +605,7 @@ export function ProductFormFields<T extends ProductFormValue>({
         </div>
       )}
 
-      {isCafeShop && !simpleCafe && (
+      {((isCafeShop && !simpleCafe) || hospitalHasTill(currentShop)) && (
         <div className="rounded-lg border bg-card p-3">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -613,8 +614,9 @@ export function ProductFormFields<T extends ProductFormValue>({
                 Sold at the till
               </Label>
               <p className="text-xs text-muted-foreground mt-1">
-                Turn off for raw materials and shop-use items (milk, almonds, cups, shopping bags) —
-                they are still bought and stocked, just not offered at the POS.
+                {isCafeShop
+                  ? "Turn off for raw materials and shop-use items (milk, almonds, cups, shopping bags) — they are still bought and stocked, just not offered at the POS."
+                  : "Turn off for things only the wards and procedures use. They are still bought and stocked, just not offered at the till."}
               </p>
             </div>
             <Switch

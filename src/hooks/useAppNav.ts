@@ -1,4 +1,3 @@
-
 import { isCafe, usesRawMaterials } from "@/lib/cafe";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,6 +8,7 @@ import { isHospital } from "@/lib/hospital";
 import { hospitalHasTill, servicesFor } from "@/lib/hospital-services";
 import { isOil } from "@/lib/oil";
 import { isLabEnabled } from "@/lib/lab";
+import { clinicFor, tokensOn } from "@/lib/clinic-settings";
 import { navPages, newActions, type NavContext } from "@/lib/app-nav";
 import { featuresOf } from "@/lib/shop-features";
 import { orderedNav } from "@/lib/nav-order";
@@ -32,6 +32,8 @@ export function useAppNav() {
       hospital: isHospital(currentShop),
       hospitalServices: servicesFor(currentShop),
       hospitalTill: hospitalHasTill(currentShop),
+      tokens: tokensOn(currentShop),
+      ownPatientsOnly: role !== "owner" && !!currentShop?.my_doctor_id && clinicFor(currentShop).own_patients_only,
       trackLots: !!currentShop?.track_lots,
       attendanceEnabled: !!currentShop?.attendance_enabled,
       rawMaterials: usesRawMaterials(currentShop),

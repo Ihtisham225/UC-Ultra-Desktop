@@ -188,7 +188,7 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
               <div className="flex items-center gap-1.5 px-2 py-1 rounded-md border min-w-0 max-w-full">
                 <Store className="size-4 text-primary shrink-0" />
                 <span className="font-semibold truncate">{currentShop?.name ?? ""}</span>
-                {role && <span className="hidden sm:inline-flex text-[10px] uppercase px-1.5 py-0.5 rounded bg-primary/10 text-primary font-bold shrink-0">{t(`staff.${role}` as const, { defaultValue: role })}</span>}
+                {role && <span className="hidden sm:inline-flex text-[10px] uppercase px-1.5 py-0.5 rounded bg-primary/10 text-primary font-bold shrink-0">{role === "cashier" && currentShop?.my_doctor_id ? "Doctor" : t(`staff.${role}` as const, { defaultValue: role })}</span>}
               </div>
             )}
           </div>

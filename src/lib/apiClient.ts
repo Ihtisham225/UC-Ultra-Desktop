@@ -147,6 +147,12 @@ export interface DeviceShop {
    */
   /** Settings → Track lots: the lot ledger, and so Inventory Health. */
   track_lots?: boolean;
+  /** Hospital stores: tokens, fees, what doctors see, the patient page (lib/clinic-settings). */
+  clinic_settings?: unknown;
+  /** The patient page is ucultra.com/patient/<this>. */
+  portal_code?: string | null;
+  /** This login is a doctor here. */
+  my_doctor_id?: string | null;
   /** Days before an expiry counts as "near" on Inventory Health. */
   expiry_warning_days?: number | null;
   /** Settings → Attendance: rosters, attendance and leaves. Every store type. */

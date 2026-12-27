@@ -18,7 +18,7 @@ import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { RowActions } from "@/components/RowActions";
-import { Plus, Search, Edit2, Trash2, ScanBarcode, Package as PackageIcon, Printer, RefreshCw, Eye, Layers, Upload, ArrowUpDown, MapPin, Archive, ArchiveRestore, BadgeDollarSign, Globe } from "lucide-react";
+import { Plus, Search, Edit2, Trash2, ScanBarcode, Package as PackageIcon, Printer, RefreshCw, Eye, Layers, Upload, ArrowUpDown, MapPin, Archive, ArchiveRestore, BadgeDollarSign, Globe, ShoppingCart } from "lucide-react";
 import { ImportProductsDialog } from "@/components/ImportProductsDialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
@@ -49,6 +49,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { rpc, uploadProductImage } from "@/lib/apiClient";
 import { ProductThumb } from "@/components/ProductLook";
 import { isOil } from "@/lib/oil";
+import { hospitalHasTill, offTillReason } from "@/lib/hospital-services";
 import { cafeKindOf, isCafe, usesRecipes } from "@/lib/cafe";
 import { averageCostsWithRecipes } from "@/lib/pnl";
 import { productionCostLinesOf, typedCostLinesOf } from "@/lib/production";
@@ -476,7 +477,7 @@ export default function Products() {
       ...(hasFeature(currentShop, "wholesale") ? { wholesale_price: validWholesale(Number(editing.price) || 0, (editing as { wholesale_price?: number | null }).wholesale_price) } : {}),
       ...(hasFeature(currentShop, "repairs") ? { warranty_days: (editing as { warranty_days?: number | null }).warranty_days || null } : {}),
       // "Sold at the till" — a plain column, so it rides the product row offline.
-      ...(cafe ? { is_sellable: editing.is_sellable !== false } : {}),
+      ...(cafe || hospitalHasTill(currentShop) ? { is_sellable: editing.is_sellable !== false } : {}),
       ...(typedCost && !currentShop.price_by_markup
         ? { current_cost: editing.current_cost == null || Number.isNaN(Number(editing.current_cost)) ? null : Number(editing.current_cost) }
         : {}),
@@ -660,6 +661,21 @@ export default function Products() {
   };
 
   /** Show (or hide) products on the online store — a local edit, so it works offline. */
+  /** A plain column on the product row, so it works offline like any other edit. */
+  const setAtTill = async (ids: string[], sellable: boolean) => {
+    const now = new Date().toISOString();
+    for (const id of ids) {
+      const prod = items.find((p) => p.id === id);
+      if (!prod) continue;
+      const { product_variants: _variants, ...row } = prod as Product & { product_variants?: unknown };
+      await upsertLocal("products", { ...row, is_sellable: sellable, updated_at: now }, true);
+    }
+    notifyChange("products");
+    toast.success(`${ids.length} product${ids.length === 1 ? "" : "s"} ${sellable ? "now sold at the till" : "taken off the till"}`);
+    sel.clear();
+    load();
+  };
+
   const setOnline = async (ids: string[], online: boolean) => {
     const now = new Date().toISOString();
     for (const id of ids) {
@@ -972,6 +988,15 @@ export default function Products() {
             <Button size="sm" variant="outline" onClick={() => setPriceOpen(true)}>
               <BadgeDollarSign className="size-4 me-1.5" /> Change price
             </Button>
+            {hospitalHasTill(currentShop) && (() => {
+              const picked = items.filter((p) => sel.has(p.id));
+              const allSold = picked.length > 0 && picked.every((p) => p.is_sellable !== false);
+              return (
+                <Button size="sm" variant="outline" onClick={() => void setAtTill(sel.ids, !allSold)}>
+                  <ShoppingCart className="size-4 me-1.5" /> {allSold ? "Take off the till" : "Sell at the till"}
+                </Button>
+              );
+            })()}
             {onlineOn && (() => {
               // One button that flips the selection: show it all, unless all of it is already online.
               const picked = items.filter((p) => sel.has(p.id));
@@ -1088,6 +1113,7 @@ export default function Products() {
                           const facts = [
                             p.is_active === false ? "Archived" : null,
                             cafe && p.is_sellable === false ? "Not sold at the till" : null,
+                            offTillReason(currentShop, p),
                             kindLabel === "Not tracked" ? "Stock not tracked" : null,
                             variantsCount > 0 ? t("products.variantsCount", { count: variantsCount }) : null,
                             p.category,

@@ -178,14 +178,39 @@ export interface VisitDto {
   follow_up: string | null;
   called_at: string | null;
   seen_at: string | null;
+  tests_sent_at?: string | null;
+  token_number?: number | null;
   items: VisitItemDto[];
   bills: VisitBillDto[];
 }
 
-/** Where someone is in the queue: waiting, in with the doctor, or finished with. */
-export type QueueState = "waiting" | "in" | "seen";
-export const queueState = (v: { called_at: string | null; seen_at: string | null }): QueueState =>
-  v.seen_at ? "seen" : v.called_at ? "in" : "waiting";
+/** Where someone is in the queue: waiting, in with the doctor, out for tests, or finished with. */
+export type QueueState = "waiting" | "in" | "tests" | "seen";
+export const queueState = (v: { called_at: string | null; seen_at: string | null; tests_sent_at?: string | null }): QueueState =>
+  v.seen_at ? "seen" : v.called_at ? "in" : v.tests_sent_at ? "tests" : "waiting";
+
+export interface TestProgress {
+  done: number;
+  total: number;
+  /** Ordered here and not billed yet, so the lab hasn't got them. */
+  unbilled: number;
+}
+/** Every test they were sent for is back. Tests done outside are never known here. */
+export const resultsReady = (t: TestProgress | null | undefined): boolean => !!t && t.total > 0 && t.done === t.total && t.unbilled === 0;
+
+interface InTurn { token_number?: number | null; urgent?: boolean; skipped?: boolean; ready?: boolean; created_at: string }
+/**
+ * Who comes first: urgent, then those back with their results (they have waited
+ * once already), then by token; someone called and not found goes last. A
+ * patient with no token comes after those with one, by when they came.
+ */
+export function inTurn(a: InTurn, b: InTurn): number {
+  const rank = (x: InTurn) => (x.skipped ? 3 : x.urgent ? 0 : x.ready ? 1 : 2);
+  const none = Number.MAX_SAFE_INTEGER;
+  return rank(a) - rank(b)
+    || (a.token_number ?? none) - (b.token_number ?? none)
+    || a.created_at.localeCompare(b.created_at);
+}
 
 /** How long a visit stays on the waiting list; one never finished with drops off by itself. */
 export const QUEUE_HOURS = 18;
@@ -194,10 +219,15 @@ export const QUEUE_HOURS = 18;
 export const onListOf = (v: { doctor_id: string | null }, doctorId: string | null): boolean =>
   !doctorId || !v.doctor_id || v.doctor_id === doctorId;
 
-/** Those a doctor may call next, longest waiting first. */
-export const waitingFor = <T extends { doctor_id: string | null; called_at: string | null; seen_at: string | null; created_at: string }>(
-  rows: T[], doctorId: string | null,
-): T[] => rows.filter((r) => queueState(r) === "waiting" && onListOf(r, doctorId)).sort((a, b) => a.created_at.localeCompare(b.created_at));
+/** Those a doctor may call next, in turn. Someone who still owes a fee taken first isn't one. */
+export const waitingFor = <T extends {
+  doctor_id: string | null; called_at: string | null; seen_at: string | null; created_at: string;
+  tests_sent_at?: string | null; ready?: boolean; fee_due?: boolean; token_number?: number | null; urgent?: boolean; skipped?: boolean;
+}>(rows: T[], doctorId: string | null): T[] =>
+  rows.filter((r) => {
+    const s = queueState(r);
+    return (s === "waiting" || (s === "tests" && r.ready)) && !r.fee_due && onListOf(r, doctorId);
+  }).sort(inTurn);
 
 /** "just now", "12 min", "1 h 5 min" */
 export function waitedWords(since: string, now: number): string {
@@ -210,6 +240,8 @@ export interface QueueDto {
   /** The doctor this login is linked to. */
   me: { id: string; name: string } | null;
   rows: VisitRowDto[];
+  /** This login sees only its own patients (lib/clinic-settings). */
+  own_only?: boolean;
 }
 
 /** A row of the day's list. */
@@ -232,6 +264,17 @@ export interface VisitRowDto {
   medicines: number;
   tests: number;
   procedures: number;
+  /** Today's token, for a hospital that gives them (lib/tokens). */
+  token_number?: number | null;
+  urgent?: boolean;
+  /** Called before and not found. */
+  skipped?: boolean;
+  /** Can't be called until the desk has taken the fee. */
+  fee_due?: boolean;
+  tests_sent_at?: string | null;
+  progress?: TestProgress | null;
+  /** Back with their results. */
+  ready?: boolean;
 }
 
 export interface VisitItemInput {
@@ -286,7 +329,8 @@ export interface PatientRecordDto {
   patient: VisitPatientDto;
   visits: VisitDto[];
   tests: {
-    id: string; test_name: string; token_number: string; status: string; created_at: string; notes: string | null;
+    id: string; /** The bill that ordered it, so a visit can show its own results. */ sale_id?: string | null;
+    test_name: string; token_number: string; status: string; created_at: string; notes: string | null;
     results: { name: string; value: string | null; unit: string | null; normal_range: string | null }[];
   }[];
   bills: { id: string; receipt_number: string | null; total: number; created_at: string; lines: string[] }[];
@@ -336,6 +380,10 @@ export interface VisitsApi {
   call: (id: string) => Promise<Done>;
   /** Finished with, or back on the waiting list. */
   finish: (id: string, seen: boolean) => Promise<Done>;
+  /** Out for tests: they come back to the front of the queue once the results are in. */
+  sendForTests?: (id: string) => Promise<Done>;
+  /** Called and not there: after everyone still waiting. */
+  notHere?: (id: string) => Promise<Done>;
   record: (patientId: string) => Promise<PatientRecordDto | null>;
   formData: () => Promise<VisitFormData>;
   /** A4 through whatever this app prints A4 with. */
