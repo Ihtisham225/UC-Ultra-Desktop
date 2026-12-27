@@ -4,6 +4,7 @@
  * each app passes its own `api` (server actions on the web, rpc() there).
  */
 
+import { businessWords } from "@/lib/business-word";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Eraser, Import, Trash2, Store } from "lucide-react";
@@ -106,11 +107,11 @@ export function ClearStoreDataCard({ shopName, api, onCleared }: {
     try {
       const res = await api.clearData(shopName);
       if (!res.ok) return toast.error(errorOf(res));
-      toast.success(`Cleared ${res.removed.toLocaleString()} records. ${shopName} is a fresh store.`);
+      toast.success(`Cleared ${res.removed.toLocaleString()} records. ${shopName} is a fresh ${businessWords().one}.`);
       setOpen(false);
       onCleared();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not clear the store's data.");
+      toast.error(e instanceof Error ? e.message : `Could not clear the ${businessWords().one}'s data.`);
     } finally {
       setBusy(false);
     }
@@ -119,11 +120,11 @@ export function ClearStoreDataCard({ shopName, api, onCleared }: {
   return (
     <Card className="shadow-card p-6 space-y-4 border-destructive/30">
       <div>
-        <h3 className="font-semibold text-destructive">Clear all store data</h3>
+        <h3 className="font-semibold text-destructive">Clear all {businessWords().one} data</h3>
         <p className="text-sm text-muted-foreground mt-1">
-          Start <span className="font-medium text-foreground">{shopName}</span> again as a fresh store. Every product,
+          Start <span className="font-medium text-foreground">{shopName}</span> again as a fresh {businessWords().one}. Every product,
           customer, supplier, bill, purchase, return, ledger entry, expense, money account, payroll record and
-          investor is permanently deleted. The store itself stays — its settings, staff, roles, plan, payment
+          investor is permanently deleted. The {businessWords().one} itself stays — its settings, staff, roles, plan, payment
           history and online store are kept (products listed online are taken off it), and order numbers start
           again from 1.
         </p>
@@ -138,7 +139,7 @@ export function ClearStoreDataCard({ shopName, api, onCleared }: {
         description={
           <>
             This cannot be undone. Export anything you want to keep first (Settings → Data). Desktop terminals
-            signed in to this store wipe their offline copy on their next sync.
+            signed in to this {businessWords().one} wipe their offline copy on their next sync.
           </>
         }
         name={shopName}
@@ -183,7 +184,7 @@ export function BranchesCard({ api }: { api: BranchToolsApi }) {
         <h3 className="font-semibold text-destructive">Other branches</h3>
         <p className="text-sm text-muted-foreground mt-1">
           {data.isFirstBranch
-            ? "Stores you own besides this one. Deleting a branch removes it and everything in it for good."
+            ? "Branches you own besides this one. Deleting a branch removes it and everything in it for good."
             : <>Other branches can be deleted from your first branch, <span className="font-medium text-foreground">{first?.name}</span>.</>}
         </p>
       </div>
@@ -212,7 +213,7 @@ export function BranchesCard({ api }: { api: BranchToolsApi }) {
         open={!!target}
         onOpenChange={(o) => { if (!o) setTarget(null); }}
         title={`Delete the branch ${target?.name ?? ""}?`}
-        description={<>The store and every record in it — products, bills, ledger, staff access — are deleted permanently.</>}
+        description={<>The branch and every record in it — products, bills, ledger, staff access — are deleted permanently.</>}
         name={target?.name ?? ""}
         action="Yes, delete branch"
         busy={busy}
@@ -263,7 +264,7 @@ export function ImportFromBranchCard({ api, onImported }: { api: BranchToolsApi;
       <div>
         <h3 className="font-semibold">Import from another branch</h3>
         <p className="text-sm text-muted-foreground mt-1">
-          Copy products, customers and suppliers from another store you own into this one. Products arrive with
+          Copy products, customers and suppliers from another branch you own into this one. Products arrive with
           zero stock and parties with no balance — each branch keeps its own stock and ledger. Anything already
           here (same SKU or name) is skipped, so it is safe to run again.
         </p>

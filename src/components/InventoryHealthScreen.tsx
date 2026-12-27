@@ -1,3 +1,4 @@
+import { businessWords } from "@/lib/business-word";
 import { useCallback, useEffect, useState } from "react";
 import { useShop } from "@/contexts/ShopContext";
 import { Card } from "@/components/ui/card";
@@ -134,10 +135,10 @@ export function InventoryHealthScreen({ api, Link }: { api: InventoryHealthApi; 
       {!tracksLots && (
         <Card className="p-4 shadow-card border-dashed">
           <p className="text-sm">
-            <b>Lots are off for this store.</b> Turn on <i>Track lots</i> in Settings → Shop and
+            <b>Lots are off for this {businessWords().one}.</b> Turn on <i>Track lots</i> in Settings → {businessWords().tab} and
             every purchase line from then on records its expiry date, batch and what is left of it.
             Until then only <b>Not moving</b> below has anything to say — it reads the movement
-            ledger, which every store keeps.
+            ledger, which is always kept.
           </p>
         </Card>
       )}

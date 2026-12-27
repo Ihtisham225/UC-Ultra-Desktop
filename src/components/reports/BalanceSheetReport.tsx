@@ -5,6 +5,7 @@
  *
  * ⚠️ COPIED verbatim to the desktop (minus "use client") — change both.
  */
+import { businessWords } from "@/lib/business-word";
 import { useMemo } from "react";
 import { Card } from "@/components/ui/card";
 import { Failed, Loading, useReport, type MoreReportProps } from "@/components/reports/MoreReports";
@@ -98,7 +99,7 @@ export function BalanceSheetReport({ api, ui, fromDate, toDate, fromISO, toISO, 
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2 print:grid-cols-2 print:gap-2">
-        {side("What the shop has", sheet.has, sheet.hasTotal, "Nothing recorded yet.")}
+        {side(`What the ${businessWords().one} has`, sheet.has, sheet.hasTotal, "Nothing recorded yet.")}
         {side("Where it came from", [...sheet.owes, sheet.equity], sheet.rightTotal, "")}
       </div>
 

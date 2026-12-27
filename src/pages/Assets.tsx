@@ -1,3 +1,4 @@
+import { businessWords } from "@/lib/business-word";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { format } from "date-fns";
@@ -223,7 +224,7 @@ export default function Assets() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold flex items-center gap-2"><Building2 className="size-7 text-primary" /> Assets</h1>
-          <p className="text-muted-foreground mt-1">Things the shop uses — not stock, not expenses.</p>
+          <p className="text-muted-foreground mt-1">Things the {businessWords().one} uses — not stock, not expenses.</p>
         </div>
         {canEdit && (
           <Button onClick={openNew} className="bg-gradient-primary hover:opacity-90 text-primary-foreground">
@@ -233,7 +234,7 @@ export default function Assets() {
       </header>
 
       <PageTip id="assets.intro" title="How assets reach your profit">
-        A generator or a fridge serves the shop for years, so its cost isn&rsquo;t an expense of the month you bought it.
+        A generator or a fridge serves the {businessWords().one} for years, so its cost isn&rsquo;t an expense of the month you bought it.
         It&rsquo;s recorded here at cost, and each month a share of it — <b>depreciation</b> — counts against profit in
         Analytics and Reports. Something that doesn&rsquo;t wear out, like land or a shop counter, can be <b>kept as it is</b>,
         with no years to fill in. Repairs and fuel stay ordinary expenses.
@@ -316,7 +317,7 @@ export default function Assets() {
         <DialogContent data-add-new="asset" className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{draft?.id ? "Edit asset" : "Add an asset"}</DialogTitle>
-            <DialogDescription>Something the shop will use for more than a year.</DialogDescription>
+            <DialogDescription>Something the {businessWords().one} will use for more than a year.</DialogDescription>
           </DialogHeader>
           {draft && (
             <div className="grid gap-3 sm:grid-cols-2">

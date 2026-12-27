@@ -1,3 +1,4 @@
+import { businessWords } from "@/lib/business-word";
 import { useState } from "react";
 import { ChevronDown, HelpCircle, AlertTriangle } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -34,7 +35,7 @@ export function ProfitExplainer({ pnl, format, defaultOpen = false }: {
     },
     {
       term: "Net sales",
-      what: "The shop's real income from selling. Tax is taken out because it belongs to the government, and refunds for returned goods are taken out because that money went back.",
+      what: `The ${businessWords().one}'s real income from selling. Tax is taken out because it belongs to the government, and refunds for returned goods are taken out because that money went back.`,
       sum: `${m(pnl.billed)} billed − ${m(pnl.tax)} tax − ${m(pnl.returns)} refunds = ${m(pnl.netSales)}`,
     },
     {
@@ -56,8 +57,8 @@ export function ProfitExplainer({ pnl, format, defaultOpen = false }: {
     },
     {
       term: "Expenses & salaries",
-      what: "The cost of running the shop in this period: the expenses you recorded, salaries and wages paid, the part of your fixed assets (fridge, computer…) used up (or the whole price, for one you chose to deduct in full), and raw materials you don't keep count of (bought = used).",
-      sum: `${m(pnl.expenses)} expenses + ${m(pnl.payroll)} salaries + ${m(pnl.depreciation)} assets${pnl.shopUse ? ` + ${m(pnl.shopUse)} used in the shop` : ""}${pnl.wastage ? ` + ${m(pnl.wastage)} wastage` : ""}${pnl.rawMaterials ? ` + ${m(pnl.rawMaterials)} raw materials not tracked` : ""} = ${m(pnl.overheads)}`,
+      what: `The cost of running the ${businessWords().one} in this period: the expenses you recorded, salaries and wages paid, the part of your fixed assets (fridge, computer…) used up (or the whole price, for one you chose to deduct in full), and raw materials you don't keep count of (bought = used).`,
+      sum: `${m(pnl.expenses)} expenses + ${m(pnl.payroll)} salaries + ${m(pnl.depreciation)} assets${pnl.shopUse ? ` + ${m(pnl.shopUse)} used in the ${businessWords().one}` : ""}${pnl.wastage ? ` + ${m(pnl.wastage)} wastage` : ""}${pnl.rawMaterials ? ` + ${m(pnl.rawMaterials)} raw materials not tracked` : ""} = ${m(pnl.overheads)}`,
     },
     {
       term: "Net profit",

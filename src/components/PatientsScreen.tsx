@@ -1,3 +1,4 @@
+import { businessWords } from "@/lib/business-word";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { capitalName, capitalNamesOn } from "@/lib/capital-names";
 import { useShop } from "@/contexts/ShopContext";
@@ -304,7 +305,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
   if (!isLabEnabled(currentShop) && !hospital) {
     return (
       <div className="p-12 text-center text-muted-foreground">
-        Lab tests are turned off. Enable them in Settings → Shop.
+        Lab tests are turned off. Enable them in Settings → {businessWords().tab}.
       </div>
     );
   }

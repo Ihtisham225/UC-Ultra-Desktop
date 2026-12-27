@@ -1,3 +1,4 @@
+import { businessWords } from "@/lib/business-word";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -203,7 +204,7 @@ export function AttendanceScreen({ api }: { api: AttendanceApi }) {
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : !mine.employee_id ? (
             <p className="text-sm text-muted-foreground">
-              You are not on this store&apos;s payroll, so there is nothing to check into. A manager
+              You are not on this {businessWords().one}&apos;s payroll, so there is nothing to check into. A manager
               can add you under Payroll.
             </p>
           ) : (

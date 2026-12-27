@@ -1,3 +1,4 @@
+import { businessWords } from "@/lib/business-word";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useLandingParams } from "@/hooks/useLandingParams";
@@ -1182,7 +1183,7 @@ export default function Debts() {
 
       <PageTip id="debts.intro" title="Two directions: to receive, and to pay">
         Use <b>To receive</b> when a customer owes you (these are also created automatically from credit sales at POS).
-        Use <b>To pay</b> for money your shop owes a supplier or anyone else. Each person has one ledger: a new unpaid bill
+        Use <b>To pay</b> for money your {businessWords().one} owes a supplier or anyone else. Each person has one ledger: a new unpaid bill
         adds to it, and a payment clears their oldest bill first. Once fully paid, the ledger is marked <b>settled</b>.
       </PageTip>
 
@@ -1541,8 +1542,8 @@ export default function Debts() {
                         {formatMoney(Number(paymentForm.amount || 0) - selectedRemaining, selectedGroup.currency ?? cur)}{" "}
                         more than is owed —{" "}
                         {selectedGroup.direction === "owed_to_me"
-                          ? `the balance is cleared and the shop will owe ${selectedGroup.person_name} the rest once the cheque clears.`
-                          : `the balance is cleared and ${selectedGroup.person_name} will owe the shop the rest once the cheque clears.`}
+                          ? `the balance is cleared and the ${businessWords().one} will owe ${selectedGroup.person_name} the rest once the cheque clears.`
+                          : `the balance is cleared and ${selectedGroup.person_name} will owe the ${businessWords().one} the rest once the cheque clears.`}
                       </p>
                     )}
                     {paymentForm.kind === "payment" && !paymentForm.byCheque &&
@@ -1551,8 +1552,8 @@ export default function Debts() {
                         {formatMoney(Math.max(0, Number(paymentForm.amount || 0) - Math.max(0, selectedRemaining - Number(paymentForm.discount || 0))), selectedGroup.currency ?? cur)}{" "}
                         more than is owed —{" "}
                         {selectedGroup.direction === "owed_to_me"
-                          ? `the balance is cleared and the shop will owe ${selectedGroup.person_name} the rest.`
-                          : `the balance is cleared and ${selectedGroup.person_name} will owe the shop the rest.`}
+                          ? `the balance is cleared and the ${businessWords().one} will owe ${selectedGroup.person_name} the rest.`
+                          : `the balance is cleared and ${selectedGroup.person_name} will owe the ${businessWords().one} the rest.`}
                       </p>
                     )}
                     {/* Settling often comes with "take something off" — that

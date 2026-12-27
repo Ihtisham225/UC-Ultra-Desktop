@@ -8,6 +8,7 @@
  *
  * ⚠️ COPIED verbatim to the desktop app (`src/components/security/`).
  */
+import { businessWords } from "@/lib/business-word";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileLock2 } from "lucide-react";
@@ -47,7 +48,7 @@ export function StoreLocksSettings({ onSaved }: { /** Re-read the shop, so the l
   const allOn = reports.every((r) => isOn(r.key));
 
   const save = async () => {
-    const token = await privacy.unlock("security.settings", "your store's locks");
+    const token = await privacy.unlock("security.settings", `your ${businessWords().one}'s locks`);
     if (!token) return;
     setBusy(true);
     const res = await securityApi
@@ -58,14 +59,14 @@ export function StoreLocksSettings({ onSaved }: { /** Re-read the shop, so the l
       toast.error((res as { error?: string }).error ?? "Couldn't save");
       return;
     }
-    toast.success("Saved for everyone in this store");
+    toast.success(`Saved for everyone in this ${businessWords().one}`);
     onSaved();
   };
 
   return (
     <Card className="p-5 space-y-4">
       <div>
-        <h3 className="font-semibold flex items-center gap-2"><FileLock2 className="size-4 text-primary" /> Locked reports &amp; profit (whole store)</h3>
+        <h3 className="font-semibold flex items-center gap-2"><FileLock2 className="size-4 text-primary" /> Locked reports &amp; profit (whole {businessWords().one})</h3>
         <p className="text-sm text-muted-foreground">
           What you choose here opens only with a code from <b>your</b> authenticator app — for you and for every staff member,
           whatever their role allows.

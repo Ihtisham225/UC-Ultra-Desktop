@@ -5,6 +5,7 @@
  *
  * Shapes, dates and the printed card. ⚠️ COPIED verbatim to the desktop.
  */
+import { businessWords } from "./business-word";
 import type { PrintDoc } from "./doc-html";
 import type { DoCustomerOption } from "./delivery-orders";
 import type { PricedProduct } from "./price-levels";
@@ -76,7 +77,7 @@ export function jobCardDoc(r: RepairDto, currency: string, footer?: string | nul
     ],
     columns: [], rows: [], sums: [],
     paragraphs: [...(r.notes ? [{ text: r.notes }] : []), { text: "Bring this card to collect your device." }],
-    sign: ["Customer", "For the shop"], footer,
+    sign: ["Customer", `For the ${businessWords().one}`], footer,
   };
 }
 

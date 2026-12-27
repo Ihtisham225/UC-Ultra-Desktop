@@ -12,6 +12,8 @@
  * Pure. ⚠️ COPIED verbatim to the desktop app (`src/lib/balance-sheet.ts`).
  */
 
+import { businessWords } from "./business-word";
+
 /** Which report a line's details are on (the Reports page's tab values). */
 export type SheetTab = "accounts" | "inventory" | "assets" | "ledger" | "cheques" | "pnl";
 
@@ -160,8 +162,8 @@ export function sheetCsvRows(s: BalanceSheet): SheetCsvRow[] {
     ]);
   const right = "Where it came from";
   return [
-    ...flat("What the shop has", s.has),
-    { side: "What the shop has", section: "", label: "Total", amount: s.hasTotal },
+    ...flat(`What the ${businessWords().one} has`, s.has),
+    { side: `What the ${businessWords().one} has`, section: "", label: "Total", amount: s.hasTotal },
     ...flat(right, [...s.owes, s.equity]),
     { side: right, section: "", label: "Total", amount: s.rightTotal },
   ];

@@ -1,3 +1,4 @@
+import { businessWords } from "@/lib/business-word";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -165,7 +166,7 @@ export const GlobalSearch = ({ variant }: { variant: Variant }) => {
             {!query.trim() ? (
               <div className="p-10 text-center text-sm text-muted-foreground">
                 <Search className="size-8 mx-auto mb-2 opacity-40" />
-                Start typing to search across your shop
+                Start typing to search across your {businessWords().one}
                 <div className="text-xs mt-2 opacity-70">
                   Pages · Products · Sales · Customers · Suppliers · Ledger · Purchases · Returns · Expenses
                 </div>

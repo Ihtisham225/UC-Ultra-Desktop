@@ -7,6 +7,7 @@
  * it becomes a PDF ("Save as PDF" in the print dialog).
  */
 
+import { businessWords } from "./business-word";
 import { personLedgerLog } from "@/lib/ledger-log";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
 import { A4_LOGO_STYLE, printHeadHtml } from "./print-header";
@@ -114,7 +115,7 @@ function statementBody(ledger: StatementLedger, currency: string): string {
           ${ledger.phone ? `<div class="muted">${esc(ledger.phone)}</div>` : ""}
         </div>
         <div class="tag ${owedToUs ? "receive" : "pay"}">
-          ${owedToUs ? "Owes the shop" : "The shop owes"}
+          ${owedToUs ? `Owes the ${businessWords().one}` : `The ${businessWords().one} owes`}
         </div>
       </div>
 

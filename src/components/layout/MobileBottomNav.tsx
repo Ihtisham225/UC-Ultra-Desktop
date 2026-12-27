@@ -10,7 +10,7 @@ import { isHandicraft } from "@/lib/handicraft";
 import { isHospital } from "@/lib/hospital";
 import { hospitalHasTill } from "@/lib/hospital-services";
 import { useAppNav } from "@/hooks/useAppNav";
-import { NAV_SECTION_LABEL } from "@/lib/app-nav";
+import { navSectionLabel } from "@/lib/app-nav";
 import { useShop } from "@/contexts/ShopContext";
 import { useProAccess } from "@/hooks/useProAccess";
 import { useIsSuperAdmin } from "@/hooks/useIsSuperAdmin";
@@ -96,7 +96,7 @@ export const MobileBottomNav = () => {
                 {menu.map(({ section, items }) => {
                   return (
                     <div key={section} className="space-y-1">
-                      <div className="px-3 pt-3 pb-1 text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">{NAV_SECTION_LABEL[section]}</div>
+                      <div className="px-3 pt-3 pb-1 text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">{navSectionLabel(section)}</div>
                       {items.map((item) => {
                         const active = isActive(item.to);
                         return (

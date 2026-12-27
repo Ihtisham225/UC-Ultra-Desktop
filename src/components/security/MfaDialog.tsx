@@ -4,6 +4,7 @@
  * Asks for the 6-digit code from the authenticator app (or a recovery code)
  * and hands back an unlock token. ⚠️ COPIED verbatim to the desktop app.
  */
+import { businessWords } from "@/lib/business-word";
 import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -66,7 +67,7 @@ function CodeForm({ label, store, onDone }: { label?: string; store?: { keep: bo
           {recovery
             ? "Type one of the recovery codes you saved. Each works once. Lost those too? Contact UC Ultra support — they can reset your authenticator once they've confirmed it's you."
             : store
-              ? "Type the 6-digit code from the store owner's authenticator app."
+              ? `Type the 6-digit code from the ${businessWords().one} owner's authenticator app.`
               : "Open your authenticator app and type the 6-digit code for UC Ultra."}
         </DialogDescription>
       </DialogHeader>

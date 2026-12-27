@@ -3,6 +3,7 @@
  * Stock count: pick what to count, count it (typing or scanning), post it.
  * ⚠️ COPIED verbatim to the desktop (minus "use client").
  */
+import { businessWords } from "@/lib/business-word";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeft, Ban, Check, ListChecks, Loader2, Plus, Printer, Search } from "lucide-react";
@@ -71,7 +72,7 @@ function StartDialog({ api, onDone }: { api: StockCountsApi; onDone: (id: string
   useEffect(() => { api.options().then(setOptions).catch((e) => toast.error(message(e, "Could not load the lists"))); }, [api]);
   const suggested = [
     options?.categories.find((x) => x.id === category)?.name, options?.brands.find((x) => x.id === brand)?.name, options?.locations.find((x) => x.id === place)?.name,
-  ].filter(Boolean).join(", ") || "Whole shop";
+  ].filter(Boolean).join(", ") || `Whole ${businessWords().one}`;
   const start = async () => {
     setBusy(true);
     try {

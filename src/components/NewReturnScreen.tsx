@@ -14,6 +14,7 @@
  * (products, the customer/supplier pickers, saving, the bill search), so the
  * two apps share this file. ⚠️ COPIED verbatim to the desktop app.
  */
+import { businessWords } from "@/lib/business-word";
 import { searchProducts } from "@/lib/product-search";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -696,7 +697,7 @@ export function NewReturnScreen({
             )}
             {ledgerOn ? toSupplier && (
               <p className="text-xs text-muted-foreground">
-                No money changes hands: the amount comes off what the shop owes this supplier, and anything beyond that is a balance they owe the shop.
+                No money changes hands: the amount comes off what the {businessWords().one} owes this supplier, and anything beyond that is a balance they owe the {businessWords().one}.
               </p>
             ) : (
               <AccountPicker

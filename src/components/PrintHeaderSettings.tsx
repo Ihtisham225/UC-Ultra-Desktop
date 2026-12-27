@@ -3,12 +3,13 @@
  * its logo, or both. Saved as soon as it is picked. ⚠️ COPIED verbatim to the
  * desktop; each app passes its own save.
  */
+import { businessWords } from "@/lib/business-word";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Printer } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { PrintShopHeading } from "@/components/PrintShopHeading";
-import { PRINT_HEADER_OPTIONS, printHeaderMode, setPrintHeader, type PrintHeaderMode } from "@/lib/print-header";
+import { printHeaderOptions, printHeaderMode, setPrintHeader, type PrintHeaderMode } from "@/lib/print-header";
 
 interface ShopLike {
   name: string;
@@ -41,8 +42,8 @@ export function PrintHeaderSettings({ shop, onSave, disabled = false }: {
   };
 
   const options: { value: PrintHeaderMode | null; label: string; help: string; off?: boolean }[] = [
-    ...PRINT_HEADER_OPTIONS.map((o) => ({ ...o, off: o.value !== "name" && !shop.logo_url })),
-    { value: null, label: "Each print's own setting", help: "Receipts follow their own \"Print shop logo\" switch; everything else prints the name." },
+    ...printHeaderOptions().map((o) => ({ ...o, off: o.value !== "name" && !shop.logo_url })),
+    { value: null, label: "Each print's own setting", help: `Receipts follow their own "Print ${businessWords().one} logo" switch; everything else prints the name.` },
   ];
 
   return (
@@ -71,7 +72,7 @@ export function PrintHeaderSettings({ shop, onSave, disabled = false }: {
           ))}
         </div>
         {!shop.logo_url && (
-          <p className="text-xs text-muted-foreground">Upload a logo under Settings → Shop → Details to print it.</p>
+          <p className="text-xs text-muted-foreground">Upload a logo under Settings → {businessWords().tab} → Details to print it.</p>
         )}
       </Card>
       <div className="space-y-2 lg:sticky lg:top-4">

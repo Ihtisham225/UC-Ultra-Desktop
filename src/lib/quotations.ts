@@ -3,6 +3,7 @@
  * bill made from one does. Types and the printed page.
  * ⚠️ COPIED verbatim to the desktop.
  */
+import { businessWords } from "./business-word";
 import type { PrintDoc } from "./doc-html";
 import type { DoCustomerOption } from "./delivery-orders";
 import type { CustomerPricing, PricedProduct } from "./price-levels";
@@ -83,7 +84,7 @@ export function quotationDoc(q: QuotationDto, currency: string, footer?: string 
       { label: "Total", value: m(q.total), big: true },
     ],
     paragraphs: q.notes ? [{ text: q.notes }] : [],
-    sign: ["For the shop"],
+    sign: [`For the ${businessWords().one}`],
     footer,
   };
 }
