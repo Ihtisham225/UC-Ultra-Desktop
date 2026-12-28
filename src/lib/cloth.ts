@@ -43,12 +43,44 @@ export interface ClothSettings {
   print_detail: boolean;
   /** Purchase form: boxes for taan and detail on each line. */
   purchase_pieces: boolean;
+  /** How a NEW product's suit price starts: typed by hand, or worked out. */
+  suit_pricing: SuitPricing;
+  /** Added to the wholesale metre price before it is multiplied by the metres. */
+  suit_percent: number;
+  /** Metres in a suit for a whole category (cotton 4.5), by category id. */
+  category_meters: Record<string, number>;
 }
+
+/**
+ * manual = the suit price is typed. auto = it is always
+ * wholesale metre price + % × metres in the suit, worked out when it is read,
+ * so a new %, metre price or category length reaches every such product.
+ */
+export type SuitPricing = "manual" | "auto";
 
 export const DEFAULT_CLOTH_SETTINGS: ClothSettings = {
   piece_label: "Taan", suit_label: "Suit", suit_meters: 4, start_till: "retail",
   ask_detail: true, show_suit_meters: true, print_pieces: true, print_detail: true, purchase_pieces: true,
+  suit_pricing: "manual", suit_percent: 0, category_meters: {},
 };
+
+const MAX_PERCENT = 1000;
+/** A % as saved: 0 to 1000, two places. Null when it isn't one. */
+function percentOf(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.min(MAX_PERCENT, round2(n)) : null;
+}
+
+function categoryMetersOf(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, number> = {};
+  for (const [id, v] of Object.entries(raw as Record<string, unknown>).slice(0, 1000)) {
+    const n = Number(v);
+    if (id.length <= 40 && Number.isFinite(n) && n > 0) out[id] = Math.min(100, round2(n));
+  }
+  return out;
+}
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -69,6 +101,9 @@ export function clothSettingsOf(raw: unknown): ClothSettings {
     print_pieces: on("print_pieces"),
     print_detail: on("print_detail"),
     purchase_pieces: on("purchase_pieces"),
+    suit_pricing: o.suit_pricing === "auto" ? "auto" : "manual",
+    suit_percent: percentOf(o.suit_percent) ?? 0,
+    category_meters: categoryMetersOf(o.category_meters),
   };
 }
 
@@ -99,16 +134,42 @@ export function soldByLength(unit: string | null | undefined): boolean {
 
 // ─── The suit ───────────────────────────────────────────────────────────────
 
-type SuitProduct = { price: number; suit_price?: number | null; suit_meters?: number | null };
+type SuitLength = { suit_meters?: number | null; category_id?: string | null };
+type SuitProduct = SuitLength & {
+  price: number; suit_price?: number | null;
+  /** "auto" = worked out; anything else = by hand. */
+  suit_pricing?: string | null;
+  /** This product's own %, instead of the shop's. */
+  suit_percent?: number | null;
+};
 
-/** Metres in one suit of this product: its own, else the shop's usual. */
-export function suitMetersOf(p: { suit_meters?: number | null }, s: ClothSettings): number {
+/** Metres in one suit of this product: its own, else its category's, else the shop's usual. */
+export function suitMetersOf(p: SuitLength, s: ClothSettings): number {
   const own = Number(p.suit_meters ?? 0);
-  return own > 0 ? own : s.suit_meters;
+  return own > 0 ? own : (p.category_id ? s.category_meters[p.category_id] : 0) || s.suit_meters;
 }
 
-/** The price of one suit: the product's own, else its metre price × the metres. */
+export const suitPercentOf = (p: { suit_percent?: number | null }, s: ClothSettings): number => percentOf(p.suit_percent) ?? s.suit_percent;
+
+/** (Metre price + %) × metres, before it is rounded. */
+export const exactSuitPrice = (metrePrice: number, p: SuitProduct, s: ClothSettings) =>
+  round2(Number(metrePrice || 0) * (1 + suitPercentOf(p, s) / 100) * suitMetersOf(p, s));
+
+/** A worked-out suit price goes DOWN to a multiple of this: 4,380 sells at 4,350, 4,530 at 4,500. */
+export const SUIT_ROUND_TO = 50;
+/** ⚠️ Only a worked-out price, never one typed by hand. Under one step it stays exact, or it would sell at 0. */
+function autoSuitPrice(metrePrice: number, p: SuitProduct, s: ClothSettings): number {
+  const exact = exactSuitPrice(metrePrice, p, s);
+  return exact < SUIT_ROUND_TO ? exact : Math.floor(exact / SUIT_ROUND_TO) * SUIT_ROUND_TO;
+}
+
+/** How a product in the form is priced: a new one starts the way the shop chose. */
+export const suitPricingOf = (p: { id?: string | null; suit_pricing?: string | null }, s: ClothSettings): SuitPricing =>
+  p.suit_pricing === "auto" || p.suit_pricing === "manual" ? p.suit_pricing : p.id ? "manual" : s.suit_pricing;
+
+/** The price of one suit: worked out, or the product's own, else its metre price × the metres. */
 export function suitPriceOf(p: SuitProduct, s: ClothSettings): number {
+  if (p.suit_pricing === "auto") return autoSuitPrice(p.price, p, s);
   if (p.suit_price != null && Number(p.suit_price) > 0) return round2(Number(p.suit_price));
   return round2(Number(p.price || 0) * suitMetersOf(p, s));
 }
@@ -120,6 +181,7 @@ export function suitPriceOf(p: SuitProduct, s: ClothSettings): number {
 export function variantSuitPriceOf(p: SuitProduct, variantPrice: number | null | undefined, s: ClothSettings): number {
   const base = Number(p.price || 0);
   if (variantPrice == null || Number(variantPrice) === base) return suitPriceOf(p, s);
+  if (p.suit_pricing === "auto") return autoSuitPrice(Number(variantPrice), p, s);
   if (p.suit_price != null && Number(p.suit_price) > 0 && base > 0) return round2((Number(p.suit_price) * Number(variantPrice)) / base);
   return round2(Number(variantPrice) * suitMetersOf(p, s));
 }
@@ -368,15 +430,27 @@ export function listedSuitPrice(shop: ShopLike, p: SuitProduct & { unit?: string
  */
 export function clothPricesToSave(
   shop: ShopLike,
-  v: { price?: number | string | null; suit_price?: number | string | null; suit_meters?: number | string | null; unit?: string | null; is_service?: boolean | null },
-): { price?: number; suit_price?: number | null; suit_meters?: number | null } {
+  v: {
+    id?: string | null; price?: number | string | null; suit_price?: number | string | null; suit_meters?: number | string | null;
+    suit_pricing?: string | null; suit_percent?: number | string | null; category_id?: string | null;
+    unit?: string | null; is_service?: boolean | null;
+  },
+): { price?: number; suit_price?: number | null; suit_meters?: number | null; suit_pricing?: SuitPricing; suit_percent?: number | null } {
   if (!isCloth(shop)) return {};
   const pos = (x: unknown) => { const n = Number(x ?? 0); return Number.isFinite(n) && n > 0 ? round2(n) : null; };
-  if (v.is_service || !soldByLength(v.unit)) return { suit_price: null, suit_meters: null };
-  const suit_price = pos(v.suit_price), suit_meters = pos(v.suit_meters);
-  const metres = suitMetersOf({ suit_meters }, clothSettingsOf(shop?.cloth_settings));
+  if (v.is_service || !soldByLength(v.unit)) return { suit_price: null, suit_meters: null, suit_pricing: "manual", suit_percent: null };
+  const s = clothSettingsOf(shop?.cloth_settings);
+  const suit_meters = pos(v.suit_meters), suit_percent = percentOf(v.suit_percent);
+  if (sellsSuits(shop) && suitPricingOf(v, s) === "auto") {
+    // The price is worked out when it is read; this copy is for a terminal
+    // that hasn't updated and only knows suit_price.
+    const worked = suitPriceOf({ price: pos(v.price) ?? 0, suit_pricing: "auto", suit_percent, suit_meters, category_id: v.category_id }, s);
+    return { suit_price: worked || null, suit_meters, suit_pricing: "auto", suit_percent };
+  }
+  const suit_price = pos(v.suit_price);
+  const metres = suitMetersOf({ suit_meters, category_id: v.category_id }, s);
   const derive = suit_price !== null && (suitsOnly(shop) || !pos(v.price));
-  return { suit_price, suit_meters, ...(derive ? { price: round2(suit_price! / metres) } : {}) };
+  return { suit_price, suit_meters, suit_pricing: "manual", suit_percent, ...(derive ? { price: round2(suit_price! / metres) } : {}) };
 }
 
 /**

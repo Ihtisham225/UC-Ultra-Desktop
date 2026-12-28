@@ -5,6 +5,7 @@ import {
   Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList,
 } from "@/components/ui/command";
 import { Check, ChevronsUpDown } from "lucide-react";
+import { CustomerTypeBadge } from "@/components/CustomerType";
 import { partyFilter, partyNumberLabel } from "@/lib/party-number";
 
 export interface PartyOptionLite {
@@ -115,6 +116,7 @@ export function PartySelect({
                   <Check className={`size-4 me-2 ${value === o.id ? "opacity-100" : "opacity-0"}`} />
                   <span className="truncate">{o.name}</span>
                   {o.party_number ? <span className="ms-1.5 text-xs text-muted-foreground shrink-0">{partyNumberLabel(o.party_number)}</span> : null}
+                  <CustomerTypeBadge partyId={o.id} className="ms-1.5" />
                   {o.is_archived && <span className="ms-2 text-[10px] uppercase text-muted-foreground shrink-0">Archived</span>}
                   {o.phone && (
                     <span className="ms-auto text-xs text-muted-foreground shrink-0">{o.phone}</span>

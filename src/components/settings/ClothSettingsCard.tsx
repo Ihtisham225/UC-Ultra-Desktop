@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -13,11 +13,13 @@ import { ORDER_TYPE_HINTS, RETAIL_TILL, WHOLESALE_TILL, type OrderTypeSetting } 
  *
  * ⚠️ COPIED to the desktop (minus "use client") — change both.
  */
-export function ClothSettingsCard({ value, onChange, tills, onTills, disabled }: {
+export function ClothSettingsCard({ value, onChange, tills, onTills, loadCategories, disabled }: {
   value: ClothSettings;
   onChange: (v: ClothSettings) => void;
   tills: OrderTypeSetting[];
   onTills: (v: OrderTypeSetting[]) => void;
+  /** The shop's product categories, for the ones with their own metres. */
+  loadCategories: () => Promise<ClothCategory[]>;
   disabled?: boolean;
 }) {
   const set = (patch: Partial<ClothSettings>) => onChange({ ...value, ...patch });
@@ -29,6 +31,7 @@ export function ClothSettingsCard({ value, onChange, tills, onTills, disabled }:
   const suit = value.suit_label.trim() || "Suit";
   // Its own text, so "4." on the way to "4.5" isn't rewritten.
   const [meters, setMeters] = useState(String(value.suit_meters));
+  const [percent, setPercent] = useState(value.suit_percent ? String(value.suit_percent) : "");
 
   return (
     <div className="space-y-4 rounded-lg border p-3">
@@ -93,6 +96,40 @@ export function ClothSettingsCard({ value, onChange, tills, onTills, disabled }:
         )}
       </div>
 
+      {retail && (
+        <div className="space-y-3 border-t pt-3">
+          <div>
+            <Label>Price of a {suit.toLowerCase()} on a new product</Label>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Automatic: (wholesale metre price + %) × metres. Each product can be switched on its own form, and can have its own % and metres.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Select value={value.suit_pricing} disabled={disabled} onValueChange={(v) => set({ suit_pricing: v === "auto" ? "auto" : "manual" })}>
+              <SelectTrigger aria-label={`Price of a ${suit.toLowerCase()} on a new product`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="manual">Manual: typed by hand</SelectItem>
+                <SelectItem value="auto">Automatic: worked out</SelectItem>
+              </SelectContent>
+            </Select>
+            <div className="flex items-center gap-2">
+              <Input id="cloth-percent" type="number" inputMode="decimal" step="0.5" min="0" max="1000" value={percent} placeholder="0" disabled={disabled}
+                aria-label="Percent added to the wholesale metre price"
+                onChange={(e) => {
+                  setPercent(e.target.value);
+                  const n = parseFloat(e.target.value);
+                  set({ suit_percent: n > 0 ? n : 0 });
+                }} />
+              <span className="shrink-0 text-sm text-muted-foreground">% added</span>
+            </div>
+          </div>
+          <CategoryMeters value={value} disabled={disabled} load={loadCategories} suit={suit.toLowerCase()} onChange={(category_meters) => set({ category_meters })} />
+          <p className="text-[11px] text-muted-foreground">
+            Changing the % or the metres here changes the price of every automatic {suit.toLowerCase()} that has none of its own.
+          </p>
+        </div>
+      )}
+
       <div className="divide-y border-t">
         {wholesale && (
           <Row label="Detail box" checked={value.ask_detail} disabled={disabled} onChange={(ask_detail) => set({ ask_detail })}>
@@ -114,6 +151,86 @@ export function ClothSettingsCard({ value, onChange, tills, onTills, disabled }:
           Two boxes on each purchase line, as on your supplier&apos;s bill.
         </Row>
       </div>
+    </div>
+  );
+}
+
+export interface ClothCategory { id: string; name: string; parent_id: string | null; is_archived?: boolean }
+
+/**
+ * Metres in a suit for whole categories: cotton 4.5, the rest the usual 4.
+ * Typed on a category, its empty sub-categories get the same.
+ */
+function CategoryMeters({ value, onChange, load, suit, disabled }: {
+  value: ClothSettings; onChange: (v: Record<string, number>) => void; load: () => Promise<ClothCategory[]>; suit: string; disabled?: boolean;
+}) {
+  const [categories, setCategories] = useState<ClothCategory[] | null>(null);
+  const [draft, setDraft] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(value.category_meters).map(([id, m]) => [id, String(m)])));
+  useEffect(() => {
+    let live = true;
+    load().then((c) => { if (live) setCategories(c); }).catch(() => { if (live) setCategories([]); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Each category under its parent, "Cotton › Printed". */
+  const rows = useMemo(() => {
+    const list = (categories ?? []).filter((c) => !c.is_archived);
+    const byId = new Map(list.map((c) => [c.id, c]));
+    const path = (c: ClothCategory): string => {
+      const names = [c.name];
+      let p = c.parent_id ? byId.get(c.parent_id) : undefined;
+      for (let i = 0; p && i < 10; i++) { names.unshift(p.name); p = p.parent_id ? byId.get(p.parent_id) : undefined; }
+      return names.join(" › ");
+    };
+    return list.map((c) => ({ id: c.id, parent_id: c.parent_id, label: path(c) })).sort((a, b) => a.label.localeCompare(b.label));
+  }, [categories]);
+
+  const save = (next: Record<string, string>) => {
+    const out: Record<string, number> = {};
+    for (const [id, t] of Object.entries(next)) { const n = parseFloat(t); if (n > 0) out[id] = n; }
+    onChange(out);
+  };
+  const type = (id: string, text: string) => {
+    const next = { ...draft, [id]: text };
+    setDraft(next);
+    save(next);
+  };
+  const fillBelow = (id: string) => {
+    const text = draft[id];
+    if (!(parseFloat(text ?? "") > 0)) return;
+    const next = { ...draft };
+    const under = [id];
+    for (let i = 0; i < under.length && i < 1000; i++) {
+      for (const r of rows) {
+        if (r.parent_id !== under[i] || under.includes(r.id)) continue;
+        under.push(r.id);
+        if (!next[r.id]) next[r.id] = text;
+      }
+    }
+    setDraft(next);
+    save(next);
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <Label>Metres in one {suit}, by category</Label>
+      <p className="text-xs text-muted-foreground">Fill only the ones that differ from {value.suit_meters}.</p>
+      {categories === null ? <p className="text-xs text-muted-foreground">Loading categories…</p>
+        : rows.length === 0 ? <p className="text-xs text-muted-foreground">No categories yet. Add them on the Categories page.</p>
+        : (
+          <div className="max-h-64 divide-y overflow-y-auto rounded-lg border">
+            {rows.map((r) => (
+              <div key={r.id} className="flex items-center justify-between gap-3 px-3 py-1.5">
+                <span className="min-w-0 text-sm">{r.label}</span>
+                <Input className="h-8 w-24 shrink-0" type="number" inputMode="decimal" step="0.25" min="0" max="100" disabled={disabled}
+                  value={draft[r.id] ?? ""} placeholder={String(value.suit_meters)} aria-label={`Metres in one ${suit} of ${r.label}`}
+                  onChange={(e) => type(r.id, e.target.value)} onBlur={() => fillBelow(r.id)} />
+              </div>
+            ))}
+          </div>
+        )}
     </div>
   );
 }

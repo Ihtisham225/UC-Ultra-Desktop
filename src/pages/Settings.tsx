@@ -784,7 +784,7 @@ export default function Settings() {
                   </div>
                 )}
                 {storeType === "cloth" && typesForForm && (
-                  <ClothSettingsCard key={currentShop?.id} value={cloth} onChange={setCloth} tills={typesForForm} onTills={setOrderTypes} disabled={!canEditShop} />
+                  <ClothSettingsCard key={currentShop?.id} value={cloth} onChange={setCloth} tills={typesForForm} onTills={setOrderTypes} loadCategories={() => rpc("listCategoriesAction")} disabled={!canEditShop} />
                 )}
                 {typesForForm && storeType !== "cloth" && (
                   <div className="rounded-lg border p-3">

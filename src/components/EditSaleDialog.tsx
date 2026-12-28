@@ -33,6 +33,9 @@ export interface EditableProduct {
   /** Cloth shops (lib/cloth). */
   suit_price?: number | null;
   suit_meters?: number | null;
+  suit_pricing?: string | null;
+  suit_percent?: number | null;
+  category_id?: string | null;
   variants?: { id: string; name: string; price_override: number | null }[];
 }
 

@@ -18,6 +18,7 @@ import type { CsvColumn } from "@/lib/csv";
 import { formatQty } from "@/lib/format";
 import { fmtDateTime } from "@/lib/date-format";
 import type { BillProfit } from "@/lib/bill-profit";
+import { CustomerTypeBadge, useCustomerTypeFilter } from "@/components/CustomerType";
 import { BillProfitText } from "@/components/BillProfitText";
 import {
   filterOptions,
@@ -46,6 +47,9 @@ export interface SalesReportUi {
 export interface SalesReportPayment { account_name: string; amount: number }
 
 export interface SalesReportRow extends SalesReportBill {
+  customer_id?: string | null;
+  /** The till it was made at, where a shop has two (lib/customer-type). */
+  order_type?: string | null;
   receipt_number: string | null;
   created_at: string;
   payment_method: string;
@@ -137,8 +141,10 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
 const lineText = (l: { product_name: string; quantity: number }, times: string) =>
   Number(l.quantity) !== 1 ? `${l.product_name} ${times}${formatQty(Number(l.quantity))}` : l.product_name;
 
-export function SalesReportView({ rows, categories, brands, ui, fromDate, toDate, formatMoney, cur, onShowProfit }: SalesReportViewProps) {
+export function SalesReportView({ rows: every, categories, brands, ui, fromDate, toDate, formatMoney, cur, onShowProfit }: SalesReportViewProps) {
   const { KPI, Toolbar, Empty } = ui;
+  const people = useCustomerTypeFilter();
+  const rows = useMemo(() => every.filter((r) => people.matchBill(r.customer_id, r.order_type)), [every, people]);
   const [filter, setFilter] = useState<SalesFilter>(EMPTY);
   const [view, setView] = useState<"bills" | "ranking">("bills");
   const [groupBy, setGroupBy] = useState<GroupBy>("product");
@@ -269,7 +275,7 @@ export function SalesReportView({ rows, categories, brands, ui, fromDate, toDate
                           <div className="truncate">{hits.map((l) => lineText(l, "×")).join(", ") || "—"}</div>
                           {filtered && others > 0 && <div className="text-[11px] text-muted-foreground">+{others} other item{others === 1 ? "" : "s"} on the bill</div>}
                         </TableCell>
-                        <TableCell>{r.customers?.name ?? "Walk-in"}</TableCell>
+                        <TableCell>{r.customers?.name ?? "Walk-in"}<CustomerTypeBadge partyId={r.customer_id} className="ms-1.5" /></TableCell>
                         <TableCell>
                           {r.payments?.length ? (
                             <div className="space-y-0.5">

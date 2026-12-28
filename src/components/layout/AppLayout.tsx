@@ -121,7 +121,7 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
 
   return (
     // Private pages and figures (Settings → Security) — unlocked per page.
-    <PrivacyProvider userId={user?.id} pathname={loc.pathname}>
+    <PrivacyProvider userId={user?.id} shopId={currentShop?.id} pathname={loc.pathname}>
     <div className="app-backdrop min-h-screen flex flex-col">
       {/* ── Full-width glass titlebar / header ──
           Edge to edge rather than floating: it is the window's drag area and

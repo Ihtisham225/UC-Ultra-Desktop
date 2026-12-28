@@ -20,6 +20,8 @@ export interface StatementDebt {
   amount: number;
   /** The person's ID in this shop, when the row is linked to one. */
   party_number?: number | null;
+  /** The person this row belongs to; missing for a name nobody registered. */
+  party_id?: string | null;
   created_at: string;
   notes: string | null;
   sale_id?: string | null;

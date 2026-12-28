@@ -58,6 +58,7 @@ import { useWeakLine } from "@/hooks/useWeakLine";
 import { isOnline as lineUsable, withinDeadline } from "@/lib/connectivity";
 import type { LabOrderDto } from "@/lib/labTypes";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useCustomerTypes } from "@/hooks/useCustomerTypes";
 import { ClothLineFields } from "@/components/pos/ClothLineFields";
 import { TillTabs } from "@/components/pos/TillTabs";
 import {
@@ -801,6 +802,30 @@ export default function POS() {
     setOrderType(key);
     focusSoon(SEARCH);
   };
+
+  const customerTypes = useCustomerTypes();
+  /**
+   * A cloth shop's wholesale customer belongs at the wholesale till. With no
+   * cloth on the bill yet the till follows them; otherwise it is offered, since
+   * moving means entering the lines again.
+   */
+  const chooseCustomer = (c: CustomerLite | null) => {
+    setCustomer(c);
+    const type = c ? customerTypes.typeOf(c.id) : null;
+    const till = type && type !== chosenType ? tillTypes.find((t) => t.key === type) : undefined;
+    if (!c || !till) return;
+    if (!cart.some((l) => l.cloth)) {
+      setOrderType(till.key);
+      toast.info(`${c.name} is a ${till.label} customer, so this is the ${till.label} till now.`);
+    } else {
+      toast.info(`${c.name} is a ${till.label} customer. This bill is at the ${tillTypes.find((t) => t.key === chosenType)?.label ?? "other"} till.`, {
+        action: { label: `Move to ${till.label}`, onClick: () => void switchTillRef.current(till.key) }, duration: 10000,
+      });
+    }
+  };
+  // The notice outlives the render it was made in: move the cart as it is when pressed.
+  const switchTillRef = useRef(switchTill);
+  useEffect(() => { switchTillRef.current = switchTill; });
 
   const removeItem = (key: string) => {
     clearQtyDraft(key);
@@ -2447,7 +2472,7 @@ export default function POS() {
                 )}
                 {toPatient
                   ? <PatientPicker allowNone={!hasLabTests && !hasProcedures} value={patient} onChange={choosePatient} step={STEP.customer} onPicked={() => advancePastPicker(STEP.customer)} />
-                  : <CustomerPicker value={customer} onChange={setCustomer} step={STEP.customer} onPicked={() => advancePastPicker(STEP.customer)} />}
+                  : <CustomerPicker value={customer} onChange={chooseCustomer} till={chosenType} step={STEP.customer} onPicked={() => advancePastPicker(STEP.customer)} />}
                 {toPatient && services?.walk_in_procedures && <PatientSessions api={sessionsApi} patientId={patient?.id ?? null} />}
 
                 {currentShop?.salesmen_enabled && (

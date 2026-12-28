@@ -58,6 +58,8 @@ import type { PurchaseTaxRow, MoreReportsApi } from "@/lib/more-reports";
 import { PersonLedgerDialog } from "@/components/PersonLedgerDialog";
 import { AreasReport, RecoveryReport, SuppliersReport, TaxReportView } from "@/components/reports/PartyReports";
 import { PrintShopHeading } from "@/components/PrintShopHeading";
+import { CustomerTypeBadge, CustomerTypeReports, useCustomerTypeFilter } from "@/components/CustomerType";
+import { partyInLedgerKey } from "@/lib/customer-type";
 import { ReceiptDialog } from "@/components/ReceiptDialog";
 import { PurchaseReceiptDialog } from "@/components/PurchaseReceiptDialog";
 import type { PurchaseSlip } from "@/lib/purchase-receipt";
@@ -72,6 +74,10 @@ import { averageCostsWithRecipes } from "@/lib/pnl";
 import type { CatalogBrand, CatalogCategory } from "@/lib/sales-report";
 
 type Rng = { from: string; to: string };
+
+/** Tabs about customers: the wholesale / retail filter works on these (cloth shops). */
+const CUSTOMER_TABS = new Set(["sales", "returns", "customers", "areas", "recovery", "ledger", "collection", "payments", "cheques"]);
+const BILL_TABS = new Set(["sales", "returns", "payments"]);
 
 const todayISO = () => format(new Date(), "yyyy-MM-dd");
 const daysAgoISO = (n: number) => format(subDays(new Date(), n), "yyyy-MM-dd");
@@ -171,6 +177,7 @@ export default function Reports() {
             <p className="text-sm text-muted-foreground">Report · {fmtDate(range.from)} → {fmtDate(range.to)} · Generated {fmtDateTime(new Date())}</p>
           </div>
 
+          <CustomerTypeReports applies={CUSTOMER_TABS.has(tab)} bills={BILL_TABS.has(tab)}>
           <TabsContent value="summary"><StoreLock lock="report.summary"><EntryTab report={SummaryReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
           <TabsContent value="balance-sheet"><StoreLock lock="report.balance-sheet"><BalanceSheetTab range={range} formatMoney={formatMoney} cur={cur} onOpen={setTab} /></StoreLock></TabsContent>
           <TabsContent value="sales"><StoreLock lock="report.sales"><SalesReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
@@ -196,6 +203,7 @@ export default function Reports() {
             <TabsContent value="cheques"><StoreLock lock="report.cheques"><ServerReport report={ChequesReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
           )}
           <TabsContent value="tax"><StoreLock lock="report.tax"><TaxReport shopId={currentShop.id} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+          </CustomerTypeReports>
         </div>
       </Tabs>
     </div>
@@ -901,8 +909,12 @@ function ExpensesReport({ shopId, range, formatMoney, cur }: ReportProps) {
 
 function CustomersReport({ shopId, range, formatMoney, cur }: ReportProps) {
   const { fromISO, toISO } = useRange(range);
-  const [topCustomers, setTopCustomers] = useState<any[]>([]);
-  const [debts, setDebts] = useState<any[]>([]);
+  const [allCustomers, setAllCustomers] = useState<any[]>([]);
+  const [allDebts, setDebts] = useState<any[]>([]);
+  const people = useCustomerTypeFilter();
+  // Picked before the first fifty are taken, or a small customer's kind would be missing.
+  const topCustomers = allCustomers.filter((c) => people.matchParty(c.id)).slice(0, 50);
+  const debts = allDebts.filter((d) => people.matchParty(partyInLedgerKey(d.id)));
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -919,16 +931,16 @@ function CustomersReport({ shopId, range, formatMoney, cur }: ReportProps) {
       // customers table only holds people added before that change, so a
       // customer added since showed as "—" when only it was consulted.
       const custById = new Map([...allCustomers, ...allParties].map((c) => [c.id, c]));
-      const map = new Map<string, { name: string; phone: string; spent: number; visits: number }>();
+      const map = new Map<string, { id: string; name: string; phone: string; spent: number; visits: number }>();
       allSales
         .filter((r) => r.customer_id && r.created_at >= fromISO && r.created_at <= toISO)
         .forEach((r) => {
           const c = custById.get(r.customer_id);
-          const cur = map.get(r.customer_id) ?? { name: c?.name ?? "—", phone: c?.phone ?? "", spent: 0, visits: 0 };
+          const cur = map.get(r.customer_id) ?? { id: r.customer_id, name: c?.name ?? "—", phone: c?.phone ?? "", spent: 0, visits: 0 };
           cur.spent += Number(r.total); cur.visits += 1;
           map.set(r.customer_id, cur);
         });
-      setTopCustomers(Array.from(map.values()).sort((a, b) => b.spent - a.spent).slice(0, 50));
+      setAllCustomers(Array.from(map.values()).sort((a, b) => b.spent - a.spent));
       // Paid is derived from the settlements on this terminal, the same way the
       // Ledger screen does, so an offline payment not yet synced still counts.
       const byDebt = new Map<string, any[]>();
@@ -988,7 +1000,7 @@ function CustomersReport({ shopId, range, formatMoney, cur }: ReportProps) {
               <TableBody>
                 {topCustomers.map((c, i) => (
                   <TableRow key={i}>
-                    <TableCell className="font-medium">{c.name}</TableCell>
+                    <TableCell className="font-medium">{c.name}<CustomerTypeBadge partyId={c.id} className="ms-1.5" /></TableCell>
                     <TableCell className="text-xs">{c.phone || "—"}</TableCell>
                     <TableCell className="text-right tabular-nums">{c.visits}</TableCell>
                     <TableCell className="text-right tabular-nums font-semibold">{formatMoney(c.spent, cur)}</TableCell>
@@ -1012,7 +1024,7 @@ function CustomersReport({ shopId, range, formatMoney, cur }: ReportProps) {
                 {debts.map((d) => (
                   <TableRow key={d.id}>
                     <TableCell className="font-medium">
-                      {d.person_name}
+                      {d.person_name}<CustomerTypeBadge partyId={partyInLedgerKey(d.id)} className="ms-1.5" />
                       {d.bills > 1 && <div className="text-xs text-muted-foreground">{d.bills} bills</div>}
                     </TableCell>
                     <TableCell>{directionLabel(d.direction)}</TableCell>
@@ -1085,6 +1097,7 @@ function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
   const [allMovements, setMovements] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [side, setSide] = useState<LedgerSide>("both");
+  const people = useCustomerTypeFilter();
 
   useEffect(() => {
     (async () => {
@@ -1101,8 +1114,8 @@ function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
 
   // One side of the book, or both: balances and payments follow the same choice.
   const onSide = (d: any) => side === "both" || d.direction === side;
-  const outstanding = allOutstanding.filter(onSide);
-  const movements = allMovements.filter(onSide);
+  const outstanding = allOutstanding.filter((d) => onSide(d) && people.matchParty(partyInLedgerKey(d.id)));
+  const movements = allMovements.filter((m) => onSide(m) && people.matchParty(m.party_id));
   const sideLabel = side === "owed_to_me" ? " — to receive" : side === "i_owe" ? " — to pay" : "";
   const file = side === "owed_to_me" ? "_to_receive" : side === "i_owe" ? "_to_pay" : "";
 
@@ -1192,7 +1205,7 @@ function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
                 {[...outstanding].sort((a, b) => b.remaining - a.remaining).map((d) => (
                   <TableRow key={d.id}>
                     <TableCell className="font-medium">
-                      {d.person_name}
+                      {d.person_name}<CustomerTypeBadge partyId={partyInLedgerKey(d.id)} className="ms-1.5" />
                       {d.phone && <div className="text-xs text-muted-foreground">{d.phone}</div>}
                     </TableCell>
                     <TableCell className="text-xs">{d.direction === "owed_to_me" ? "Owes us" : "We owe"}</TableCell>
@@ -1221,7 +1234,7 @@ function LedgerReport({ shopId, range, formatMoney, cur }: ReportProps) {
                 {movements.map((m, i) => (
                   <TableRow key={i}>
                     <TableCell>{fmtDate(m.date)}</TableCell>
-                    <TableCell className="font-medium">{m.person_name}</TableCell>
+                    <TableCell className="font-medium">{m.person_name}<CustomerTypeBadge partyId={m.party_id} className="ms-1.5" /></TableCell>
                     <TableCell className="text-xs">
                       {movementType(m)}
                     </TableCell>

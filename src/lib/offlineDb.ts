@@ -33,6 +33,10 @@ export interface CachedProduct {
   /** Cloth shops: the price of one suit and its metres (lib/cloth). */
   suit_price?: number | null
   suit_meters?: number | null
+  /** "auto" = worked out from the metre price, this % and the category's metres. */
+  suit_pricing?: string | null
+  suit_percent?: number | null
+  category_id?: string | null
   /** What stock is counted in — the unit a bare quantity means. */
   unit?: string | null
   /** Other units it can be billed in, e.g. a 4-litre bottle of a litre oil. */

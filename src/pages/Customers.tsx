@@ -36,11 +36,14 @@ import { BulkActionBar } from "@/components/BulkActionBar";
 import { downloadCsv } from "@/lib/csv";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { useAddNew } from "@/hooks/useAddNew";
+import { CustomerTypeBadge, CustomerTypeField, CustomerTypeSelect } from "@/components/CustomerType";
+import { refreshCustomerTypes } from "@/hooks/useCustomerTypes";
+import { customerTypeLabels, matchesCustomerType, usesCustomerTypes, type CustomerType, type CustomerTypeFilter } from "@/lib/customer-type";
 import { PartyLocationInputs } from "@/components/PartyLocationInputs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { areaKey, areaOf, areaOptions, locationMatches, locationText } from "@/lib/party-location";
 
-interface Customer { id: string; party_number?: number | null; name: string; phone: string | null; email: string | null; notes: string | null; address?: string | null; city?: string | null; is_supplier?: boolean; custom_fields?: PartyFieldValues; is_archived?: boolean; }
+interface Customer { id: string; party_number?: number | null; name: string; phone: string | null; email: string | null; notes: string | null; address?: string | null; city?: string | null; is_supplier?: boolean; custom_fields?: PartyFieldValues; is_archived?: boolean; customer_type?: CustomerType | null; }
 
 type PricesApi = Parameters<typeof CustomerPricesDialog>[0]["api"];
 // A customer just added here has to reach the server before their prices can.
@@ -96,12 +99,17 @@ export default function Customers() {
   const khata = useLocalPartyKhata(currentShop?.id);
   /** Only people from one place ("all", "none" = no area written, or an area key). */
   const [area, setArea] = useState("all");
+  /** Cloth shops: wholesale or retail customers. */
+  const typed = usesCustomerTypes(currentShop);
+  const typeLabels = customerTypeLabels(currentShop);
+  const [kind, setKind] = useState<CustomerTypeFilter>("all");
   const areas = useMemo(() => areaOptions(items.filter((c) => !!c.is_archived === showArchived)), [items, showArchived]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const shown = items.filter((c) =>
       !!c.is_archived === showArchived &&
+      (!typed || matchesCustomerType(kind, c.customer_type)) &&
       (area === "all" || (area === "none" ? !areaOf(c) : areaKey(areaOf(c)) === area)));
     if (!q) return shown;
     return shown.filter((c) =>
@@ -111,7 +119,7 @@ export default function Customers() {
       (c.email ?? "").toLowerCase().includes(q) ||
       locationMatches(c, q)
     );
-  }, [items, search, showArchived, area]);
+  }, [items, search, showArchived, area, typed, kind]);
 
   /** The list's total, netted the same way as each row. */
   const receivableTotal = useMemo(
@@ -121,7 +129,7 @@ export default function Customers() {
 
   const { page, pageSize, setPage, setPageSize, visible, totalItems } = usePagination(
     filtered,
-    { key: "customers", defaultSize: 20, resetDeps: [search, area, items.length] },
+    { key: "customers", defaultSize: 20, resetDeps: [search, area, kind, items.length] },
   );
 
   const load = useCallback(async () => {
@@ -160,6 +168,7 @@ export default function Customers() {
       city: editing.city || null,
       is_supplier: !!editing.is_supplier,
       custom_fields: editing.custom_fields ?? {},
+      ...(typed ? { customer_type: editing.customer_type ?? null } : {}),
     };
     try {
       const res = editing.id
@@ -171,6 +180,7 @@ export default function Customers() {
     }
     toast.success(t("common.saved"));
     setEditing(null);
+    refreshCustomerTypes();
     load();
     // This page reads the server, but the purchase form, the till and Sales read
     // the LOCAL store — which only hears of a new party at the next background
@@ -190,6 +200,16 @@ export default function Customers() {
     if (!res.ok) return toast.error(res.error ?? t("common.error"));
     const n = res.count ?? ids.length;
     toast.success(`${archived ? "Archived" : "Restored"} ${n} customer${n === 1 ? "" : "s"}`);
+    sel.clear();
+    load();
+  };
+
+  const markAs = async (type: CustomerType) => {
+    const result: { ok: boolean; count?: number; error?: string } = await rpc<{ ok: boolean; count?: number; error?: string }>("setCustomerTypeAction", sel.ids, type)
+      .catch((e: unknown) => ({ ok: false, error: e instanceof Error ? e.message : t("common.error") }));
+    if (!result.ok) return toast.error(result.error ?? t("common.error"));
+    toast.success(`${result.count} customer${result.count === 1 ? "" : "s"} marked ${typeLabels[type]}`);
+    refreshCustomerTypes();
     sel.clear();
     load();
   };
@@ -249,6 +269,7 @@ export default function Customers() {
       { header: "Name", value: (r) => r.name },
       { header: "Phone", value: (r) => r.phone ?? "" },
       { header: "Email", value: (r) => r.email ?? "" },
+      ...(typed ? [{ header: "Type", value: (r: Customer) => (r.customer_type ? typeLabels[r.customer_type] : "") }] : []),
       { header: "Area", value: (r) => locationText(r) },
       { header: "Notes", value: (r) => r.notes ?? "" },
     ]);
@@ -280,6 +301,7 @@ export default function Customers() {
             className="ps-9"
           />
         </div>
+        <CustomerTypeSelect value={kind} onChange={setKind} className="sm:w-52" />
         {areas.length > 0 && (
           <Select value={area} onValueChange={setArea}>
             <SelectTrigger className="sm:w-56" aria-label="Filter by area"><SelectValue /></SelectTrigger>
@@ -325,6 +347,12 @@ export default function Customers() {
         canDelete={canDelete}
         onArchive={canDelete ? () => void setArchived(sel.ids, !showArchived) : undefined}
         restoring={showArchived}
+        extra={typed && hasPerm("customers", "edit") ? (
+          <>
+            <Button size="sm" variant="outline" onClick={() => void markAs("wholesale")}>Mark {typeLabels.wholesale}</Button>
+            <Button size="sm" variant="outline" onClick={() => void markAs("retail")}>Mark {typeLabels.retail}</Button>
+          </>
+        ) : undefined}
       />
 
       <Card className="shadow-card overflow-hidden">
@@ -355,7 +383,7 @@ export default function Customers() {
                     aria-label={`select ${c.name}`}
                   />
                   <button className="flex-1 text-start min-w-0" onClick={() => setDetails(c)}>
-                    <div className="font-medium flex items-center gap-2">{c.name}{c.party_number ? <span className="text-xs font-normal tabular-nums text-muted-foreground">{partyNumberLabel(c.party_number)}</span> : null}{c.is_archived && <span className="text-[10px] uppercase border rounded px-1.5 py-0.5 text-muted-foreground">Archived</span>}</div>
+                    <div className="font-medium flex items-center gap-2">{c.name}{c.party_number ? <span className="text-xs font-normal tabular-nums text-muted-foreground">{partyNumberLabel(c.party_number)}</span> : null}<CustomerTypeBadge type={c.customer_type ?? null} />{c.is_archived && <span className="text-[10px] uppercase border rounded px-1.5 py-0.5 text-muted-foreground">Archived</span>}</div>
                     <div className="text-xs text-muted-foreground">{[c.phone || c.email, locationText(c)].filter(Boolean).join(" · ") || "—"}</div>
                   </button>
                   {canLedger && (() => {
@@ -411,6 +439,7 @@ export default function Customers() {
           {editing && (
             <div className="space-y-3">
               <div className="space-y-1.5"><Label>{t("common.name")} *</Label><Input value={editing.name ?? ""} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
+              <CustomerTypeField value={editing.customer_type} onChange={(customer_type) => setEditing({ ...editing, customer_type })} />
               <div className="space-y-1.5"><Label>{t("common.phone")}</Label><Input value={editing.phone ?? ""} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></div>
               <div className="space-y-1.5"><Label>{t("common.email")}</Label><Input type="email" value={editing.email ?? ""} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /></div>
               <PartyLocationInputs value={editing} people={items} onChange={(patch) => setEditing({ ...editing, ...patch })} />
@@ -455,6 +484,7 @@ export default function Customers() {
           rows={[
             { label: "ID", value: partyNumberLabel(details.party_number) || "—" },
             { label: t("common.phone"), value: details.phone ?? "—" },
+            ...(typed ? [{ label: "Customer type", value: details.customer_type ? typeLabels[details.customer_type] : "—" }] : []),
             { label: t("common.email"), value: details.email ?? "—" },
             { label: "Area", value: locationText(details) || "—" },
             ...partyFieldRows(

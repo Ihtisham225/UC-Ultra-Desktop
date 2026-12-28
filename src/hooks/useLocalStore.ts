@@ -34,11 +34,14 @@ export function useLocalStore<T extends { id: string }>(
   const [data, setData] = useState<T[]>([])
   const [loading, setLoading] = useState(true)
   const mounted = useRef(true)
+  /** The store on screen: a slower read of the branch just left must not land here. */
+  const open = useRef(shopId)
+  open.current = shopId
 
   const load = useCallback(async () => {
     if (!shopId) { setData([]); setLoading(false); return }
     const rows = await getAll<T>(table, shopId)
-    if (mounted.current) {
+    if (mounted.current && open.current === shopId) {
       setData(rows)
       setLoading(false)
     }

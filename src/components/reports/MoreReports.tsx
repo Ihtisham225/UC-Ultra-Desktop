@@ -14,6 +14,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { CsvColumn } from "@/lib/csv";
+import { CustomerTypeBadge, useCustomerTypeFilter } from "@/components/CustomerType";
+import { partyInLedgerKey } from "@/lib/customer-type";
 import { accountStatement, statementPeriod } from "@/lib/account-statement";
 import { formatQty } from "@/lib/format";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
@@ -320,7 +322,11 @@ export function ReturnsReport({ api, ui, fromDate, toDate, fromISO, toISO, forma
   const { data, error, loading } = useReport(() => api.returns(fromISO, toISO), `${fromISO}|${toISO}`);
   const [show, setShow] = useState<ReturnFilter>("all");
   const catalog = useCatalogLists(api.catalog);
-  const raw = data ?? NO_RETURNS;
+  const people = useCustomerTypeFilter();
+  const raw = useMemo(
+    () => (data ?? NO_RETURNS).filter((r) => !people.filtered || (r.kind === "customer" && people.matchBill(r.party_id, r.till))),
+    [data, people],
+  );
   const rawItems = useMemo(() => raw.flatMap((r) => r.items ?? []), [raw]);
   const cf = useCatalogFilter(rawItems, catalog.categories, catalog.brands);
   // Category / Brand: only returns holding a matching line, and only those lines
@@ -398,7 +404,7 @@ export function ReturnsReport({ api, ui, fromDate, toDate, fromISO, toISO, forma
                     <TableCell className="text-xs whitespace-nowrap">{fmtDateTime(r.date)}</TableCell>
                     <TableCell className="font-mono text-xs">{r.number ?? "—"}</TableCell>
                     <TableCell>
-                      <div className="font-medium">{r.party ?? (r.kind === "customer" ? "Walk-in" : "—")}</div>
+                      <div className="font-medium">{r.party ?? (r.kind === "customer" ? "Walk-in" : "—")}<CustomerTypeBadge partyId={r.kind === "customer" ? r.party_id : null} className="ms-1.5" /></div>
                       <div className="text-xs text-muted-foreground">
                         {r.kind === "customer" ? "From customer" : "To supplier"}
                         {r.reason ? ` · ${r.reason}` : ""}
@@ -652,7 +658,8 @@ const CHEQUE_STATUS: Record<string, string> = { pending: "Pending", cleared: "Cl
 export function ChequesReport({ api, ui, fromDate, toDate, formatMoney, cur }: MoreReportProps) {
   const { KPI, Toolbar, Empty } = ui;
   const { data, error, loading } = useReport(() => api.cheques(fromDate, toDate), `${fromDate}|${toDate}`);
-  const rows = data ?? NO_CHEQUES;
+  const people = useCustomerTypeFilter();
+  const rows = (data ?? NO_CHEQUES).filter((r) => people.matchParty(r.party_id));
   const inPeriod = (d: string | null) => !!d && d >= fromDate && d <= toDate;
 
   const pendingIn = rows.filter((r) => r.status === "pending" && r.direction === "received");
@@ -707,7 +714,7 @@ export function ChequesReport({ api, ui, fromDate, toDate, formatMoney, cur }: M
                       {r.bank && <div className="font-sans text-muted-foreground">{r.bank}</div>}
                     </TableCell>
                     <TableCell>
-                      <div className="font-medium">{r.party}</div>
+                      <div className="font-medium">{r.party}<CustomerTypeBadge partyId={r.party_id} className="ms-1.5" /></div>
                       <div className="text-xs text-muted-foreground">{r.direction === "received" ? "Received" : "Issued"}</div>
                     </TableCell>
                     <TableCell className={`text-xs ${r.status === "bounced" ? "text-destructive" : r.status === "pending" ? "text-warning" : "text-success"}`}>
@@ -757,7 +764,8 @@ interface CollectionByCustomer {
 export function CollectionReport({ api, ui, fromDate, toDate, formatMoney, cur }: MoreReportProps) {
   const { KPI, Toolbar, Empty } = ui;
   const { data, error, loading } = useReport(() => api.collection(fromDate, toDate), `${fromDate}|${toDate}`);
-  const rows = data ?? NO_COLLECTIONS;
+  const people = useCustomerTypeFilter();
+  const rows = useMemo(() => (data ?? NO_COLLECTIONS).filter((r) => people.matchParty(partyInLedgerKey(r.party_key))), [data, people]);
   const [view, setView] = useState<"customers" | "payments">("customers");
 
   const live = rows.filter(counts);
@@ -853,7 +861,7 @@ export function CollectionReport({ api, ui, fromDate, toDate, formatMoney, cur }
                   {byCustomer.map((c) => (
                     <TableRow key={c.key}>
                       <TableCell>
-                        <div className="font-medium">{c.person_name}</div>
+                        <div className="font-medium">{c.person_name}<CustomerTypeBadge partyId={partyInLedgerKey(c.key)} className="ms-1.5" /></div>
                         <div className="text-xs text-muted-foreground">
                           {[c.phone, `last paid ${fmtDate(c.last)}`].filter(Boolean).join(" · ")}
                         </div>
@@ -894,7 +902,7 @@ export function CollectionReport({ api, ui, fromDate, toDate, formatMoney, cur }
                         {r.receipt_number && <div className="font-mono text-muted-foreground">{r.receipt_number}</div>}
                       </TableCell>
                       <TableCell>
-                        <div className="font-medium">{r.person_name}</div>
+                        <div className="font-medium">{r.person_name}<CustomerTypeBadge partyId={partyInLedgerKey(r.party_key)} className="ms-1.5" /></div>
                         <div className="text-xs text-muted-foreground">
                           {r.advance
                             ? "More than owed — held as credit"
@@ -962,7 +970,15 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
     () => (api.payments ? api.payments(fromDate, toDate, fromISO, toISO) : Promise.resolve(NO_PAYMENTS)),
     `${fromDate}|${toDate}|${fromISO}|${toISO}`,
   );
-  const all = (data ?? NO_PAYMENTS).rows;
+  const people = useCustomerTypeFilter();
+  // A walk-in's bill counts as the till it was made at; everything else goes by the person.
+  const all = useMemo(
+    () => (data ?? NO_PAYMENTS).rows.filter((r) => {
+      const id = partyInLedgerKey(r.party_key ?? "");
+      return r.sale_id ? people.matchBill(id, r.till) : people.matchParty(id);
+    }),
+    [data, people],
+  );
   const accounts = (data ?? NO_PAYMENTS).accounts;
   const [view, setView] = useState<"payments" | "people" | "accounts">("payments");
   const [dir, setDir] = useState<"all" | "in" | "out" | "money" | "ledger">("all");
@@ -1234,7 +1250,7 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
                           )}
                         </TableCell>
                         <TableCell>
-                          <div className="font-medium">{r.party_name ?? <span className="text-muted-foreground font-normal">—</span>}</div>
+                          <div className="font-medium">{r.party_name ?? <span className="text-muted-foreground font-normal">—</span>}<CustomerTypeBadge partyId={partyInLedgerKey(r.party_key ?? "")} className="ms-1.5" /></div>
                           <div className="text-xs text-muted-foreground">
                             {[r.party_role, r.party_phone, r.detail].filter(Boolean).join(" · ")}
                           </div>

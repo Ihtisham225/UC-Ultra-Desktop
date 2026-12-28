@@ -326,10 +326,11 @@ export default function Sales() {
     if (!sale) return;
     if (editProducts.length === 0) {
       try {
-        const rows = await rpc<Array<{ id: string; name: string; price: number; unit: string | null; units: { id: string; name: string; factor: number }[]; is_service?: boolean; suit_price?: number | null; suit_meters?: number | null }>>("loadPosProductsAction");
+        const rows = await rpc<Array<{ id: string; name: string; price: number; unit: string | null; units: { id: string; name: string; factor: number }[]; is_service?: boolean; suit_price?: number | null; suit_meters?: number | null; suit_pricing?: string | null; suit_percent?: number | null; category_id?: string | null }>>("loadPosProductsAction");
         setEditProducts(rows.map((p) => ({
           id: p.id, name: p.name, price: p.price, unit: p.unit, units: p.units ?? [], is_service: p.is_service,
           suit_price: p.suit_price, suit_meters: p.suit_meters,
+          suit_pricing: p.suit_pricing, suit_percent: p.suit_percent, category_id: p.category_id,
         })));
       } catch { /* adding lines just won't offer suggestions */ }
     }
