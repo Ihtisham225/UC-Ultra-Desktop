@@ -66,8 +66,8 @@ describe("the suit", () => {
     expect(clothKindFor({ store_type: "other" }, RETAIL_TILL, { unit: "meter" })).toBeNull();
   });
   it("a suits-only shop never types a metre price", () => {
-    expect(clothPricesToSave(only(RETAIL_TILL), { price: 0, suit_price: 4000, unit: "meter" })).toEqual({ suit_price: 4000, suit_meters: null, price: 1000 });
-    expect(clothPricesToSave(shop, { price: 650, suit_price: 4000, unit: "meter" })).toEqual({ suit_price: 4000, suit_meters: null });
+    expect(clothPricesToSave(only(RETAIL_TILL), { price: 0, suit_price: 4000, unit: "meter" })).toEqual({ suit_price: 4000, suit_meters: null, suit_pricing: "manual", suit_percent: null, price: 1000 });
+    expect(clothPricesToSave(shop, { price: 650, suit_price: 4000, unit: "meter" })).toEqual({ suit_price: 4000, suit_meters: null, suit_pricing: "manual", suit_percent: null });
     expect(clothPricesToSave({ store_type: "other" }, { price: 5, suit_price: 1 })).toEqual({});
   });
 });
@@ -110,5 +110,32 @@ describe("the slip's unit", () => {
     expect(slipUnit(shop, "Suit")).toBe("Suit");
     expect(slipUnit(shop, "gaz")).toBe("gaz");
     expect(slipUnit({ store_type: "other" }, "meter")).toBe("meter");
+  });
+});
+
+describe("automatic suit price", () => {
+  const set = clothSettingsOf({ suit_percent: 20, suit_meters: 4, category_meters: { cotton: 4.5 }, suit_pricing: "auto" });
+  const auto = (p: object) => suitPriceOf({ price: 500, suit_pricing: "auto", ...p }, set);
+  it("is (metre price + %) × metres", () => expect(auto({})).toBe(2400));
+  it("takes the category's metres, and the product's own over them", () => {
+    expect(auto({ category_id: "cotton" })).toBe(2700);
+    expect(auto({ category_id: "cotton", suit_meters: 5 })).toBe(3000);
+  });
+  it("takes the product's own %, 0 included", () => {
+    expect(auto({ suit_percent: 50 })).toBe(3000);
+    expect(auto({ suit_percent: 0 })).toBe(2000);
+  });
+  // The shop's own examples.
+  it.each([[4380, 4350], [4530, 4500], [4350, 4350], [4399.99, 4350], [40, 40]])("%s sells at %s", (exact, sells) =>
+    expect(auto({ price: exact, suit_percent: 0, suit_meters: 1 })).toBe(sells));
+  it("never rounds a price typed by hand", () => {
+    expect(suitPriceOf({ price: 500, suit_price: 4380, suit_pricing: "manual" }, set)).toBe(4380);
+    expect(suitPriceOf({ price: 500, suit_price: 4380 }, set)).toBe(4380);
+  });
+  it("follows a size's own metre price", () => expect(variantSuitPriceOf({ price: 500, suit_pricing: "auto" }, 510, set)).toBe(2400));
+  it("a new product starts the way the shop chose; an old one stays by hand", () => {
+    const sh = { ...shop, cloth_settings: set };
+    expect(clothPricesToSave(sh, { price: 500, unit: "meter" })).toMatchObject({ suit_pricing: "auto", suit_price: 2400 });
+    expect(clothPricesToSave(sh, { id: "x", price: 500, suit_price: 4380, unit: "meter" })).toMatchObject({ suit_pricing: "manual", suit_price: 4380 });
   });
 });

@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * Private pages and figures, and what is unlocked right now.
  *
@@ -8,7 +6,8 @@
  * to another page locks everything again, so a screen left open on the
  * counter never stays unlocked.
  *
- * What is private is cached locally per person, so a computer that goes
+ * What is private is chosen in each store on its own, and cached locally per
+ * person and store, so a computer that goes
  * offline doesn't simply show everything (and can't unlock either — codes are
  * checked on the server).
  *
@@ -50,12 +49,11 @@ const PrivacyContext = createContext<PrivacyContextValue | null>(null);
 /** A little under the server's 30 minutes, so the screen locks first. */
 const STORE_OPEN_MS = 29 * 60_000;
 
-const cacheKey = (userId: string) => `ucu.privacy.${userId}`;
+const cacheKey = (userId: string, shopId: string) => `ucu.privacy.${userId}.${shopId}`;
 
-function readCache(userId: string | null | undefined): { mfa: boolean; privacy: PrivacySettings } | null {
-  if (!userId) return null;
+function readCache(userId: string, shopId: string): { mfa: boolean; privacy: PrivacySettings } | null {
   try {
-    const raw = localStorage.getItem(cacheKey(userId));
+    const raw = localStorage.getItem(cacheKey(userId, shopId));
     if (!raw) return null;
     const p = JSON.parse(raw) as { mfa?: boolean; privacy?: unknown };
     return { mfa: !!p.mfa, privacy: normalizePrivacy(p.privacy) };
@@ -66,10 +64,13 @@ function readCache(userId: string | null | undefined): { mfa: boolean; privacy: 
 
 export function PrivacyProvider({
   userId,
+  shopId,
   pathname,
   children,
 }: {
   userId: string | null | undefined;
+  /** The open store: each has its own authenticator and its own private list. */
+  shopId: string | null | undefined;
   /** The current route — leaving it locks everything again. */
   pathname: string;
   children: ReactNode;
@@ -85,26 +86,38 @@ export function PrivacyProvider({
     setSeenPath(pathname);
     setUnlocked(NOTHING);
   }
+  // Another store: its list isn't known yet, and nothing here is unlocked there.
+  const [seenShop, setSeenShop] = useState(shopId);
+  if (seenShop !== shopId) {
+    setSeenShop(shopId);
+    setUnlocked(NOTHING);
+    setState({ mfa: null, privacy: { items: [] } });
+  }
+  const openShop = useRef(shopId);
+  useEffect(() => { openShop.current = shopId; }, [shopId]);
   const [ask, setAsk] = useState<{ key: string; label?: string; store?: { shopId: string; keep: boolean } } | null>(null);
   const resolver = useRef<((token: string | null) => void) | null>(null);
 
   const refresh = useCallback(async () => {
-    if (!userId) return;
+    if (!userId || !shopId) return;
     try {
       const s = await securityApi.status();
+      // The store was changed while this was on its way.
+      if (openShop.current !== shopId) return;
       const next = { mfa: s.mfa_enabled, privacy: normalizePrivacy(s.privacy) };
       setState(next);
       try {
-        localStorage.setItem(cacheKey(userId), JSON.stringify(next));
+        localStorage.setItem(cacheKey(userId, shopId), JSON.stringify(next));
       } catch {
         // Storage blocked — the server copy still holds it.
       }
     } catch {
       // Offline: keep the cached choice rather than dropping every lock. With
       // nothing cached this person never made anything private here.
-      setState(readCache(userId) ?? { mfa: false, privacy: { items: [] } });
+      if (openShop.current !== shopId) return;
+      setState(readCache(userId, shopId) ?? { mfa: false, privacy: { items: [] } });
     }
-  }, [userId]);
+  }, [userId, shopId]);
 
   // Until the answer lands, pages that could be private wait (PrivateGate).
   useEffect(() => {

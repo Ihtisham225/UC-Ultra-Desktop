@@ -1,8 +1,7 @@
-"use client";
-
 /**
  * Settings → Security: the authenticator app (set up, recovery codes, turn
- * off) and which pages and figures are private behind it. Per person.
+ * off) and which pages and figures are private behind it. Per person, and set
+ * up in each store on its own.
  *
  * ⚠️ COPIED verbatim to the desktop app (`src/components/security/`).
  */
@@ -46,7 +45,7 @@ export function SecuritySettings() {
   };
   useEffect(() => {
     void load();
-  }, []);
+  }, [currentShop?.id]);
 
   const begin = async () => {
     setBusy(true);
@@ -121,7 +120,8 @@ export function SecuritySettings() {
             <h3 className="font-semibold flex items-center gap-2"><Smartphone className="size-4 text-primary" /> Authenticator app</h3>
             <p className="text-sm text-muted-foreground">
               Google Authenticator, Microsoft Authenticator, Authy or any other app that shows 6-digit codes.
-              You use it to open the pages and figures you make private below.
+              You use it to open the pages and figures you make private below. This is for {currentShop?.name ?? "this branch"} only:
+              each of your branches is set up on its own, with its own phone if you like.
             </p>
           </div>
           {status.mfa_enabled ? (
@@ -214,7 +214,7 @@ export function SecuritySettings() {
           <h3 className="font-semibold flex items-center gap-2"><Lock className="size-4 text-primary" /> Private pages &amp; figures</h3>
           <p className="text-sm text-muted-foreground">
             Ticked items need your code each time. Unlocking lasts only while you stay on that page — going anywhere else locks it again.
-            This is just for you; it doesn&apos;t change what anyone else sees.
+            This is just for you, in this branch; it doesn&apos;t change what anyone else sees.
           </p>
         </div>
         {!status.mfa_enabled ? (

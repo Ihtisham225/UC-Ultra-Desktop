@@ -47,6 +47,9 @@ export interface ProductFormValue {
   /** Cloth shops: the price of one suit and the metres in it (lib/cloth). */
   suit_price?: number | null;
   suit_meters?: number | null;
+  /** "auto" = the suit price is worked out from the metre price; its own % when it isn't the shop's. */
+  suit_pricing?: string | null;
+  suit_percent?: number | null;
   /** Repair shops: days of warranty from the sale. */
   warranty_days?: number | null;
   /** Price-by-markup shops: the % on the current cost. */

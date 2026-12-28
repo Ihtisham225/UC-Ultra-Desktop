@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * Asks for the 6-digit code from the authenticator app (or a recovery code)
  * and hands back an unlock token. ⚠️ COPIED verbatim to the desktop app.
@@ -10,6 +8,7 @@ import { ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useShop } from "@/contexts/ShopContext";
 import { securityApi } from "@/components/security/security-api";
 
 export function MfaDialog({
@@ -35,6 +34,7 @@ export function MfaDialog({
 }
 
 function CodeForm({ label, store, onDone }: { label?: string; store?: { keep: boolean }; onDone: (token: string | null) => void }) {
+  const { currentShop } = useShop();
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -67,8 +67,8 @@ function CodeForm({ label, store, onDone }: { label?: string; store?: { keep: bo
           {recovery
             ? "Type one of the recovery codes you saved. Each works once. Lost those too? Contact UC Ultra support — they can reset your authenticator once they've confirmed it's you."
             : store
-              ? `Type the 6-digit code from the ${businessWords().one} owner's authenticator app.`
-              : "Open your authenticator app and type the 6-digit code for UC Ultra."}
+              ? `Type the 6-digit code for ${currentShop?.name ?? "this branch"} from the ${businessWords().one} owner's authenticator app.`
+              : `Open your authenticator app and type the 6-digit code for ${currentShop?.name ?? "UC Ultra"}.`}
         </DialogDescription>
       </DialogHeader>
       <form

@@ -33,6 +33,9 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { buildLedgerStatementHtml } from "@/lib/ledger-statement";
+import { CustomerTypeBadge, CustomerTypeSelect } from "@/components/CustomerType";
+import { useCustomerTypes } from "@/hooks/useCustomerTypes";
+import { matchesCustomerType, type CustomerTypeFilter } from "@/lib/customer-type";
 import { ImportDebtsDialog } from "@/components/ImportDebtsDialog";
 import { buildLedgerMessage } from "@/lib/debt-reminder";
 import { openWhatsApp } from "@/lib/whatsapp-open";
@@ -241,6 +244,9 @@ export default function Debts() {
   }, [rawDebts, allPayments, parties]);
   const loading = debtsLoading;
   const [filter, setFilter] = useState<"all" | Direction>("all");
+  /** Cloth shops: only wholesale or only retail customers. */
+  const [kind, setKind] = useState<CustomerTypeFilter>("all");
+  const { on: typed, typeOf } = useCustomerTypes();
   const [search, setSearch] = useState("");
   // Global search lands here with `?q=<name>`: search the ledger for them.
   useLandingParams(["q"] as const, ({ q }) => {
@@ -426,6 +432,7 @@ export default function Debts() {
     const rank = (g: Group) => (g.status === "open" ? 0 : 1);
     return groups.filter((g) => {
       if (filter !== "all" && g.direction !== filter) return false;
+      if (typed && !matchesCustomerType(kind, typeOf(g.party_id))) return false;
       // A row is touched when it's written (created_at) and again whenever a
       // payment lands on it (updated_at) — either in the range keeps the account.
       if (range.from || range.to) {
@@ -455,7 +462,7 @@ export default function Debts() {
       }
       return true;
     }).sort((a, b) => rank(a) - rank(b));
-  }, [groups, filter, search, billNo, range]);
+  }, [groups, filter, search, billNo, range, typed, kind, typeOf]);
 
   // The tiles follow the list: the receive/pay filter, the dates and the search
   // all narrow them, so searching one person shows what THAT person owes.
@@ -1229,6 +1236,7 @@ export default function Debts() {
                 <SelectItem value="i_owe">To pay</SelectItem>
               </SelectContent>
             </Select>
+            <CustomerTypeSelect value={kind} onChange={setKind} />
             <Input
               placeholder="Search name, ID, phone, bill #, notes…"
               value={search}
@@ -1279,6 +1287,7 @@ export default function Debts() {
                           {g.person_name}
                         </button>
                         {g.debts[0]?.party_number ? <span className="text-xs font-normal tabular-nums text-muted-foreground">{partyNumberLabel(g.debts[0].party_number)}</span> : null}
+                        <CustomerTypeBadge partyId={g.party_id} />
                         {g.status === "settled" && (
                           <Badge variant="secondary" className="h-5 px-1.5 text-[10px] font-medium uppercase tracking-wide">Settled</Badge>
                         )}

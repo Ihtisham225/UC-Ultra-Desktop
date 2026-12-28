@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CustomerTypeBadge } from "@/components/CustomerType";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
 import { ALL_DATES, startRange } from "@/lib/default-range";
 import { formatMoney } from "@/lib/format";
@@ -186,7 +187,7 @@ export function PersonLedgerDialog({
         {/* Who, and where the account stands. */}
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border p-4 -mt-4">
           <div className="min-w-0">
-            <div className="text-xl font-bold tracking-tight truncate">{name}{partyNumber ? <span className="ms-2 text-sm font-medium text-muted-foreground">{partyNumberLabel(partyNumber)}</span> : null}</div>
+            <div className="text-xl font-bold tracking-tight truncate">{name}{partyNumber ? <span className="ms-2 text-sm font-medium text-muted-foreground">{partyNumberLabel(partyNumber)}</span> : null}<CustomerTypeBadge partyId={debts.find((d) => d.party_id)?.party_id} className="ms-2 align-middle" /></div>
             <div className="text-sm text-muted-foreground flex items-center gap-1.5">
               {phone ? (<><Phone className="size-3.5" /> {phone}</>) : "No phone number"}
             </div>

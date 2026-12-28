@@ -10,6 +10,7 @@ import { useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CustomerTypeBadge, useCustomerTypeFilter } from "@/components/CustomerType";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { CsvColumn } from "@/lib/csv";
 import { formatAmount, formatQty } from "@/lib/format";
@@ -355,7 +356,8 @@ export function AreasReport({ api, ui, fromDate, toDate, fromISO, toISO, formatM
     () => (api.areas ? api.areas(fromISO, toISO) : Promise.resolve(NO_AREAS)),
     `${fromISO}|${toISO}`,
   );
-  const rows = data ?? NO_AREAS;
+  const people = useCustomerTypeFilter();
+  const rows = useMemo(() => (data ?? NO_AREAS).filter((r) => people.matchParty(r.id)), [data, people]);
   const [picked, setPicked] = useState<string | null>(null);
   const m = (n: number) => formatMoney(n, cur);
 
@@ -456,7 +458,7 @@ export function AreasReport({ api, ui, fromDate, toDate, fromISO, toISO, formatM
                   ? one.people.map((r) => (
                     <TableRow key={r.id}>
                       <TableCell>
-                        <div className="font-medium">{r.name}</div>
+                        <div className="font-medium">{r.name}<CustomerTypeBadge partyId={r.id} className="ms-1.5" /></div>
                         <div className="text-xs text-muted-foreground">{[r.phone, r.address].filter(Boolean).join(" · ")}</div>
                       </TableCell>
                       <TableCell className={NUM}>{r.bills}</TableCell>
@@ -502,7 +504,8 @@ export function RecoveryReport({ api, ui, cur, fromISO, toISO }: MoreReportProps
     `${fromISO}|${toISO}`,
   );
   const [area, setArea] = useState<string>("");
-  const rows = data ?? NO_AREAS;
+  const types = useCustomerTypeFilter();
+  const rows = useMemo(() => (data ?? NO_AREAS).filter((r) => types.matchParty(r.id)), [data, types]);
   const owing = useMemo(() => rows.filter((r) => r.owed_now > 0.005), [rows]);
   const areas = useMemo(() => areaOptions(owing), [owing]);
 
@@ -571,7 +574,7 @@ export function RecoveryReport({ api, ui, cur, fromISO, toISO }: MoreReportProps
                   <TableRow key={r.id}>
                     <TableCell className="tabular-nums">{i + 1}</TableCell>
                     <TableCell className="tabular-nums">{partyNumberLabel(r.party_number)}</TableCell>
-                    <TableCell className="font-medium">{r.name}</TableCell>
+                    <TableCell className="font-medium">{r.name}<CustomerTypeBadge partyId={r.id} className="ms-1.5 print:hidden" /></TableCell>
                     <TableCell>{place(r)}</TableCell>
                     <TableCell className="tabular-nums">{r.phone ?? ""}</TableCell>
                     <TableCell className={`${NUM} font-semibold`}>{formatAmount(r.owed_now, cur)}</TableCell>

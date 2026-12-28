@@ -9,6 +9,8 @@
  */
 
 import { syncPush, syncPull, getToken, type PushOp } from './apiClient'
+import { getSession } from './deviceSession'
+import { ofOpenShop } from './queueShop'
 import { onServerWrite } from './serverWrites'
 import { onQueued } from './queueSignal'
 import { ACTIVE_MS, IDLE_AFTER_MS, QUIET_AFTER_MS, nextSyncDelay } from './syncSchedule'
@@ -173,7 +175,13 @@ export async function pushAll() {
   // sorted by its key (table:recordId:…) — random uuid order — and the server
   // numbers offline bills in the order they arrive (SHAMSHER CORPORATION's
   // power cut: 525, 524, 526, 532…). The server sorts too; this is the belt.
-  const queue = (await getAllQueued()).sort((a, b) => (a.queuedAt ?? 0) - (b.queuedAt ?? 0))
+  // ⚠️ Only the open branch's: the token names one store, and rows still waiting
+  // from another used to be written into this one. They stay queued until that
+  // branch is open again (the server refuses them too).
+  const openShop = getSession()?.currentShopId
+  const queue = (await getAllQueued())
+    .filter((q) => ofOpenShop(q, openShop))
+    .sort((a, b) => (a.queuedAt ?? 0) - (b.queuedAt ?? 0))
   if (queue.length === 0) return
 
   const ops: PushOp[] = queue.map((q) => ({

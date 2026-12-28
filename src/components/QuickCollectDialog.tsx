@@ -26,6 +26,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DateInput } from "@/components/DateInput";
 import { loadAccountOptions, type AccountOption } from "@/components/AccountPicker";
+import { CustomerTypeBadge, CustomerTypeSelect } from "@/components/CustomerType";
+import { useCustomerTypes } from "@/hooks/useCustomerTypes";
+import { matchesCustomerType, partyInLedgerKey, type CustomerTypeFilter } from "@/lib/customer-type";
 import { areaOptions } from "@/lib/party-location";
 import { partyNumberLabel } from "@/lib/party-number";
 import {
@@ -96,6 +99,9 @@ function Sheet({ onClose, people: everyone, initialSide = "receive", formatMoney
   const notes = notesOf[side];
   const [search, setSearch] = useState("");
   const [area, setArea] = useState("");
+  /** Cloth shops: only wholesale or only retail customers. */
+  const [kind, setKind] = useState<CustomerTypeFilter>("all");
+  const { on: typed, typeOf } = useCustomerTypes();
   const [order, setOrder] = useState<CollectOrder>("name");
   const [draftsOf, setDraftsOf] = useState<Record<CollectSide, Record<string, CollectDraft>>>({ receive: NO_DRAFTS, pay: NO_DRAFTS });
   const drafts = draftsOf[side];
@@ -125,7 +131,10 @@ function Sheet({ onClose, people: everyone, initialSide = "receive", formatMoney
   }, []);
 
   const areas = useMemo(() => areaOptions(people.filter((p) => p.remaining > 0.001).map((p) => ({ city: p.area }))), [people]);
-  const rows = useMemo(() => visiblePeople(people, { search, area, order }), [people, search, area, order]);
+  const rows = useMemo(() => visiblePeople(
+    typed && side === "receive" && kind !== "all" ? people.filter((p) => matchesCustomerType(kind, typeOf(partyInLedgerKey(p.key)))) : people,
+    { search, area, order },
+  ), [people, search, area, order, typed, side, kind, typeOf]);
   const totals = useMemo(() => sheetTotals(people, drafts), [people, drafts]);
   const savedHere = saved.filter((s) => s.side === side);
   const savedTotal = savedHere.reduce((a, s) => a + s.amount, 0);
@@ -321,6 +330,7 @@ function Sheet({ onClose, people: everyone, initialSide = "receive", formatMoney
                 className="h-9 ps-8"
               />
             </div>
+            {side === "receive" && <CustomerTypeSelect value={kind} onChange={setKind} />}
             {areas.length > 0 && (
               <Select value={area || ALL} onValueChange={(v) => setArea(v === ALL ? "" : v)} disabled={busy}>
                 <SelectTrigger className="h-9 w-44" aria-label="Area"><SelectValue /></SelectTrigger>
@@ -461,6 +471,7 @@ const Row = memo(function Row({ person: p, draft, error, accounts, accountId, di
       <td className="p-2 align-top">
         <div className="font-medium">
           {p.name}
+          <CustomerTypeBadge partyId={partyInLedgerKey(p.key)} className="ms-1.5" />
           {p.party_number ? <span className="ms-1.5 text-xs font-normal tabular-nums text-muted-foreground">{partyNumberLabel(p.party_number)}</span> : null}
         </div>
         <div className="text-xs text-muted-foreground">{[p.area, p.phone].filter(Boolean).join(" · ")}</div>

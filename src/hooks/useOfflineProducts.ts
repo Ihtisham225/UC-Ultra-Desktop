@@ -134,6 +134,9 @@ export function useOfflineProducts(shopId: string | undefined, discountsOn = fal
         // Cloth shops: a suit's price and metres (lib/cloth).
         suit_price: num((p as { suit_price?: number | string | null }).suit_price),
         suit_meters: num((p as { suit_meters?: number | string | null }).suit_meters),
+        suit_pricing: (p as { suit_pricing?: string | null }).suit_pricing ?? null,
+        suit_percent: num((p as { suit_percent?: number | string | null }).suit_percent),
+        category_id: (p as { category_id?: string | null }).category_id ?? null,
         // Photo / colour (Settings → Shop); the till shows them only while the switch is on.
         image_url: (p as { image_url?: string | null }).image_url ?? null,
         color: (p as { color?: string | null }).color ?? null,

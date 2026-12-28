@@ -73,6 +73,9 @@ export interface ReturnReportRow {
   number: string | null;
   date: string;
   party: string | null;
+  /** The customer, and the till of a customer return (wholesale / retail, lib/customer-type). */
+  party_id?: string | null;
+  till?: string | null;
   /** The bill (customer) or purchase reference (supplier) it was against. */
   against: string | null;
   lines: number;
@@ -149,6 +152,7 @@ export interface ChequeReportRow {
   number: string;
   bank: string | null;
   party: string;
+  party_id?: string | null;
   direction: "received" | "issued";
   amount: number;
   cheque_date: string;
@@ -243,6 +247,8 @@ export interface PaymentRow {
   party_phone: string | null;
   /** "Customer", "Supplier", "Customer & supplier", "Staff"… */
   party_role: string | null;
+  /** A bill's order type: which till it was made at (lib/customer-type). */
+  till?: string | null;
   via: CollectionVia;
   account_id: string | null;
   /** The account's name, "Cheque 123456 · Bank", or "No account". */

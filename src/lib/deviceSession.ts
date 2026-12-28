@@ -135,6 +135,13 @@ export async function refreshShops(): Promise<void> {
   if (!current || !navigator.onLine) return;
   try {
     const fresh = await getDeviceSession(current.token);
+    // No longer in the store this token names: the server refuses it everywhere,
+    // so take a token for the store the server moved us to.
+    if (current.currentShopId && fresh.currentShopId !== current.currentShopId) {
+      persist({ ...current, ...fresh, token: current.token });
+      await switchToShop(fresh.currentShopId);
+      return;
+    }
     const next: StoredSession = {
       token: current.token,
       user: fresh.user,

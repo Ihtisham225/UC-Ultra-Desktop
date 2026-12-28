@@ -145,9 +145,11 @@ export async function bulkUpsertLocal(table: string, records: Record<string, unk
 
 export async function deleteLocal(table: string, id: string, enqueue: boolean) {
   const db = await getLocalDb()
+  // Whose it was goes with the delete, so it waits for its own branch (lib/queueShop).
+  const shop_id = enqueue ? (await db.get('records', [table, id]))?.shop_id : undefined
   await db.delete('records', [table, id])
   if (enqueue) {
-    await enqueueOp(table, id, 'delete', { id })
+    await enqueueOp(table, id, 'delete', shop_id ? { id, shop_id } : { id })
   }
 }
 
