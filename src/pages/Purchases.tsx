@@ -1,6 +1,6 @@
 import { PieceFields } from "@/components/pos/PieceFields";
 import { blankWholesale, clothPricesToSave, clothSettingsOf, draftOf, isCloth, metersOf, pieceColumns, pieceNote, soldByLength, type WholesaleDraft } from "@/lib/cloth";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CatalogFilterBar, useCatalogFilter } from "@/components/reports/CatalogFilterBar";
 import type { CatalogBrand, CatalogCategory } from "@/lib/sales-report";
 import { useTranslation } from "react-i18next";
@@ -287,11 +287,19 @@ export default function Purchases() {
   const [purchaseAccountId, setPurchaseAccountId] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "mobile" | "other">("cash");
   /**
-   * What the shop handed over. Empty means paid in full, which is how every
-   * purchase behaved before this existed — anything short goes on the
-   * supplier's khata.
+   * What the shop handed over; anything short goes on the supplier's khata.
+   * Blank is sent as "paid in full", but only once `paidInFull` says so.
    */
   const [amountPaid, setAmountPaid] = useState<string>("");
+  /**
+   * "Paid in full" was pressed. A new purchase starts with NOTHING chosen and
+   * can't be saved until it is: a blank amount used to mean paid in full, and
+   * credit bills were taking their whole price out of the Cash drawer.
+   */
+  const [paidInFull, setPaidInFull] = useState(false);
+  /** Save was pressed with no answer — the question is marked until it has one. */
+  const [paidMissing, setPaidMissing] = useState(false);
+  const paidChoiceRef = useRef<HTMLDivElement>(null);
   /** The expenses went to someone other than the supplier (lib/purchase-money). `amountPaid` is then the SUPPLIER's money only. */
   const [paidApart, setPaidApart] = useState(false);
   const [expensesAccountId, setExpensesAccountId] = useState<string | null>(null);
@@ -471,6 +479,8 @@ export default function Purchases() {
         ? String(purchaseMoney(data as any).supplier.amount)
         : "",
     );
+    setPaidInFull(Number((data as any).paid_amount) >= Number((data as any).total));
+    setPaidMissing(false);
     // The account it was paid from, or saving would move the money to the drawer.
     setPurchaseAccountId((data as any).account_id ?? null);
     setPaidApart(!!(data as any).expenses_paid_apart);
@@ -585,7 +595,8 @@ export default function Purchases() {
   const shopTaxRate = Number(currentShop?.purchase_tax_rate ?? 0) || null;
   /** Shops that don't use purchase tax never see the column. */
   const showTax = shopTaxRate !== null || lines.some((l) => (l.tax_rate ?? 0) > 0);
-  // Blank means paid in full, so nothing is owed.
+  /** Neither button pressed and no amount typed. A bill of nothing needs no answer. */
+  const paidUnanswered = !paidInFull && amountPaid.trim() === "" && supplierBill > 0;
   /** Nothing handed over — the whole purchase goes on the supplier's khata. */
   const onCredit = amountPaid.trim() !== "" && (parseFloat(amountPaid) || 0) === 0;
   const purchaseOwed = (() => {
@@ -858,7 +869,7 @@ export default function Purchases() {
   const reset = () => {
     setEditingId(null);
     setSupplierId(""); setInvestorId(""); setReference(generateReference()); setPaymentMethod("cash"); setNotes(""); setLines([]);
-    setAmountPaid("");
+    setAmountPaid(""); setPaidInFull(false); setPaidMissing(false);
     // The next purchase starts on the drawer, not on the edited one's account.
     if (editingId) setPurchaseAccountId(null);
     setPaidApart(false); setSavedApart(false); setExpensesAccountId(null);
@@ -911,6 +922,12 @@ export default function Purchases() {
     if (lines.length === 0) return toast.error(t("purchases.addAtLeastOne"));
     if (!purchaseDay) return toast.error("Enter the purchase date");
     if (lines.some((l) => l.quantity == null || l.quantity <= 0 || l.unit_cost == null || l.unit_cost < 0)) return toast.error(t("purchases.invalidLine"));
+    if (paidUnanswered) {
+      setPaidMissing(true);
+      paidChoiceRef.current?.scrollIntoView({ block: "center" });
+      paidChoiceRef.current?.querySelector("button")?.focus({ preventScroll: true });
+      return toast.error("Was this bill paid in full, or is it on credit?");
+    }
     /** The new purchase's id, for linking a Roznamcha line to it. */
     let createdId: string | undefined;
     setBusy(true);
@@ -1824,11 +1841,16 @@ export default function Purchases() {
                   )}
 
                   <div className="border-t pt-3 space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div
+                      ref={paidChoiceRef}
+                      role="group"
+                      aria-label="How this bill was paid"
+                      className={`flex flex-wrap items-center gap-2 rounded-lg ${paidMissing && paidUnanswered ? "bg-destructive/10 p-2 ring-1 ring-destructive" : ""}`}
+                    >
                       <span className="text-sm font-semibold me-1">{t("purchases.payment", { defaultValue: "Payment" })}</span>
                       {/* One tap for the two common cases; Part paid is just typing an amount. */}
                       {([
-                        { key: "full", label: "Paid in full", active: !onCredit && purchaseOwed === 0, set: "" },
+                        { key: "full", label: "Paid in full", active: !paidUnanswered && !onCredit && purchaseOwed === 0, set: "" },
                         { key: "credit", label: "On credit", active: onCredit, set: "0" },
                       ] as const).map((o) => (
                         <Button
@@ -1838,13 +1860,19 @@ export default function Purchases() {
                           variant={o.active ? "default" : "outline"}
                           className="h-7 px-3 text-xs"
                           data-enter-skip
-                          onClick={() => setAmountPaid(o.set)}
+                          aria-pressed={o.active}
+                          onClick={() => { setAmountPaid(o.set); setPaidInFull(o.key === "full"); }}
                         >
                           {o.label}
                         </Button>
                       ))}
                       {purchaseOwed > 0 && (parseFloat(amountPaid) || 0) > 0 && (
                         <span className="text-xs font-medium text-warning">Part paid</span>
+                      )}
+                      {paidUnanswered && (
+                        <span className={`text-xs font-medium ${paidMissing ? "text-destructive" : "text-muted-foreground"}`}>
+                          Choose one, or type what you paid
+                        </span>
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1858,14 +1886,14 @@ export default function Purchases() {
                           step="0.01"
                           min="0"
                           inputMode="decimal"
-                          placeholder={`${formatMoney(supplierBill, cur)} (in full)`}
+                          placeholder={paidInFull ? `${formatMoney(supplierBill, cur)} (in full)` : "0.00"}
                           value={amountPaid}
-                          onChange={(e) => setAmountPaid(e.target.value)}
+                          onChange={(e) => { setAmountPaid(e.target.value); setPaidInFull(false); }}
                         />
                       </div>
                     </div>
                     <p className="text-[11px] text-muted-foreground">
-                      Leave the amount blank if you paid in full. Anything less goes on the
+                      Paid part of it? Type the amount. Whatever isn&apos;t paid goes on the
                       supplier&apos;s khata as money you owe.
                     </p>
                     {purchaseOwed > 0 && (
