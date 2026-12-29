@@ -20,6 +20,7 @@ import { useShop } from "@/contexts/ShopContext";
 import { usePrivacy } from "@/components/security/PrivacyProvider";
 import { securityApi } from "@/components/security/security-api";
 import { isHandicraft } from "@/lib/handicraft";
+import { isHospital } from "@/lib/hospital";
 import { BALANCE_SHEET_LOCK, balanceSheetMustLock, BILL_PROFIT_LOCK, POS_MARGIN_LOCK, locksFromSwitches, namedLocks, normalizeStoreLocks, reportsFor, summaryMustLock, SUMMARY_LOCK } from "@/lib/store-locks";
 
 export function StoreLocksSettings({ onSaved }: { /** Re-read the shop, so the locks apply at once. */ onSaved: () => void }) {
@@ -38,11 +39,12 @@ export function StoreLocksSettings({ onSaved }: { /** Re-read the shop, so the l
       return now.includes(key) ? now.filter((k) => k !== key) : [...now, key];
     });
   const craft = isHandicraft(currentShop);
-  const reports = reportsFor(craft, !!currentShop.cheques_enabled);
+  const hospital = isHospital(currentShop);
+  const reports = reportsFor(craft, !!currentShop.cheques_enabled, hospital);
   // Summary shows the other reports' entries, so it locks along with them.
-  const summaryForced = !craft && summaryMustLock(chosen);
+  const summaryForced = !craft && !hospital && summaryMustLock(chosen);
   // The balance sheet shows the other reports' totals: the same rule.
-  const sheetForced = !craft && balanceSheetMustLock(chosen);
+  const sheetForced = !craft && !hospital && balanceSheetMustLock(chosen);
   const isForced = (key: string) => (key === SUMMARY_LOCK && summaryForced) || (key === BALANCE_SHEET_LOCK && sheetForced);
   const isOn = (key: string) => chosen.includes(key) || isForced(key);
   const allOn = reports.every((r) => isOn(r.key));
