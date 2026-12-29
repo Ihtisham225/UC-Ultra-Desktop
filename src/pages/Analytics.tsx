@@ -23,6 +23,9 @@ import { ANALYTICS_PRESETS, analyticsWindow, chartBucket, daysIn, localDay, matc
 import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { averageCostsWithRecipes, computePnl } from "@/lib/pnl";
+import { HospitalAnalyticsScreen, type SharedRange } from "@/components/HospitalAnalyticsScreen";
+import { isHospital } from "@/lib/hospital";
+import type { HospitalAnalyticsApi } from "@/lib/hospital-analytics";
 import { hospitalHasTill } from "@/lib/hospital-services";
 import { ProfitExplainer } from "@/components/ProfitExplainer";
 
@@ -30,14 +33,32 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 const COLORS = ["hsl(var(--primary))", "hsl(var(--accent))", "hsl(var(--success))", "hsl(var(--warning))", "hsl(var(--destructive))"];
 
+/**
+ * A hospital's cases live on the server, so its own view needs a connection;
+ * what it rings up at the till is worked out here as for any shop.
+ */
+const hospitalApi: HospitalAnalyticsApi = {
+  load: (from, to, fromISO, toISO) => rpc("loadHospitalAnalyticsAction", from, to, fromISO, toISO),
+  firstDay: () => rpc("getFirstRecordDayAction"),
+};
+
 export default function Analytics() {
+  const { currentShop } = useShop();
+  return isHospital(currentShop)
+    ? <HospitalAnalyticsScreen api={hospitalApi} till={(shared) => <ShopAnalytics shared={shared} />} />
+    : <ShopAnalytics />;
+}
+
+/** `shared`: the dates come from a hospital's Analytics, which shows this for its till. */
+function ShopAnalytics({ shared }: { shared?: SharedRange }) {
   usePageMeta({ title: "Analytics — UCU", description: "Visual reports on revenue, profit, top products and best customers.", path: "/analytics" });
   const { t } = useTranslation();
   const { currentShop } = useShop();
   const formatMoney = useFormatMoney();
   const perms = usePermissions();
   // Local days (lib/analytics-window): Today / 7 / 30 / 90 days / this month, or any From–To.
-  const [range, setRange] = useState<{ from: string; to: string }>(() => startRange(presetRange("30d")));
+  const own = useState<{ from: string; to: string }>(() => startRange(presetRange("30d")));
+  const [range, setRange] = shared ? [shared.range, shared.setRange] : own;
   /** The shop's oldest record, which "All" starts from — read from the local store, so it works offline. */
   const [firstDay, setFirstDay] = useState<string | null>(null);
   const loadFirstDay = async (): Promise<string | null> => {
@@ -187,7 +208,7 @@ export default function Analytics() {
       // the case register is kept here, so what they kept comes from the server.
       let kept: number | null = null;
       if (hospitalHasTill(currentShop) && perms.canSeeProfit && navigator.onLine) {
-        kept = await rpc<number | null>("getHospitalCaseNetAction", new Date(since).toISOString(), new Date(until).toISOString()).catch(() => null);
+        kept = await rpc<number | null>("getHospitalCaseNetAction", win.from, win.to).catch(() => null);
       }
       if (stale) return;
       setCaseNet(kept);
