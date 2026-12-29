@@ -167,6 +167,11 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
     const name = editing.name?.trim() || "";
     if (!name) return toast.error("Name is required");
 
+    // Sent only when it was changed here: another desk may have issued one since
+    // this list was loaded, and saving a phone number must not wipe it.
+    const cathId = editing.cath_id?.trim() || null;
+    const cathBefore = (editing.id && items.find((p) => p.id === editing.id)?.cath_id) || null;
+
     const payload = {
       name,
       phone: editing.phone || null,
@@ -178,6 +183,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
       ...(hospital
         ? {
             mr_no: editing.mr_no || null,
+            ...(cathId !== cathBefore ? { cath_id: cathId } : {}),
             guardian_name: editing.guardian_name || null,
             doctor_id: editing.doctor_id || null,
             address_id: editing.address_id || null,
@@ -205,7 +211,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
   const issueCath = async (p: Patient) => {
     const res = await api.issueCathNumber(p.id);
     if (!res.ok) return toast.error(failure(res));
-    toast.success(`Cath number ${res.cath_id}`);
+    toast.success(`Cath ID ${res.cath_id}`);
     load();
   };
 
@@ -257,6 +263,12 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
     load();
   };
 
+  /** The newest patient's cath ID, shown under the box so the desk can carry on from it. */
+  const latestCath = useMemo(
+    () => items.reduce<Patient | null>((a, p) => (p.cath_id && (!a || p.created_at > a.created_at) ? p : a), null)?.cath_id ?? null,
+    [items],
+  );
+
   const visibleIds = visible.map((p) => p.id);
 
   const bulkDelete = async () => {
@@ -289,7 +301,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
             { header: "Doctor", value: (r: Patient) => r.doctor_name ?? "" },
             { header: "Area", value: (r: Patient) => r.address_name ?? "" },
             { header: "Procedure", value: (r: Patient) => r.procedure_name ?? "" },
-            { header: "Cath no", value: (r: Patient) => r.cath_id ?? "" },
+            { header: "Cath ID", value: (r: Patient) => r.cath_id ?? "" },
           ]
         : []),
       { header: "Notes", value: (r: Patient) => r.notes ?? "" },
@@ -315,7 +327,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
       <div className="relative">
         <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
         <Input
-          placeholder={hospital ? "Search by name, MR number or phone" : "Search by name or phone"}
+          placeholder={hospital ? "Search by name, MR number, Cath ID or phone" : "Search by name or phone"}
           aria-label="Search patients"
           value={search}
           onChange={(e) => { setSearch(e.target.value); setParams(e.target.value); }}
@@ -392,7 +404,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
                       { label: "Ledger account", icon: BookText, onClick: () => api.openLedger?.(p.party_id!, p.name), hidden: !p.party_id || !api.openLedger },
                       { label: "Edit", icon: Edit2, onClick: () => setEditing(p) },
                       {
-                        label: "Issue cath number",
+                        label: "Issue cath ID",
                         icon: Hash,
                         onClick: () => issueCath(p),
                         hidden: !hospital || !!p.cath_id,
@@ -483,16 +495,30 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
           {editing && (
             <div className="space-y-3">
               {hospital && (
-                <div className="space-y-1.5"><Label>MR number</Label>
-                  <Input
-                    value={editing.mr_no ?? ""}
-                    onChange={(e) => setEditing({ ...editing, mr_no: e.target.value })}
-                    placeholder={editing.id ? "" : "Issued automatically on save"}
-                    className="font-mono"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Leave it empty and the next number is issued. Type one to carry an existing register forward.
-                  </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5"><Label>MR number</Label>
+                    <Input
+                      value={editing.mr_no ?? ""}
+                      onChange={(e) => setEditing({ ...editing, mr_no: e.target.value })}
+                      placeholder={editing.id ? "" : "Issued automatically on save"}
+                      className="font-mono"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Leave it empty and the next number is issued. Type one to carry an existing register forward.
+                    </p>
+                  </div>
+                  <div className="space-y-1.5"><Label>Cath ID</Label>
+                    <Input
+                      value={editing.cath_id ?? ""}
+                      onChange={(e) => setEditing({ ...editing, cath_id: e.target.value })}
+                      maxLength={40}
+                      className="font-mono"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      {latestCath && <>Latest on the register: <span className="font-mono text-foreground">{latestCath}</span>. </>}
+                      Leave it empty if this patient doesn&apos;t need one.
+                    </p>
+                  </div>
                 </div>
               )}
               <div className="space-y-1.5"><Label>Name *</Label>
@@ -581,7 +607,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
                 {hospital && (
                   <>
                     <div><span className="text-muted-foreground">Guardian:</span> {details.guardian_name || "—"}</div>
-                    <div><span className="text-muted-foreground">Cath no:</span> {details.cath_id || "—"}</div>
+                    <div><span className="text-muted-foreground">Cath ID:</span> {details.cath_id || "—"}</div>
                     <div><span className="text-muted-foreground">Doctor:</span> {details.doctor_name || "—"}</div>
                     <div><span className="text-muted-foreground">Area:</span> {details.address_name || "—"}</div>
                     <div className="col-span-2"><span className="text-muted-foreground">Booked for:</span> {details.procedure_name || "—"}</div>
