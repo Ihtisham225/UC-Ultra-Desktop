@@ -386,7 +386,7 @@ export default function Assets() {
                 <Input type="number" min="0" step="0.01" value={draft.amount_paid} onChange={(e) => setDraft({ ...draft, amount_paid: e.target.value })} placeholder="Blank = paid in full" />
               </div>
               <div className="sm:col-span-2 grid gap-3 sm:grid-cols-2">
-                <AccountPicker value={draft.account_id} onChange={(id) => setDraft({ ...draft, account_id: id })} label="Paid from" />
+                <AccountPicker value={draft.account_id} onChange={(id) => setDraft({ ...draft, account_id: id })} label="Paid from" warnNone={draft.amount_paid.trim() === "" || num(draft.amount_paid) > 0} />
                 <div className="space-y-1.5">
                   <Label>Bought from{owedPreview > 0 ? " *" : ""}</Label>
                   <PartySelect

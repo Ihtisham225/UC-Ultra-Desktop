@@ -16,7 +16,7 @@
  * ⚠️ COPIED to the desktop (minus "use client") — change both.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowDownLeft, ArrowUpRight, CheckCircle2, ReceiptText, Search } from "lucide-react";
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CheckCircle2, ReceiptText, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -317,6 +317,13 @@ function Sheet({ onClose, people: everyone, initialSide = "receive", formatMoney
               <Input value={notes} onChange={(e) => setNotesOf((n) => ({ ...n, [side]: e.target.value }))} maxLength={500} placeholder={words.note} className="h-9" disabled={busy} />
             </div>
           </div>
+
+          {accounts.length > 0 && (accountId === null || Object.values(drafts).some((d) => isEntered(d) && d.account_id === null)) && (
+            <p role="status" className="flex items-start gap-1.5 text-xs text-warning">
+              <AlertTriangle className="size-3.5 shrink-0 mt-px" />
+              <span>Payments with &quot;No account&quot; won&apos;t show in any account&apos;s history or balance.</span>
+            </p>
+          )}
 
           <div className="flex flex-wrap gap-2">
             <div className="relative flex-1 min-w-52">

@@ -74,6 +74,24 @@ describe("computePnl", () => {
     expect(p.uncosted).toEqual({ lines: 1, salesValue: 200 });
   });
 
+  // SHAMSHER FABRICS, 29 Dec 2026: 156 m of cloth came back for 135,720 after its
+  // purchase had been deleted, so the profit read 119,340 low without a word.
+  it("flags returned goods with no purchase price, but not services", () => {
+    const day = (purchaseItems: Parameters<typeof computePnl>[0]["purchaseItems"]) => computePnl({
+      sales: [], expenses: 0, purchaseItems, serviceIds: new Set(["labour"]),
+      returns: [{ total_refund: 135720, items: [
+        { product_id: "cocomo", quantity: 156, line_total: 135720 },
+        { product_id: "labour", quantity: 1, line_total: 0 },
+      ] }],
+    });
+    const missing = day([]);
+    expect(missing.uncostedReturns).toEqual({ lines: 1, value: 135720 });
+    expect(missing.grossProfit).toBe(-135720);
+    const known = day([{ product_id: "cocomo", quantity: 156, unit_cost: 765 }]);
+    expect(known.uncostedReturns).toEqual({ lines: 0, value: 0 });
+    expect(known.grossProfit).toBe(-16380);
+  });
+
   it("the statement adds up to its own net profit", () => {
     const lines = pnlStatement(screenshot);
     expect(lines[lines.length - 1]).toMatchObject({ label: "Net profit", value: 59380 });

@@ -1423,6 +1423,7 @@ export default function Debts() {
                   value={form.account_id}
                   onChange={(v) => setForm((f) => ({ ...f, account_id: v ?? "" }))}
                   autoDefault={false}
+                  warnNone={false}
                   label={form.direction === "owed_to_me"
                     ? "Paid out of (leave empty if no money was paid)"
                     : "Received into (leave empty if no money was received)"}
@@ -1621,6 +1622,7 @@ export default function Debts() {
                       value={payAccountId}
                       onChange={setPayAccountId}
                       autoDefault={false}
+                      warnNone={false}
                       label={selectedGroup.direction === "owed_to_me"
                         ? "Paid out of (leave empty if no money was paid)"
                         : "Received into (leave empty if no money was received)"}

@@ -1877,7 +1877,7 @@ export default function Purchases() {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1.5">
-                        <AccountPicker value={purchaseAccountId} onChange={setPurchaseAccountId} label="Paid from" autoDefault={!editingId} />
+                        <AccountPicker value={purchaseAccountId} onChange={setPurchaseAccountId} label="Paid from" autoDefault={!editingId} warnNone={!paidUnanswered && !onCredit} />
                       </div>
                       <div className="space-y-1.5">
                         <Label>{t("purchases.amountPaid", { defaultValue: "Amount paid" })}</Label>

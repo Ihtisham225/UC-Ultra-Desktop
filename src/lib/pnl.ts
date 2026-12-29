@@ -111,6 +111,9 @@ export interface Pnl {
   /** Lines sold whose product was never bought through the app: their cost
    *  counts as 0, so gross profit reads HIGH by up to this much in sales. */
   uncosted: { lines: number; salesValue: number };
+  /** Goods that came back whose product has no purchase cost: the whole refund
+   *  is taken off but the goods return at 0, so gross profit reads LOW. */
+  uncostedReturns: { lines: number; value: number };
   billCount: number;
 }
 
@@ -192,13 +195,21 @@ export function computePnl(input: PnlInput): Pnl {
   const discounts = Math.max(salesBeforeDiscount + tax - billed, 0);
 
   let returns = 0, cogsReturned = 0;
+  const uncostedReturns = { lines: 0, value: 0 };
   for (const r of input.returns) {
     returns += n(r.total_refund);
     for (const it of r.items) {
       // A refunded procedure's items are used up: the money goes back, they don't.
       if (it.product_id && input.serviceIds?.has(it.product_id) && input.recipes?.recipes.has(it.product_id)) continue;
       const k = keyOf(it);
-      cogsReturned += n(it.quantity) * (k ? avg.get(k) ?? 0 : 0);
+      const unit = k ? avg.get(k) : undefined;
+      if (unit === undefined) {
+        if (it.product_id && input.serviceIds?.has(it.product_id)) continue;
+        uncostedReturns.lines += 1;
+        uncostedReturns.value += n(it.line_total);
+        continue;
+      }
+      cogsReturned += n(it.quantity) * unit;
     }
   }
 
@@ -236,6 +247,7 @@ export function computePnl(input: PnlInput): Pnl {
     overheads: r2(overheads),
     netProfit: r2(grossProfit - overheads + assetGain),
     uncosted: { lines: uncosted.lines, salesValue: r2(uncosted.salesValue) },
+    uncostedReturns: { lines: uncostedReturns.lines, value: r2(uncostedReturns.value) },
     billCount: input.sales.length,
   };
 }
