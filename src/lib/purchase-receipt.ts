@@ -161,6 +161,7 @@ export function buildPurchasePrintHtml(p: PurchaseSlip, money: Money, date: stri
   .rule { border-top: 1px solid #000; margin: 7px 0; }
   .row { display: flex; justify-content: space-between; gap: 8px; }
   .v { text-align: right; word-break: break-word; }
+  .sums .v { flex: none; white-space: nowrap; }
   table { width: 100%; border-collapse: collapse; }
   th, td { padding: 2px 0; vertical-align: top; }
   th { font-size: 11px; text-align: left; border-bottom: 1px solid #000; }

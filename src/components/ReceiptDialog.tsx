@@ -352,13 +352,21 @@ export const buildReceiptPrintHtml = ({ sale, customer, currency, withTerms }: {
           gap: 8px;
         }
         .row > :first-child {
-          flex: 0 0 auto;
+          flex: 0 1 auto;
+          min-width: 0;
+          overflow-wrap: break-word;
         }
         .row > .value {
           flex: 1 1 auto;
           min-width: 0;
           text-align: right;
           word-break: break-word;
+        }
+        /* Money never breaks: a long account name wraps beside it instead.
+           (It used to squeeze the amount to one letter a line.) */
+        .sums .row > .value, .sums .total-row > .value {
+          flex: 0 0 auto;
+          white-space: nowrap;
         }
         /* The itemised table. Description takes whatever is left after the
            four numeric columns, which are sized to their widest realistic
@@ -685,46 +693,46 @@ export const ReceiptPaper = ({
           const rt = billReturnTotals(sale.items);
           return (
             <>
-              <div className="flex justify-between gap-2"><span>Sold</span><span className="tabular-nums text-right">{formatMoney(rt.taken, cur)}</span></div>
-              <div className="flex justify-between gap-2"><span>Returned</span><span className="tabular-nums text-right">-{formatMoney(rt.returned, cur)}</span></div>
+              <div className="flex justify-between gap-2"><span>Sold</span><span className="tabular-nums text-right shrink-0 whitespace-nowrap">{formatMoney(rt.taken, cur)}</span></div>
+              <div className="flex justify-between gap-2"><span>Returned</span><span className="tabular-nums text-right shrink-0 whitespace-nowrap">-{formatMoney(rt.returned, cur)}</span></div>
             </>
           );
         })()}
         {pieceTotalsFor(sale) && (
-          <div className="flex justify-between gap-2"><span>{pieceTotalsFor(sale)!.pieces}</span><span className="tabular-nums text-right">{pieceTotalsFor(sale)!.meters} metres</span></div>
+          <div className="flex justify-between gap-2"><span>{pieceTotalsFor(sale)!.pieces}</span><span className="tabular-nums text-right shrink-0 whitespace-nowrap">{pieceTotalsFor(sale)!.meters} metres</span></div>
         )}
-        <div className="flex justify-between gap-2"><span>{hasBillReturns(sale.items) ? "Net" : "Subtotal"}</span><span className="tabular-nums text-right">{formatMoney(sale.subtotal, cur)}</span></div>
+        <div className="flex justify-between gap-2"><span>{hasBillReturns(sale.items) ? "Net" : "Subtotal"}</span><span className="tabular-nums text-right shrink-0 whitespace-nowrap">{formatMoney(sale.subtotal, cur)}</span></div>
         {billSaving(sale.items ?? []) > 0 && (
-          <div className="flex justify-between gap-2"><span>You saved</span><span className="tabular-nums text-right">{formatMoney(billSaving(sale.items ?? []), cur)}</span></div>
+          <div className="flex justify-between gap-2"><span>You saved</span><span className="tabular-nums text-right shrink-0 whitespace-nowrap">{formatMoney(billSaving(sale.items ?? []), cur)}</span></div>
         )}
         {Number(sale.discount) > 0 && (
-          <div className="flex justify-between gap-2"><span>Discount</span><span className="tabular-nums text-right">-{formatMoney(sale.discount, cur)}</span></div>
+          <div className="flex justify-between gap-2"><span>Discount</span><span className="tabular-nums text-right shrink-0 whitespace-nowrap">-{formatMoney(sale.discount, cur)}</span></div>
         )}
         {Number(sale.tax) > 0 && (sale.shop?.show_tax_line !== false) && (
-          <div className="flex justify-between gap-2"><span>Tax</span><span className="tabular-nums text-right">{formatMoney(sale.tax, cur)}</span></div>
+          <div className="flex justify-between gap-2"><span>Tax</span><span className="tabular-nums text-right shrink-0 whitespace-nowrap">{formatMoney(sale.tax, cur)}</span></div>
         )}
         <div className="border-t border-black mt-1 pt-1 flex justify-between gap-2 font-bold text-[13px]">
-          <span>TOTAL</span><span className="tabular-nums text-right">{formatMoney(sale.total, cur)}</span>
+          <span>TOTAL</span><span className="tabular-nums text-right shrink-0 whitespace-nowrap">{formatMoney(sale.total, cur)}</span>
         </div>
         {(sale.payments ?? []).length > 0 ? (
           (sale.payments as Array<{ account_name: string; amount: number }>).map((p, i) => (
             <div key={i} className="flex justify-between text-[11px] gap-2">
               <span>Paid ({p.account_name})</span>
-              <span className="tabular-nums text-right">{formatMoney(p.amount, cur)}</span>
+              <span className="tabular-nums text-right shrink-0 whitespace-nowrap">{formatMoney(p.amount, cur)}</span>
             </div>
           ))
         ) : (
-          <div className="flex justify-between text-[11px] gap-2"><span>Paid ({sale.payment_method})</span><span className="tabular-nums text-right">{formatMoney(sale.amount_paid, cur)}</span></div>
+          <div className="flex justify-between text-[11px] gap-2"><span>Paid ({sale.payment_method})</span><span className="tabular-nums text-right shrink-0 whitespace-nowrap">{formatMoney(sale.amount_paid, cur)}</span></div>
         )}
         {Number(sale.change_due) > 0 && (
-          <div className="flex justify-between text-[11px] gap-2"><span>Change</span><span className="tabular-nums text-right">{formatMoney(sale.change_due, cur)}</span></div>
+          <div className="flex justify-between text-[11px] gap-2"><span>Change</span><span className="tabular-nums text-right shrink-0 whitespace-nowrap">{formatMoney(sale.change_due, cur)}</span></div>
         )}
         {/* With an old balance, the block below replaces BALANCE DUE —
             "this bill" in it IS the balance due. */}
         {!ledger && Number(sale.balance_due ?? 0) > 0 && (
           <div className="border-t border-black mt-1 pt-1 flex justify-between gap-2 font-bold text-[13px]">
             <span>BALANCE DUE</span>
-            <span className="tabular-nums text-right">{formatMoney(sale.balance_due, cur)}</span>
+            <span className="tabular-nums text-right shrink-0 whitespace-nowrap">{formatMoney(sale.balance_due, cur)}</span>
           </div>
         )}
       </div>
@@ -733,11 +741,11 @@ export const ReceiptPaper = ({
         <>
           <div className={dashed} />
           <div className="space-y-0.5">
-            <div className="flex justify-between text-[11px] gap-2"><span>{ledger.previousLabel}</span><span className="tabular-nums text-right">{formatMoney(ledger.previous, cur)}</span></div>
-            <div className="flex justify-between text-[11px] gap-2"><span>This bill</span><span className="tabular-nums text-right">{formatMoney(ledger.thisBill, cur)}</span></div>
+            <div className="flex justify-between text-[11px] gap-2"><span>{ledger.previousLabel}</span><span className="tabular-nums text-right shrink-0 whitespace-nowrap">{formatMoney(ledger.previous, cur)}</span></div>
+            <div className="flex justify-between text-[11px] gap-2"><span>This bill</span><span className="tabular-nums text-right shrink-0 whitespace-nowrap">{formatMoney(ledger.thisBill, cur)}</span></div>
             <div className="border-t border-black mt-1 pt-1 flex justify-between gap-2 font-bold text-[13px]">
               <span>{ledger.totalLabel}</span>
-              <span className="tabular-nums text-right">{formatMoney(ledger.total, cur)}</span>
+              <span className="tabular-nums text-right shrink-0 whitespace-nowrap">{formatMoney(ledger.total, cur)}</span>
             </div>
           </div>
         </>
