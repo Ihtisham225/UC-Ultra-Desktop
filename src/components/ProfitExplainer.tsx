@@ -17,6 +17,7 @@ export function ProfitExplainer({ pnl, format, defaultOpen = false }: {
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const m = format;
+  const missingCost = pnl.uncosted.lines + pnl.uncostedReturns.lines > 0;
   const terms: { term: string; what: string; sum: string }[] = [
     {
       term: "Sales before discounts",
@@ -84,6 +85,11 @@ export function ProfitExplainer({ pnl, format, defaultOpen = false }: {
       >
         <span className="flex items-center gap-2 font-medium">
           <HelpCircle className="size-4 text-primary" /> How are these numbers worked out?
+          {missingCost && (
+            <span className="flex items-center gap-1 text-xs font-medium text-warning">
+              <AlertTriangle className="size-3.5" /> Some costs are missing
+            </span>
+          )}
         </span>
         <ChevronDown className={"size-4 transition-transform " + (open ? "rotate-180" : "")} />
       </button>
@@ -96,6 +102,17 @@ export function ProfitExplainer({ pnl, format, defaultOpen = false }: {
                 {pnl.uncosted.lines} line{pnl.uncosted.lines === 1 ? "" : "s"} sold ({m(pnl.uncosted.salesValue)}) are
                 for products never bought through a purchase bill, so the app doesn&apos;t know what they cost. Their cost
                 is counted as 0, which makes the profit look higher than it is. Record a purchase for those products to fix it.
+              </span>
+            </div>
+          )}
+          {pnl.uncostedReturns.lines > 0 && (
+            <div className="mt-3 flex gap-2 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
+              <AlertTriangle className="size-4 text-warning shrink-0 mt-0.5" />
+              <span>
+                {pnl.uncostedReturns.lines} returned line{pnl.uncostedReturns.lines === 1 ? "" : "s"} ({m(pnl.uncostedReturns.value)}) are
+                for products with no purchase bill, so the app doesn&apos;t know what they cost. The refund is taken off
+                in full but the goods come back at 0, which makes the profit look lower than it is. Record a purchase for
+                those products to fix it, then check their stock: the return has already added the goods back.
               </span>
             </div>
           )}

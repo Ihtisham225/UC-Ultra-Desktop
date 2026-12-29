@@ -110,6 +110,7 @@ function EditForm({ entry, onClose, onSave }: Props & { entry: EditableLedgerEnt
           onChange={setAccountId}
           label={isIncrease ? "Money account (none if no money changed hands)" : "Money in / out of"}
           autoDefault={false}
+          warnNone={!isIncrease}
         />
         <div className="space-y-1.5">
           <Label>Notes (optional)</Label>

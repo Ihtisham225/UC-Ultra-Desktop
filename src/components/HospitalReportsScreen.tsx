@@ -264,6 +264,12 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
                     purchase cost behind them, so the profit at the till reads high.
                   </p>
                 )}
+                {till && till.pnl.uncostedReturns.lines > 0 && (
+                  <p className="text-[11px] text-muted-foreground pt-2">
+                    ⚠️ {till.pnl.uncostedReturns.lines} line{till.pnl.uncostedReturns.lines === 1 ? "" : "s"} returned at the till had no
+                    purchase cost behind them, so the profit at the till reads low.
+                  </p>
+                )}
                 {s.expensesByCategory.length > 0 && (
                   <div className="pt-4">
                     <div className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold mb-1">
