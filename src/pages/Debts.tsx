@@ -1669,7 +1669,8 @@ export default function Debts() {
                       <TableHead>Notes</TableHead>
                       <TableHead className="text-right">Discount</TableHead>
                       <TableHead className="text-right">Amount</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
+                      {/* Pinned, so no long note can push edit and delete out of sight. */}
+                      <TableHead className="text-right md:sticky md:end-0 md:z-10 md:bg-background">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1697,12 +1698,13 @@ export default function Debts() {
                             )}
                           </TableCell>
                           {(selectedGroup.debts.length > 1 || otherSides.length > 0) && (
-                            <TableCell className="text-sm whitespace-nowrap">
+                            // Two lines at most: an entry made by hand is labelled with its whole note.
+                            <TableCell className="text-sm md:min-w-32 md:max-w-56 break-words">
                               {spread > 1 ? (
                                 <span title={payment.debt_ids.map((id) => { const b = allBills.find((d) => d.id === id); return b ? billLabel(b, billNo) : ""; }).filter(Boolean).join(", ")}>
                                   Spread over {spread} bills
                                 </span>
-                              ) : bill ? billLabel(bill, billNo) : "—"}
+                              ) : bill ? <span className="md:line-clamp-2" title={billLabel(bill, billNo)}>{billLabel(bill, billNo)}</span> : "—"}
                               {bill && bill.direction !== selectedGroup.direction && (
                                 <Badge variant="secondary" className="ml-2 text-[10px]">
                                   {bill.direction === "owed_to_me" ? "To receive" : "To pay"}
@@ -1710,14 +1712,14 @@ export default function Debts() {
                               )}
                             </TableCell>
                           )}
-                          <TableCell className="text-sm text-muted-foreground">{payment.notes ?? "—"}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground md:min-w-32 break-words">{payment.notes ?? "—"}</TableCell>
                           <TableCell className="text-right tabular-nums text-warning">
                             {Number(payment.discount ?? 0) > 0 ? formatMoney(Number(payment.discount), cur) : "—"}
                           </TableCell>
-                          <TableCell className={"text-right tabular-nums font-medium " + (isIncrease ? "text-destructive" : "text-success")}>
+                          <TableCell className={"text-right tabular-nums whitespace-nowrap font-medium " + (isIncrease ? "text-destructive" : "text-success")}>
                             {isIncrease ? "+" : "−"}{formatMoney(payment.amount, selectedGroup.currency ?? cur)}
                           </TableCell>
-                          <TableCell className="text-right whitespace-nowrap">
+                          <TableCell className="text-right whitespace-nowrap md:sticky md:end-0 md:bg-background">
                             {payment.receipt_id && (
                               <Button
                                 variant="ghost"
