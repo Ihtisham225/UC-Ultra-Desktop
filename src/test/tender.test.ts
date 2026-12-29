@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { allocateTenders } from "@/lib/tender";
+import { allocateTenders, capNonCash } from "@/lib/tender";
 
 describe("allocateTenders", () => {
   it("splits a bill across accounts and leaves the rest owing", () => {
@@ -60,5 +60,23 @@ describe("allocateTenders", () => {
     const r = allocateTenders(1500, []);
     expect(r.paid).toBe(0);
     expect(r.owed).toBe(1500);
+  });
+});
+
+describe("capNonCash", () => {
+  const isCash = (id: string) => id === "cash";
+  const row = (account_id: string, amount: string) => ({ account_id, amount });
+
+  it("cuts a bank amount to the bill after a discount, so there is no change", () => {
+    expect(capNonCash(58850, [row("bank", "61400")], isCash)).toEqual([row("bank", "58850")]);
+  });
+  it("leaves cash over the bill: that is change", () => {
+    expect(capNonCash(500, [row("cash", "1000")], isCash)).toEqual([row("cash", "1000")]);
+  });
+  it("gives the bank only what cash does not cover", () => {
+    expect(capNonCash(1000, [row("bank", "900"), row("cash", "400")], isCash)).toEqual([row("bank", "600"), row("cash", "400")]);
+  });
+  it("keeps the typed text when it fits", () => {
+    expect(capNonCash(1000, [row("bank", "50.")], isCash)).toEqual([row("bank", "50.")]);
   });
 });
