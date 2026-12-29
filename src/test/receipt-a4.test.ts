@@ -101,3 +101,10 @@ describe("rollPage", () => {
     expect(rollPage(50).height).toBeGreaterThan(80_000);
   });
 });
+
+describe("a long account name", () => {
+  it("wraps beside the amount instead of squeezing it", () => {
+    expect(slips.sale).toMatch(/\.sums \.row > \.value[^}]*flex: 0 0 auto;[^}]*white-space: nowrap/);
+    expect(slips.purchase).toContain(".sums .v { flex: none; white-space: nowrap; }");
+  });
+});

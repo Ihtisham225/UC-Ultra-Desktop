@@ -33,7 +33,7 @@ import { ScanBarcode, Search, Plus, Minus, X, Trash2, NotebookPen, Receipt, Laye
 import { Label } from "@/components/ui/label";
 import { useOfflineProducts } from "@/hooks/useOfflineProducts";
 import { upsertLocal, notifyChange, getAll } from "@/lib/localDb";
-import { allocateTenders, round2 } from "@/lib/tender";
+import { allocateTenders, capNonCash, round2 } from "@/lib/tender";
 import { v4 as uuid } from "uuid";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
 import { VehicleHistoryDialog, type HistoryVisit } from "@/components/VehicleHistoryDialog";
@@ -374,6 +374,8 @@ export default function POS() {
   const [accounts, setAccounts] = useState<Array<{ id: string; name: string; type: string }>>([]);
   const [tenders, setTenders] = useState<Array<{ key: string; account_id: string; amount: string }>>([]);
   const [tendersTouched, setTendersTouched] = useState(false);
+  /** The amount box being typed in shows its text as typed; the others show what counts. */
+  const [typingTender, setTypingTender] = useState<string | null>(null);
   const [completedSale, setCompletedSale] = useState<any | null>(null);
   // Which receipt is on screen — the background number lookup stops once the
   // counter has closed it (the Sales page reprints from the synced copy).
@@ -984,7 +986,9 @@ export default function POS() {
   const discountedSubtotal = subtotal - discount;
   const tax = salesTax(discountedSubtotal, taxRate);
   const total = discountedSubtotal + tax;
-  const tendered = round2(tenders.reduce((a, t) => a + (parseFloat(t.amount) || 0), 0));
+  // What each account really takes: a bank amount from before a discount is cut to the bill.
+  const settledTenders = capNonCash(round2(total), tenders, (id) => accounts.find((a) => a.id === id)?.type === "cash");
+  const tendered = round2(settledTenders.reduce((a, t) => a + (parseFloat(t.amount) || 0), 0));
   const paid = tendered;
   const effectivePaid = round2(Math.min(tendered, total));
   const change = round2(Math.max(0, tendered - total));
@@ -1032,7 +1036,9 @@ export default function POS() {
   }, [total, tendersTouched]);
 
   const setTender = (key: string, patch: Partial<{ account_id: string; amount: string }>) => {
-    setTendersTouched(true);
+    // Choosing the account is not typing an amount: it keeps following the bill,
+    // or a discount typed afterwards leaves the old total as "paid" with change.
+    if (patch.amount !== undefined) setTendersTouched(true);
     setTenders((prev) => prev.map((t) => (t.key === key ? { ...t, ...patch } : t)));
   };
   const addTender = () => {
@@ -1047,7 +1053,7 @@ export default function POS() {
     setTenders((prev) => (prev.length === 1 ? prev : prev.filter((t) => t.key !== key)));
   };
   const derivedMethod = (): "cash" | "card" | "mobile" | "other" => {
-    const biggest = [...tenders]
+    const biggest = [...settledTenders]
       .filter((t) => (parseFloat(t.amount) || 0) > 0)
       .sort((a, b) => (parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0))[0];
     const type = accounts.find((a) => a.id === biggest?.account_id)?.type;
@@ -1224,7 +1230,7 @@ export default function POS() {
     // Allocate the tenders against the bill in order, exactly as the server
     // does: each account keeps only what it covers, so an overpayment is
     // change rather than a phantom balance.
-    for (const t of allocateTenders(total, tenders.map((x) => ({
+    for (const t of allocateTenders(total, settledTenders.map((x) => ({
       account_id: x.account_id, amount: parseFloat(x.amount) || 0,
     }))).applied) {
       await upsertLocal("sale_payments", {
@@ -1320,7 +1326,7 @@ export default function POS() {
     notifyChange("sales");
     notifyChange("sale_items");
 
-    const receiptPayments = tenders
+    const receiptPayments = settledTenders
       .map((t) => ({
         account_name: accounts.find((a) => a.id === t.account_id)?.name ?? "Unassigned",
         amount: parseFloat(t.amount) || 0,
@@ -2673,17 +2679,23 @@ export default function POS() {
                   <Input
                     type="number" step="0.01" inputMode="decimal" placeholder="0.00"
                     className="w-28 tabular-nums"
-                    value={tRow.amount}
+                    value={typingTender === tRow.key ? tRow.amount : settledTenders[idx].amount}
                     onChange={(e) => setTender(tRow.key, { amount: e.target.value })}
                     data-checkout-step={idx === 0 ? STEP.amount : undefined}
                     onKeyDown={idx === 0 ? enterAdvances : undefined}
-                    onFocus={(e) => e.currentTarget.select()}
+                    onFocus={(e) => {
+                      setTypingTender(tRow.key);
+                      const shown = settledTenders[idx].amount;
+                      if (shown !== tRow.amount) setTender(tRow.key, { amount: shown });
+                      e.currentTarget.select();
+                    }}
                     // ⚠️ Cash may be over the bill — that is how change gets
                     // given, and the difference shows as Change due. Nothing
                     // else may: a transfer larger than the bill is money the
                     // shop never received, and it lands in the books as if it
                     // had. Capped on blur, never mid-keystroke.
                     onBlur={() => {
+                      setTypingTender(null);
                       const type = accounts.find((a) => a.id === tRow.account_id)?.type;
                       if (type === "cash") return;
                       const others = round2(
