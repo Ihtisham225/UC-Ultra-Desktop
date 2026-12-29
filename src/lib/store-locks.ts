@@ -17,13 +17,15 @@ export interface LockableReport {
   label: string;
   /** Which Reports page has it: handicraft stores have their own set. */
   craft: boolean | "both";
+  /** On a hospital's Reports page: as well as the shops', or only there. */
+  hospital?: true | "only";
 }
 
 export const LOCKABLE_REPORTS: LockableReport[] = [
   { key: "report.summary", label: "Summary", craft: false },
   { key: "report.balance-sheet", label: "Balance sheet", craft: false },
   { key: "report.sales", label: "Sales", craft: false },
-  { key: "report.purchases", label: "Purchases", craft: "both" },
+  { key: "report.purchases", label: "Purchases", craft: "both", hospital: true },
   { key: "report.jobwork", label: "Job work", craft: true },
   { key: "report.pending", label: "At the factories", craft: true },
   { key: "report.balances", label: "Party balances", craft: true },
@@ -34,18 +36,24 @@ export const LOCKABLE_REPORTS: LockableReport[] = [
   { key: "report.sold-left", label: "Sold & left", craft: false },
   { key: "report.flow", label: "Flow", craft: false },
   { key: "report.pnl", label: "Profit & Loss", craft: false },
-  { key: "report.expenses", label: "Expenses", craft: false },
-  { key: "report.payroll", label: "Payroll", craft: "both" },
-  { key: "report.assets", label: "Assets", craft: "both" },
-  { key: "report.accounts", label: "Cash & bank", craft: "both" },
+  { key: "report.expenses", label: "Expenses", craft: false, hospital: true },
+  { key: "report.payroll", label: "Payroll", craft: "both", hospital: true },
+  { key: "report.assets", label: "Assets", craft: "both", hospital: true },
+  { key: "report.accounts", label: "Cash & bank", craft: "both", hospital: true },
   { key: "report.customers", label: "Customers", craft: false },
   { key: "report.areas", label: "Areas", craft: false },
   { key: "report.recovery", label: "Recovery", craft: false },
   { key: "report.ledger", label: "Ledger", craft: false },
   { key: "report.collection", label: "Collection", craft: false },
-  { key: "report.payments", label: "Payments", craft: false },
-  { key: "report.cheques", label: "Cheques", craft: "both" },
+  { key: "report.payments", label: "Payments", craft: false, hospital: true },
+  { key: "report.cheques", label: "Cheques", craft: "both", hospital: true },
   { key: "report.tax", label: "Tax", craft: false },
+  // The statement and everything worked out from the same cases.
+  { key: "report.cases", label: "Cases & statement", craft: false, hospital: "only" },
+  { key: "report.patients", label: "Patients", craft: false, hospital: "only" },
+  { key: "report.attendance", label: "Attendance", craft: false, hospital: "only" },
+  { key: "report.leaves", label: "Leaves", craft: false, hospital: "only" },
+  { key: "report.rosters", label: "Rosters", craft: false, hospital: "only" },
 ];
 
 /** The margin button under "Paying now" at the till. */
@@ -107,8 +115,10 @@ export const storeLockLabel = (key: string): string =>
   : LOCKABLE_REPORTS.find((r) => r.key === key)?.label ?? key;
 
 /** The reports this store's Reports page actually has. */
-export function reportsFor(craft: boolean, cheques: boolean): LockableReport[] {
-  return LOCKABLE_REPORTS.filter((r) => (r.craft === "both" || r.craft === craft) && (r.key !== "report.cheques" || cheques));
+export function reportsFor(craft: boolean, cheques: boolean, hospital = false): LockableReport[] {
+  return LOCKABLE_REPORTS.filter(
+    (r) => (hospital ? !!r.hospital : r.hospital !== "only" && (r.craft === "both" || r.craft === craft)) && (r.key !== "report.cheques" || cheques),
+  );
 }
 
 /**

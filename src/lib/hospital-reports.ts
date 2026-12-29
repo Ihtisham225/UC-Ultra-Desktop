@@ -13,6 +13,7 @@ import type {
   ProcedureRow,
   TestRow,
 } from "@/lib/hospital-pnl";
+import type { HospitalRecordKind, HospitalRecords, RecordRange } from "@/lib/hospital-records";
 import type { MoreReportsApi } from "@/lib/more-reports";
 import type { Pnl } from "@/lib/pnl";
 
@@ -83,6 +84,8 @@ export const hospitalNet = (r: Pick<HospitalReports, "statement" | "till">): num
 export interface HospitalReportsApi {
   /** Every hospital tab, in ONE call over ONE set of cases. */
   reports: (from: string, to: string, fromISO: string, toISO: string) => Promise<HospitalReports>;
+  /** One entry-by-entry report: discharges, purchases, attendance… */
+  records: (kind: HospitalRecordKind, range: RecordRange) => Promise<HospitalRecords>;
   /** The shop's oldest record, for the "All" range. Null when it has none. */
   firstDay: () => Promise<string | null>;
   /** The shop-wide tabs every store type gets: payroll, assets, cash, cheques. */

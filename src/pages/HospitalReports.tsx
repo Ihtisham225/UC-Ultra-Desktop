@@ -14,6 +14,8 @@ import { printCurrentPageA4 } from "@/lib/printA4";
  */
 const api: HospitalReportsApi = {
   reports: (from, to, fromISO, toISO) => rpc("hospitalReportsAction", from, to, fromISO, toISO),
+  // One of the entry-by-entry lists. `load…` for the same reason as below.
+  records: (kind, range) => rpc("loadHospitalRecordsAction", kind, range),
   // ⚠️ `get…` on purpose: the till's READ_ONLY pattern must not treat this as a
   // write and kick off a sync.
   firstDay: () => rpc("getFirstRecordDayAction"),

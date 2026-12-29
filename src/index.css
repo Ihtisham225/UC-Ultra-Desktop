@@ -515,6 +515,14 @@ body.kb-open .overflow-y-auto {
   #report-print-area .recovery-sheet th.w-10 { width: 7mm !important; }
   #report-print-area .recovery-sheet th.w-16 { width: 11mm !important; }
   #report-print-area .recovery-sheet th.w-24 { width: 17mm !important; }
+
+  /* A hospital's discharges in full: fourteen columns on an upright A4. */
+  #report-print-area .records-wide { padding: 0 !important; }
+  #report-print-area .records-wide table { font-size: 6.5pt !important; }
+  #report-print-area .records-wide th, #report-print-area .records-wide td { padding: 1.5px 2px !important; line-height: 1.2 !important; }
+  #report-print-area .records-wide th { font-size: 5.5pt !important; letter-spacing: 0 !important; white-space: normal !important; }
+  #report-print-area .records-wide td .text-xs { font-size: 5.5pt !important; }
+  #report-print-area .md\:grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
 }
 
 /* A table row reached with the arrow keys (lib/list-keys). */

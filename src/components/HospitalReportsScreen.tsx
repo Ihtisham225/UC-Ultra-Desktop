@@ -1,15 +1,17 @@
 // Reports for a hospital: the statement, every case, and how the work breaks
-// down by procedure, consumable, test and who the fee was paid to — plus the
+// down by procedure, consumable, test and who the fee was paid to; every entry
+// one by one (discharges, purchases, expenses, patients, staff records); and the
 // shop-wide payroll, assets, cash & bank and cheques tabs every store type gets.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { format, subDays } from "date-fns";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  BadgeDollarSign, Building2, ClipboardList, Download, FileBarChart, FlaskConical,
-  Landmark, Printer, ShoppingCart, ScrollText, Stethoscope, Syringe, Wallet,
+  Activity, BadgeDollarSign, Building2, CalendarClock, CalendarOff, ClipboardCheck, ClipboardList, Download, FileBarChart,
+  FileOutput, FlaskConical, Landmark, PackageOpen, Printer, Receipt, ShoppingCart, ScrollText, Stethoscope, Syringe, Users, Wallet,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useShop } from "@/contexts/ShopContext";
@@ -22,11 +24,37 @@ import {
   AccountsReportTab, AssetsReport, ChequesReport, PaymentsReport, PayrollReportTab, type MoreReportProps,
 } from "@/components/reports/MoreReports";
 import type { MoreReportsApi } from "@/lib/more-reports";
+import { HospitalRecordReport } from "@/components/reports/HospitalRecordReport";
+import { PrintShopHeading } from "@/components/PrintShopHeading";
+import { StoreLock, StoreLockIcon, useStoreLocks } from "@/components/security/StoreLock";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RECORD_LOCK, type HospitalRecordKind } from "@/lib/hospital-records";
 import { hospitalNet, type HospitalReports, type HospitalReportsApi } from "@/lib/hospital-reports";
 
 const todayISO = () => format(new Date(), "yyyy-MM-dd");
 const daysAgoISO = (n: number) => format(subDays(new Date(), n), "yyyy-MM-dd");
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+interface Range {
+  from: string;
+  to: string;
+  /**
+   * The real end of a month or year picked before it is over. The figures stop
+   * today (or the statement would charge depreciation for days to come); the
+   * rosters and leaves already written for the days ahead are shown.
+   */
+  ahead?: string;
+}
+
+/** A whole month ("2026-12") or year ("2026"), up to today. */
+function wholePeriod(key: string): Range {
+  const [y, m] = key.split("-").map(Number);
+  const from = m ? `${key}-01` : `${key}-01-01`;
+  const end = m ? format(new Date(y, m, 0), "yyyy-MM-dd") : `${key}-12-31`;
+  const today = todayISO();
+  return end > today && from <= today ? { from, to: today, ahead: end } : { from, to: end };
+}
 
 function KPI({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -93,6 +121,79 @@ function ServerReport({ report: Report, range, formatMoney, cur }: {
   return <Report api={moreApi!} ui={moreUi} fromDate={range.from} toDate={range.to} fromISO={fromISO} toISO={toISO} formatMoney={formatMoney} cur={cur} />;
 }
 
+/** The entry-by-entry reports (lib/hospital-records), one tab each. */
+const RECORD_TABS = Object.keys(RECORD_LOCK) as HospitalRecordKind[];
+/** Only for a hospital that keeps attendance (Settings → Hospital). */
+const HR_TABS = new Set<string>(["attendance", "leaves", "rosters"]);
+/** Written in advance, so a month still running is shown to its end. */
+const LOOKS_AHEAD = new Set<string>(["leaves", "rosters"]);
+
+/** What each printed sheet is headed with. */
+const TAB_TITLE: Record<string, string> = {
+  statement: "Statement", till: "Till", payments: "Payments", cases: "Cases", procedures: "By procedure",
+  consumables: "Consumables used", tests: "Tests", paidout: "Paid out", discharges: "Discharges in full",
+  performed: "Procedures done", purchases: "Purchases", expenses: "Expenses", patients: "Patients registered",
+  payroll: "Payroll", salaries: "Salary slips", attendance: "Attendance", leaves: "Leaves", rosters: "Rosters",
+  assets: "Assets", accounts: "Cash & bank", cheques: "Cheques",
+};
+
+const instantsOf = ({ from, to }: { from: string; to: string }) => ({
+  from,
+  to,
+  fromISO: new Date(`${from}T00:00:00`).toISOString(),
+  toISO: new Date(`${to}T23:59:59.999`).toISOString(),
+});
+
+function TabRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="w-20 shrink-0 text-xs font-medium text-muted-foreground">{label}</span>
+      <TabsList className="h-auto flex-wrap justify-start" aria-label={label}>{children}</TabsList>
+    </div>
+  );
+}
+
+function Tab({ value, lock, icon: Icon, children }: { value: string; lock: string; icon: LucideIcon; children: ReactNode }) {
+  return <TabsTrigger value={value}><Icon className="size-3.5 mr-1.5" />{children}<StoreLockIcon lock={lock} /></TabsTrigger>;
+}
+
+/** A whole month or a whole year at once. Says "Dates" while the boxes hold anything else. */
+function PeriodPicker({ range, onPick }: { range: Range; onPick: (r: Range) => void }) {
+  if (!ISO_DAY.test(range.from)) return null;
+  const thisYear = new Date().getFullYear();
+  const [y, m] = range.from.split("-").map(Number);
+  const year = Math.min(y, thisYear);
+  const same = (key: string) => {
+    const p = wholePeriod(key);
+    return p.from === range.from && p.to === range.to;
+  };
+  // Today can end both this month and this year, so the start tells them apart; January is read as the month.
+  const month = same(range.from.slice(0, 7)) ? String(m) : same(String(y)) ? "year" : "";
+  const pick = (yy: number, mm: string) => onPick(wholePeriod(mm === "year" ? String(yy) : `${yy}-${mm.padStart(2, "0")}`));
+  const years = Array.from({ length: Math.max(6, thisYear - year + 1) }, (_, i) => thisYear - i);
+  return (
+    <div className="flex items-end gap-2">
+      <label className="text-xs text-muted-foreground flex flex-col gap-1">
+        Month
+        <Select value={month} onValueChange={(v) => pick(year, v)}>
+          <SelectTrigger className="h-9 w-[150px] text-foreground"><SelectValue placeholder="Dates" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="year">Whole year</SelectItem>
+            {MONTHS.map((name, i) => <SelectItem key={name} value={String(i + 1)}>{name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </label>
+      <label className="text-xs text-muted-foreground flex flex-col gap-1">
+        Year
+        <Select value={String(year)} onValueChange={(v) => pick(Number(v), month || "year")}>
+          <SelectTrigger className="h-9 w-[90px] text-foreground"><SelectValue /></SelectTrigger>
+          <SelectContent>{years.map((v) => <SelectItem key={v} value={String(v)}>{v}</SelectItem>)}</SelectContent>
+        </Select>
+      </label>
+    </div>
+  );
+}
+
 export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
   moreApi = api.more;
   printPage = api.print;
@@ -103,15 +204,18 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
   const df = dateFormatOf(currentShop?.date_format);
 
   // Dates read after mount, or the server and client render different defaults.
-  const [range, setRange] = useState({ from: "", to: "" });
+  const [range, setRange] = useState<Range>({ from: "", to: "" });
   useEffect(() => { setRange({ from: daysAgoISO(29), to: todayISO() }); }, []);
 
   const [data, setData] = useState<HospitalReports | null>(null);
   const [loading, setLoading] = useState(true);
   const [allBusy, setAllBusy] = useState(false);
+  const [tab, setTab] = useState("statement");
 
+  // Behind the owner's code the figures aren't even asked for; an unlock loads them.
+  const casesClosed = useStoreLocks().isClosed(RECORD_LOCK.discharges);
   const load = useCallback(async () => {
-    if (!currentShop || !ISO_DAY.test(range.from) || !ISO_DAY.test(range.to)) return;
+    if (casesClosed || !currentShop || !ISO_DAY.test(range.from) || !ISO_DAY.test(range.to)) return;
     setLoading(true);
     try {
       setData(await api.reports(
@@ -123,7 +227,7 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
       toast.error(e instanceof Error ? e.message : "Could not load the reports");
     }
     setLoading(false);
-  }, [currentShop, range.from, range.to]);
+  }, [api, casesClosed, currentShop, range.from, range.to]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -150,6 +254,7 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
   const till = data?.till ?? null;
   const net = data ? hospitalNet(data) : 0;
   const money = (v: number) => formatMoney(v, cur);
+  const hr = !!currentShop.attendance_enabled;
   const pct = (v: number) => `${v.toFixed(1)}%`;
 
   return (
@@ -160,17 +265,18 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
             <FileBarChart className="size-7 text-primary" />Reports
           </h1>
           <p className="text-muted-foreground mt-1">
-            Cases, procedures, consumables and tests, with CSV &amp; print.
+            Cases, purchases, expenses, patients and staff, with CSV &amp; print.
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
+          <PeriodPicker range={range} onPick={setRange} />
           <label className="text-xs text-muted-foreground flex flex-col gap-1">
             From
-            <DateInput value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} className="h-9 w-[170px]" />
+            <DateInput value={range.from} onChange={(e) => setRange({ from: e.target.value, to: range.to })} className="h-9 w-[170px]" />
           </label>
           <label className="text-xs text-muted-foreground flex flex-col gap-1">
             To
-            <DateInput value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} className="h-9 w-[170px]" />
+            <DateInput value={range.to} onChange={(e) => setRange({ from: range.from, to: e.target.value })} className="h-9 w-[170px]" />
           </label>
           <div className="flex gap-1 p-1 bg-muted rounded-lg">
             {[7, 30, 90, 365].map((d) => (
@@ -181,26 +287,52 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
         </div>
       </header>
 
-      <Tabs defaultValue="statement" className="space-y-4">
-        <TabsList className="flex-wrap h-auto print:hidden">
-          <TabsTrigger value="statement"><FileBarChart className="size-3.5 mr-1.5" />Statement</TabsTrigger>
-          {till && <TabsTrigger value="till"><ShoppingCart className="size-3.5 mr-1.5" />Till</TabsTrigger>}
-          {till && <TabsTrigger value="payments"><Wallet className="size-3.5 mr-1.5" />Payments</TabsTrigger>}
-          <TabsTrigger value="cases"><ClipboardList className="size-3.5 mr-1.5" />Cases</TabsTrigger>
-          <TabsTrigger value="procedures"><Stethoscope className="size-3.5 mr-1.5" />Procedures</TabsTrigger>
-          <TabsTrigger value="consumables"><Syringe className="size-3.5 mr-1.5" />Consumables</TabsTrigger>
-          <TabsTrigger value="tests"><FlaskConical className="size-3.5 mr-1.5" />Tests</TabsTrigger>
-          <TabsTrigger value="paidout"><Wallet className="size-3.5 mr-1.5" />Paid out</TabsTrigger>
-          <TabsTrigger value="payroll"><BadgeDollarSign className="size-3.5 mr-1.5" />Payroll</TabsTrigger>
-          <TabsTrigger value="assets"><Building2 className="size-3.5 mr-1.5" />Assets</TabsTrigger>
-          <TabsTrigger value="accounts"><Landmark className="size-3.5 mr-1.5" />Cash &amp; bank</TabsTrigger>
-          {currentShop.cheques_enabled && (
-            <TabsTrigger value="cheques"><ScrollText className="size-3.5 mr-1.5" />Cheques</TabsTrigger>
-          )}
-        </TabsList>
+      <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+        <div className="space-y-2 print:hidden">
+          <TabRow label="Results">
+            <Tab value="statement" lock="report.cases" icon={FileBarChart}>Statement</Tab>
+            {till && <Tab value="till" lock="report.cases" icon={ShoppingCart}>Till</Tab>}
+            {till && <Tab value="payments" lock="report.payments" icon={Wallet}>Payments</Tab>}
+            <Tab value="cases" lock="report.cases" icon={ClipboardList}>Cases</Tab>
+            <Tab value="procedures" lock="report.cases" icon={Stethoscope}>Procedures</Tab>
+            <Tab value="consumables" lock="report.cases" icon={Syringe}>Consumables</Tab>
+            <Tab value="tests" lock="report.cases" icon={FlaskConical}>Tests</Tab>
+            <Tab value="paidout" lock="report.cases" icon={Wallet}>Paid out</Tab>
+          </TabRow>
+          <TabRow label="Every entry">
+            <Tab value="discharges" lock="report.cases" icon={FileOutput}>Discharges in full</Tab>
+            <Tab value="performed" lock="report.cases" icon={Activity}>Procedures done</Tab>
+            <Tab value="purchases" lock="report.purchases" icon={PackageOpen}>Purchases</Tab>
+            <Tab value="expenses" lock="report.expenses" icon={Receipt}>Expenses</Tab>
+            <Tab value="patients" lock="report.patients" icon={Users}>Patients</Tab>
+          </TabRow>
+          <TabRow label="Staff">
+            <Tab value="payroll" lock="report.payroll" icon={BadgeDollarSign}>Payroll</Tab>
+            <Tab value="salaries" lock="report.payroll" icon={ScrollText}>Salary slips</Tab>
+            {hr && <Tab value="attendance" lock="report.attendance" icon={ClipboardCheck}>Attendance</Tab>}
+            {hr && <Tab value="leaves" lock="report.leaves" icon={CalendarOff}>Leaves</Tab>}
+            {hr && <Tab value="rosters" lock="report.rosters" icon={CalendarClock}>Rosters</Tab>}
+          </TabRow>
+          <TabRow label="Money">
+            <Tab value="assets" lock="report.assets" icon={Building2}>Assets</Tab>
+            <Tab value="accounts" lock="report.accounts" icon={Landmark}>Cash &amp; bank</Tab>
+            {currentShop.cheques_enabled && <Tab value="cheques" lock="report.cheques" icon={ScrollText}>Cheques</Tab>}
+          </TabRow>
+        </div>
+
+        {/* ⚠️ The print stylesheet hides everything outside this box: without it the page printed blank. */}
+        <div id="report-print-area" className="space-y-4">
+        <div className="hidden print:block mb-4">
+          <PrintShopHeading name={currentShop.name} logoClassName="block max-h-[20mm] max-w-[60mm] object-contain mb-1">
+            <h2 className="text-2xl font-bold">{currentShop.name}</h2>
+          </PrintShopHeading>
+          <p className="text-sm text-muted-foreground">
+            {TAB_TITLE[tab] ?? "Report"} · {fmtDate(range.from, df)} → {fmtDate((LOOKS_AHEAD.has(tab) && range.ahead) || range.to, df)}
+          </p>
+        </div>
 
         {/* ---------------- statement ---------------- */}
-        <TabsContent value="statement" className="space-y-3">
+        <TabsContent value="statement" className="space-y-3"><StoreLock lock="report.cases">
           <div className="grid gap-3 sm:grid-cols-4">
             {till
               ? <KPI label="Till sales" value={money(till.pnl.netSales)} sub={`${till.pnl.billCount} bill${till.pnl.billCount === 1 ? "" : "s"}, after returns`} />
@@ -285,11 +417,11 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
               </div>
             )}
           </Card>
-        </TabsContent>
+        </StoreLock></TabsContent>
 
         {/* ---------------- till ---------------- */}
         {till && (
-          <TabsContent value="till" className="space-y-3">
+          <TabsContent value="till" className="space-y-3"><StoreLock lock="report.cases">
             <div className="grid gap-3 sm:grid-cols-4">
               <KPI label="Sales" value={money(till.pnl.netSales)} sub={`${till.pnl.billCount} bill${till.pnl.billCount === 1 ? "" : "s"}, after returns and tax`} />
               <KPI label="Discounts" value={money(till.pnl.discounts)} />
@@ -365,14 +497,14 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
               Sales by item are before any discount on the whole bill, so they can add up to more than the total above.
               Procedures on a discharge are not here; they are under Cases and Procedures.
             </p>
-          </TabsContent>
+          </StoreLock></TabsContent>
         )}
         {till && (
-          <TabsContent value="payments"><ServerReport report={PaymentsReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+          <TabsContent value="payments"><StoreLock lock="report.payments"><ServerReport report={PaymentsReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
         )}
 
         {/* ---------------- cases ---------------- */}
-        <TabsContent value="cases" className="space-y-3">
+        <TabsContent value="cases" className="space-y-3"><StoreLock lock="report.cases">
           <Toolbar
             title="Every case in range"
             rows={data?.cases ?? []}
@@ -430,10 +562,10 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
               range — narrow the dates to list them all.
             </p>
           )}
-        </TabsContent>
+        </StoreLock></TabsContent>
 
         {/* ---------------- procedures ---------------- */}
-        <TabsContent value="procedures" className="space-y-3">
+        <TabsContent value="procedures" className="space-y-3"><StoreLock lock="report.cases">
           <Toolbar
             title="By procedure"
             rows={data?.procedures ?? []}
@@ -483,10 +615,10 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
             of them in full.
             {till && " Procedures billed at the till are on the Till tab."}
           </p>
-        </TabsContent>
+        </StoreLock></TabsContent>
 
         {/* ---------------- consumables ---------------- */}
-        <TabsContent value="consumables" className="space-y-3">
+        <TabsContent value="consumables" className="space-y-3"><StoreLock lock="report.cases">
           <Toolbar
             title="What the cases used"
             rows={data?.consumables ?? []}
@@ -533,10 +665,10 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
               </Table>
             )}
           </Card>
-        </TabsContent>
+        </StoreLock></TabsContent>
 
         {/* ---------------- tests ---------------- */}
-        <TabsContent value="tests" className="space-y-3">
+        <TabsContent value="tests" className="space-y-3"><StoreLock lock="report.cases">
           <Toolbar
             title="Tests run"
             rows={data?.tests ?? []}
@@ -575,10 +707,10 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
               </Table>
             )}
           </Card>
-        </TabsContent>
+        </StoreLock></TabsContent>
 
         {/* ---------------- paid out ---------------- */}
-        <TabsContent value="paidout" className="space-y-3">
+        <TabsContent value="paidout" className="space-y-3"><StoreLock lock="report.cases">
           <Toolbar
             title="Where the fee went"
             rows={data?.paid_out ?? []}
@@ -617,14 +749,30 @@ export function HospitalReportsScreen({ api }: { api: HospitalReportsApi }) {
             Named staff appear by name. The doctor, hospital and other charges are figures on the case with nobody
             named against them, so they are listed as the lumps they are.
           </p>
-        </TabsContent>
+        </StoreLock></TabsContent>
 
-        <TabsContent value="payroll"><ServerReport report={PayrollReportTab} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-        <TabsContent value="assets"><ServerReport report={AssetsReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
-        <TabsContent value="accounts"><ServerReport report={AccountsReportTab} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+        <TabsContent value="payroll"><StoreLock lock="report.payroll"><ServerReport report={PayrollReportTab} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+        <TabsContent value="assets"><StoreLock lock="report.assets"><ServerReport report={AssetsReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
+        <TabsContent value="accounts"><StoreLock lock="report.accounts"><ServerReport report={AccountsReportTab} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
         {currentShop.cheques_enabled && (
-          <TabsContent value="cheques"><ServerReport report={ChequesReport} range={range} formatMoney={formatMoney} cur={cur} /></TabsContent>
+          <TabsContent value="cheques"><StoreLock lock="report.cheques"><ServerReport report={ChequesReport} range={range} formatMoney={formatMoney} cur={cur} /></StoreLock></TabsContent>
         )}
+
+        {RECORD_TABS.filter((k) => hr || !HR_TABS.has(k)).map((k) => (
+          <TabsContent key={k} value={k}><StoreLock lock={RECORD_LOCK[k]}>
+            {ISO_DAY.test(range.from) && ISO_DAY.test(range.to) && (
+              <HospitalRecordReport
+                kind={k}
+                load={api.records}
+                range={instantsOf({ from: range.from, to: (LOOKS_AHEAD.has(k) && range.ahead) || range.to })}
+                ui={moreUi}
+                formatMoney={formatMoney}
+                cur={cur}
+              />
+            )}
+          </StoreLock></TabsContent>
+        ))}
+        </div>
       </Tabs>
     </div>
   );
