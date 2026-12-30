@@ -25,6 +25,60 @@ export interface ChequeDto {
    * nobody's books. Optional: an older server doesn't send it.
    */
   link?: "ledger" | "party" | "none";
+  /** Paid towards it in parts so far. Optional: an older server doesn't send it. */
+  paid_amount?: number;
+  /** Those parts, oldest first. */
+  payments?: ChequePaymentDto[];
+}
+
+/** Money paid towards a cheque instead of banking it. */
+export interface ChequePaymentDto {
+  id: string;
+  amount: number;
+  /** yyyy-mm-dd */
+  date: string;
+  account_id: string;
+  account_name: string | null;
+  notes: string | null;
+}
+
+export interface ChequePaymentCreate {
+  /** Made by the screen: the same payment sent twice is saved once. */
+  id: string;
+  amount: number;
+  account_id: string | null;
+  date: string;
+  notes: string | null;
+}
+
+const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/** What is still to come on a cheque after the payments made towards it. */
+export const chequeLeft = (c: { amount: number; paid_amount?: number }) => Math.max(0, r2(c.amount - (c.paid_amount ?? 0)));
+
+/** The same for a cheque read straight from the database with its payments. */
+export const chequeRowLeft = (c: { amount: unknown; payments: { amount: unknown }[] }) =>
+  chequeLeft({ amount: Number(c.amount), paid_amount: c.payments.reduce((a, p) => a + Number(p.amount), 0) });
+
+/** Cleared by its payments adding up to it, not by the bank. */
+export const paidInParts = (c: { status: string; amount: number; paid_amount?: number }) =>
+  c.status === "cleared" && (c.paid_amount ?? 0) > 0 && chequeLeft(c) === 0;
+
+/**
+ * What a bounce puts back when `paid` was already handed over in parts. That
+ * money stays good, so it covers what the cheque had settled in order: the
+ * bills it paid (oldest first), then goods taken against its excess, then the
+ * excess still held as credit. Everything it doesn't reach goes back. With
+ * nothing paid, everything goes back.
+ */
+export function bounceShares(paid: number, settled: number[], setOff: number[], credit: number[]) {
+  let cover = Math.max(0, paid);
+  const back = (amount: number) => {
+    const kept = Math.min(cover, amount);
+    cover = r2(cover - kept);
+    return r2(amount - kept);
+  };
+  return { settled: settled.map(back), setOff: setOff.map(back), credit: credit.map(back) };
 }
 
 /** "Cheque #123456 (HBL) dated 05 Oct 2026" — written onto the khata entries. */

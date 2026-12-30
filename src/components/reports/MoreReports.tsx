@@ -668,9 +668,11 @@ export function ChequesReport({ api, ui, fromDate, toDate, formatMoney, cur }: M
   const settled = (status: ChequeReportRow["status"], direction: ChequeReportRow["direction"]) =>
     rows.filter((r) => r.status === status && r.direction === direction && inPeriod(r.settled_on));
   const sum = (list: ChequeReportRow[]) => list.reduce((a, r) => a + r.amount, 0);
+  // Pending: what is still to come. Bounced: what never came.
+  const left = (list: ChequeReportRow[]) => sum(list) - list.reduce((a, r) => a + (r.paid ?? 0), 0);
   const clearedIn = settled("cleared", "received"), clearedOut = settled("cleared", "issued");
   const bouncedIn = settled("bounced", "received"), bouncedOut = settled("bounced", "issued");
-  const outLine = (list: ChequeReportRow[], verb: string) => (list.length ? ` · ${verb} ${formatMoney(sum(list), cur)}` : "");
+  const outLine = (list: ChequeReportRow[], verb: string, total = sum) => (list.length ? ` · ${verb} ${formatMoney(total(list), cur)}` : "");
 
   const columns: CsvColumn<ChequeReportRow>[] = [
     { header: "Cheque date", value: (r) => r.cheque_date },
@@ -681,6 +683,7 @@ export function ChequesReport({ api, ui, fromDate, toDate, formatMoney, cur }: M
     { header: "Status", value: (r) => CHEQUE_STATUS[r.status] ?? r.status },
     { header: "Cleared / bounced on", value: (r) => r.settled_on ?? "" },
     { header: "Amount", value: (r) => money2(r.amount) },
+    { header: "Paid in parts", value: (r) => money2(r.paid ?? 0) },
   ];
 
   if (loading) return <Loading />;
@@ -689,10 +692,10 @@ export function ChequesReport({ api, ui, fromDate, toDate, formatMoney, cur }: M
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <KPI label="Pending to receive" value={formatMoney(sum(pendingIn), cur)} sub={`${pendingIn.length} cheques`} />
-        <KPI label="Pending to pay" value={formatMoney(sum(pendingOut), cur)} sub={`${pendingOut.length} cheques`} />
+        <KPI label="Pending to receive" value={formatMoney(left(pendingIn), cur)} sub={`${pendingIn.length} cheques`} />
+        <KPI label="Pending to pay" value={formatMoney(left(pendingOut), cur)} sub={`${pendingOut.length} cheques`} />
         <KPI label="Received & cleared" value={formatMoney(sum(clearedIn), cur)} sub={`${clearedIn.length} in period${outLine(clearedOut, "paid out")}`} />
-        <KPI label="Received & bounced" value={formatMoney(sum(bouncedIn), cur)} sub={`${bouncedIn.length} in period${outLine(bouncedOut, "yours bounced")}`} />
+        <KPI label="Received & bounced" value={formatMoney(left(bouncedIn), cur)} sub={`${bouncedIn.length} in period${outLine(bouncedOut, "yours bounced", left)}`} />
       </div>
       <Card className="shadow-card p-4">
         <Toolbar title="Cheques" rows={rows} columns={columns} filename={`cheques_${fromDate}_${toDate}`} />
@@ -721,7 +724,10 @@ export function ChequesReport({ api, ui, fromDate, toDate, formatMoney, cur }: M
                       {CHEQUE_STATUS[r.status] ?? r.status}
                       {r.settled_on && <span className="text-muted-foreground"> · {fmtDate(r.settled_on)}</span>}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums font-semibold">{formatMoney(r.amount, cur)}</TableCell>
+                    <TableCell className="text-right tabular-nums font-semibold">
+                      {formatMoney(r.amount, cur)}
+                      {(r.paid ?? 0) > 0 && <div className="text-xs font-normal text-muted-foreground">{formatMoney(r.paid!, cur)} paid in parts</div>}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
