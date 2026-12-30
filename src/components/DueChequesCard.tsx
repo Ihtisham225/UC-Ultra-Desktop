@@ -1,7 +1,7 @@
 import { FileCheck2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { formatMoney } from "@/lib/format";
-import { daysUntil, dueLabel, type ChequeDto } from "@/lib/cheques";
+import { chequeLeft, daysUntil, dueLabel, type ChequeDto } from "@/lib/cheques";
 import { fmtDate } from "@/lib/date-format";
 
 /**
@@ -19,7 +19,7 @@ export function DueChequesCard({
   renderLink: (children: React.ReactNode) => React.ReactNode;
 }) {
   if (cheques.length === 0) return null;
-  const total = cheques.reduce((a, c) => a + c.amount, 0);
+  const total = cheques.reduce((a, c) => a + chequeLeft(c), 0);
   return (
     <Card className="p-4 border-warning/40 bg-warning/5">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -40,7 +40,7 @@ export function DueChequesCard({
                 <div className="text-xs text-muted-foreground">{c.bank_name ?? "Cheque"} · {fmtDate(c.cheque_date)}</div>
               </div>
               <div className="text-end shrink-0">
-                <div className="tabular-nums font-semibold">{formatMoney(c.amount, currency)}</div>
+                <div className="tabular-nums font-semibold">{formatMoney(chequeLeft(c), currency)}</div>
                 <div className={`text-xs ${days <= 0 ? "text-destructive" : "text-warning"}`}>{dueLabel(days)}</div>
               </div>
             </div>

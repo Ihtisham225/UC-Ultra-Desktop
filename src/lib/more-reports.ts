@@ -155,6 +155,8 @@ export interface ChequeReportRow {
   party_id?: string | null;
   direction: "received" | "issued";
   amount: number;
+  /** Paid towards it in parts. Optional: an older server doesn't send it. */
+  paid?: number;
   cheque_date: string;
   status: "pending" | "cleared" | "bounced";
   /** yyyy-mm-dd it cleared or bounced, if it has. */

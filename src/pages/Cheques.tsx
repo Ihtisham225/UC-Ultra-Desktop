@@ -1,7 +1,7 @@
 import { businessWords } from "@/lib/business-word";
 import { useCallback } from "react";
 import { ChequesScreen, type ChequeEdit } from "@/components/ChequesScreen";
-import type { ChequeCreate, ChequeLink, ChequeLinkOptions } from "@/lib/cheques";
+import type { ChequeCreate, ChequeLink, ChequeLinkOptions, ChequePaymentCreate } from "@/lib/cheques";
 import { useShop } from "@/contexts/ShopContext";
 import { rpc } from "@/lib/apiClient";
 import { syncNow } from "@/lib/syncEngine";
@@ -37,6 +37,13 @@ export default function Cheques() {
   };
   const clear = async (id: string, accountId: string | null) => after(await rpc<Result>("clearChequeAction", id, accountId));
   const bounce = async (id: string) => after(await rpc<Result>("bounceChequeAction", id));
+  // Money paid towards a cheque in parts moves accounts only, never the khata.
+  const addPayment = async (id: string, input: ChequePaymentCreate) => {
+    const res = await rpc<Result & { completed?: boolean }>("addChequePaymentAction", id, input);
+    await after(res);
+    return res;
+  };
+  const removePayment = async (id: string, paymentId: string) => after(await rpc<Result>("deleteChequePaymentAction", id, paymentId));
   // Correcting the number/bank/date rewrites the cheque's label on its khata
   // entries, so the returned rows are applied the same way.
   const update = async (id: string, input: ChequeEdit) => after(await rpc<Result>("updateChequeAction", id, input));
@@ -70,6 +77,8 @@ export default function Cheques() {
       list={list}
       clear={clear}
       bounce={bounce}
+      addPayment={addPayment}
+      removePayment={removePayment}
       update={update}
       create={create}
       link={link}

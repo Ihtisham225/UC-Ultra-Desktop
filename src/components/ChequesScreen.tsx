@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { BadgeCheck, Ban, FileCheck2, Link2, Pencil, Plus } from "lucide-react";
+import { BadgeCheck, Ban, FileCheck2, HandCoins, Link2, Pencil, Plus, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -15,10 +15,11 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { Pagination } from "@/components/Pagination";
 import { usePagination } from "@/hooks/usePagination";
 import { formatMoney } from "@/lib/format";
-import { chequeWho, daysUntil, dueLabel } from "@/lib/cheques";
-import type { ChequeCreate, ChequeDto, ChequeLink, ChequeLinkOptions } from "@/lib/cheques";
+import { chequeLeft, chequeWho, daysUntil, dueLabel, paidInParts } from "@/lib/cheques";
+import type { ChequeCreate, ChequeDto, ChequeLink, ChequeLinkOptions, ChequePaymentCreate } from "@/lib/cheques";
 import { PartySelect } from "@/components/PartySelect";
 import { fmtDate } from "@/lib/date-format";
+import { todayISO } from "@/lib/salary-period";
 
 type Status = "pending" | "cleared" | "bounced" | "all";
 // One loose shape: the terminal compiles without strict mode, where a
@@ -44,7 +45,7 @@ export interface ChequeEdit {
  * (RPC) share this screen.
  */
 export function ChequesScreen({
-  currency, reminderDays, canManage, list, clear, bounce, update, create, link, linkOptions,
+  currency, reminderDays, canManage, list, clear, bounce, addPayment, removePayment, update, create, link, linkOptions,
 }: {
   currency: string;
   reminderDays: number;
@@ -52,6 +53,9 @@ export function ChequesScreen({
   list: (status: Status) => Promise<ChequeDto[]>;
   clear: (id: string, accountId: string | null) => Promise<Result>;
   bounce: (id: string) => Promise<Result>;
+  /** Money paid towards a pending cheque. Omitted = no payments. */
+  addPayment?: (id: string, input: ChequePaymentCreate) => Promise<Result & { completed?: boolean }>;
+  removePayment?: (id: string, paymentId: string) => Promise<Result>;
   /** Correct a mistyped number / bank / date / note. Omitted = no Edit button. */
   update?: (id: string, input: ChequeEdit) => Promise<Result>;
   /** Add a cheque from this page. Omitted = no "Add cheque" button. */
@@ -72,6 +76,7 @@ export function ChequesScreen({
   const { confirm, dialog: confirmDialog } = useConfirm();
   const [adding, setAdding] = useState(false);
   const [linking, setLinking] = useState<ChequeDto | null>(null);
+  const [paying, setPaying] = useState<ChequeDto | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -84,7 +89,7 @@ export function ChequesScreen({
 
   const pending = useMemo(() => rows.filter((r) => r.status === "pending"), [rows]);
   const dueSoon = pending.filter((r) => daysUntil(r.cheque_date) <= reminderDays);
-  const pendingTotal = pending.reduce((a, r) => a + r.amount, 0);
+  const pendingTotal = pending.reduce((a, r) => a + chequeLeft(r), 0);
 
   const doClear = async () => {
     if (!clearing) return;
@@ -122,11 +127,13 @@ export function ChequesScreen({
     }
   };
   const doBounce = async (c: ChequeDto) => {
+    const left = chequeLeft(c);
+    const kept = c.paid_amount ? ` The ${formatMoney(c.paid_amount, currency)} already paid stays as it is.` : "";
     const ok = await confirm({
       title: `Cheque ${c.cheque_number} bounced?`,
       description: c.link === "ledger" || c.link === undefined
-        ? `${formatMoney(c.amount, currency)} goes back on ${c.person_name}'s khata.`
-        : "It isn't on any ledger, so nothing changes on a khata — it is only marked bounced.",
+        ? `${formatMoney(left, currency)} goes back on ${c.person_name}'s khata.${kept}`
+        : `It isn't on any ledger, so nothing changes on a khata — it is only marked bounced.${kept}`,
       confirmLabel: "Mark bounced",
       variant: "destructive",
     });
@@ -134,7 +141,7 @@ export function ChequesScreen({
     const res = await bounce(c.id);
     if (!res.ok) return toast.error(res.error ?? "Couldn't mark it bounced");
     toast.success(c.link === "ledger" || c.link === undefined
-      ? `Put ${formatMoney(c.amount, currency)} back on ${c.person_name}'s khata`
+      ? `Put ${formatMoney(left, currency)} back on ${c.person_name}'s khata`
       : `Cheque ${c.cheque_number} marked bounced`);
     await load();
   };
@@ -148,7 +155,7 @@ export function ChequesScreen({
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             Add a cheque here — on its own, for a customer or supplier, or against their ledger — or from the Ledger (Record payment → Paid by cheque).
-            Mark it cleared once the bank pays it, or bounced.
+            Mark it cleared once the bank pays it, or bounced. If it is paid off in parts instead, record each payment on it.
           </p>
         </div>
         {canManage && create && linkOptions && (
@@ -186,7 +193,6 @@ export function ChequesScreen({
               <tr>
                 <th className="text-start p-3">Cheque #</th>
                 <th className="text-start p-3">From / to</th>
-                <th className="text-start p-3">Bank</th>
                 <th className="text-start p-3">Cheque date</th>
                 <th className="text-end p-3">Amount</th>
                 <th className="text-start p-3">Status</th>
@@ -195,15 +201,18 @@ export function ChequesScreen({
             </thead>
             <tbody>
               {loading && rows.length === 0 ? (
-                <tr><td colSpan={7} className="p-8 text-center text-muted-foreground">Loading…</td></tr>
+                <tr><td colSpan={6} className="p-8 text-center text-muted-foreground">Loading…</td></tr>
               ) : visible.length === 0 ? (
-                <tr><td colSpan={7} className="p-8 text-center text-muted-foreground">No cheques here.</td></tr>
+                <tr><td colSpan={6} className="p-8 text-center text-muted-foreground">No cheques here.</td></tr>
               ) : visible.map((c) => {
                 const days = daysUntil(c.cheque_date);
                 const soon = c.status === "pending" && days <= reminderDays;
                 return (
                   <tr key={c.id} className="border-t">
-                    <td className="p-3 font-mono">{c.cheque_number}</td>
+                    <td className="p-3">
+                      <div className="font-mono">{c.cheque_number}</div>
+                      {c.bank_name && <div className="text-xs text-muted-foreground">{c.bank_name}</div>}
+                    </td>
                     <td className="p-3">
                       <div className={`font-medium ${c.person_name ? "" : "text-muted-foreground"}`}>{chequeWho(c)}</div>
                       <div className="text-xs text-muted-foreground">
@@ -213,24 +222,36 @@ export function ChequesScreen({
                         {c.link === "none" && " · not linked"}
                       </div>
                     </td>
-                    <td className="p-3 text-muted-foreground">{c.bank_name ?? "—"}</td>
                     <td className="p-3 whitespace-nowrap">
                       <div>{fmtDate(new Date(`${c.cheque_date}T00:00:00`))}</div>
                       {c.status === "pending" && (
                         <div className={`text-xs ${days < 0 ? "text-destructive" : soon ? "text-warning" : "text-muted-foreground"}`}>{dueLabel(days)}</div>
                       )}
                     </td>
-                    <td className="p-3 text-end tabular-nums font-medium">{formatMoney(c.amount, currency)}</td>
+                    <td className="p-3 text-end tabular-nums font-medium whitespace-nowrap">
+                      {formatMoney(c.amount, currency)}
+                      {(c.paid_amount ?? 0) > 0 && !paidInParts(c) && (
+                        <div className="text-xs font-normal text-muted-foreground">
+                          <div>{formatMoney(c.paid_amount!, currency)} paid</div>
+                          {c.status === "pending" && <div className="text-warning">{formatMoney(chequeLeft(c), currency)} left</div>}
+                        </div>
+                      )}
+                    </td>
                     <td className="p-3">
-                      {c.status === "pending" && <Badge variant="outline">Pending</Badge>}
+                      {c.status === "pending" && <Badge variant="outline" className="whitespace-nowrap">{c.paid_amount ? "Part paid" : "Pending"}</Badge>}
                       {c.status === "cleared" && (
-                        <Badge variant="outline" className="text-success border-success/40">Cleared{c.account_name ? ` · ${c.account_name}` : ""}</Badge>
+                        <Badge variant="outline" className="text-success border-success/40">{paidInParts(c) ? "Paid in parts" : `Cleared${c.account_name ? ` · ${c.account_name}` : ""}`}</Badge>
                       )}
                       {c.status === "bounced" && <Badge variant="outline" className="text-destructive border-destructive/40">Bounced</Badge>}
                     </td>
                     <td className="p-3 text-end whitespace-nowrap">
+                      {!canManage && !!c.payments?.length && (
+                        <Button size="sm" variant="ghost" onClick={() => setPaying(c)}>
+                          <HandCoins className="size-4 mr-1" /> Payments
+                        </Button>
+                      )}
                       {canManage && (
-                        <div className="flex justify-end gap-1.5">
+                        <div className="flex flex-wrap justify-end gap-1.5 min-w-[11.5rem]">
                           {link && linkOptions && c.link && c.link !== "ledger" && (
                             <Button size="sm" variant="ghost" onClick={() => setLinking(c)} aria-label={`Link cheque ${c.cheque_number}`} title="Link to a customer, supplier or ledger">
                               <Link2 className="size-4" />
@@ -239,6 +260,11 @@ export function ChequesScreen({
                           {update && (
                             <Button size="sm" variant="ghost" onClick={() => startEdit(c)} aria-label={`Edit cheque ${c.cheque_number}`} title="Edit cheque details">
                               <Pencil className="size-4" />
+                            </Button>
+                          )}
+                          {addPayment && (c.status === "pending" || !!c.payments?.length) && (
+                            <Button size="sm" variant={c.status === "pending" ? "outline" : "ghost"} onClick={() => setPaying(c)}>
+                              <HandCoins className="size-4 mr-1" /> {c.status === "pending" ? "Payment" : "Payments"}
                             </Button>
                           )}
                           {c.status === "pending" && (<>
@@ -309,7 +335,7 @@ export function ChequesScreen({
             <DialogTitle>Cheque {clearing?.cheque_number} cleared</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            {clearing && `${formatMoney(clearing.amount, currency)} ${clearing.direction === "received" ? "goes into" : "comes out of"} the account you choose.${clearing.link === "ledger" || clearing.link === undefined ? ` ${clearing.person_name}'s khata already shows it as paid.` : ""}`}
+            {clearing && `${clearing.paid_amount ? `${formatMoney(clearing.paid_amount, currency)} was already paid. The other ` : ""}${formatMoney(chequeLeft(clearing), currency)} ${clearing.direction === "received" ? "goes into" : "comes out of"} the account you choose.${clearing.link === "ledger" || clearing.link === undefined ? ` ${clearing.person_name}'s khata already shows it as paid.` : ""}`}
           </p>
           <AccountPicker value={accountId} onChange={setAccountId} label={clearing?.direction === "issued" ? "Paid from" : "Deposited into"} allowNone={false} />
           <DialogFooter>
@@ -318,6 +344,15 @@ export function ChequesScreen({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ChequePaymentsDialog
+        key={paying?.id ?? "closed"}
+        cheque={paying}
+        onClose={() => setPaying(null)}
+        currency={currency}
+        add={canManage ? addPayment : undefined}
+        remove={canManage ? removePayment : undefined}
+        onChanged={() => { setPaying(null); void load(); }}
+      />
       {create && linkOptions && (
         <AddChequeDialog
           open={adding}
@@ -340,6 +375,155 @@ export function ChequesScreen({
       )}
       {confirmDialog}
     </div>
+  );
+}
+
+/** What was paid towards a cheque in parts, and the next part. */
+function ChequePaymentsDialog({
+  cheque, onClose, currency, add, remove, onChanged,
+}: {
+  cheque: ChequeDto | null; onClose: () => void; currency: string;
+  add?: (id: string, input: ChequePaymentCreate) => Promise<Result & { completed?: boolean }>;
+  remove?: (id: string, paymentId: string) => Promise<Result>;
+  onChanged: () => void;
+}) {
+  // One id per payment typed: pressing Save again after a lost reply can't
+  // record it twice. The host keys this dialog by cheque, so each opening
+  // starts afresh.
+  const [paymentId] = useState(() => crypto.randomUUID());
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(todayISO);
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { confirm, dialog: confirmDialog } = useConfirm();
+
+  const left = cheque ? chequeLeft(cheque) : 0;
+  const paid = cheque?.paid_amount ?? 0;
+  const amt = Number(amount) || 0;
+  const received = cheque?.direction !== "issued";
+  const canAdd = !!add && cheque?.status === "pending";
+  // One the bank cleared, or that bounced, was settled around its payments.
+  const canRemove = !!remove && !!cheque && (cheque.status === "pending" || paidInParts(cheque));
+
+  const save = async () => {
+    if (!cheque || !add) return;
+    if (!(amt > 0)) return toast.error("Enter the amount");
+    if (amt > left) return toast.error(`Only ${formatMoney(left, currency)} is left on this cheque`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return toast.error("Enter the payment date");
+    if (!accountId) return toast.error("Choose the account");
+    setBusy(true);
+    try {
+      const res = await add(cheque.id, { id: paymentId, amount: amt, account_id: accountId, date, notes: notes.trim() || null });
+      if (!res.ok) return toast.error(res.error ?? "Couldn't save the payment");
+      toast.success(res.completed ? `Cheque ${cheque.cheque_number} is paid in full` : "Payment saved");
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't save the payment");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const doRemove = async (id: string, value: number) => {
+    if (!cheque || !remove) return;
+    const ok = await confirm({
+      title: `Remove this payment of ${formatMoney(value, currency)}?`,
+      description: `Its money ${received ? "comes back out of" : "goes back into"} the account, and it is left on the cheque again.`,
+      confirmLabel: "Remove payment",
+      variant: "destructive",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const res = await remove(cheque.id, id);
+      if (!res.ok) return toast.error(res.error ?? "Couldn't remove the payment");
+      toast.success("Payment removed");
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't remove the payment");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Dialog open={!!cheque} onOpenChange={(o) => !o && onClose()}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Payments on cheque {cheque?.cheque_number}</DialogTitle>
+          </DialogHeader>
+          {cheque && (
+            <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (canAdd) void save(); }}>
+              <div className="grid grid-cols-3 gap-2 text-sm">
+                {([["Cheque", cheque.amount], [received ? "Received" : "Paid", paid], [cheque.status === "bounced" ? "Bounced" : cheque.status === "cleared" && left > 0 ? "Cleared by bank" : "Left", left]] as const).map(([label, value]) => (
+                  <div key={label} className="rounded-lg border p-2.5">
+                    <div className="text-xs text-muted-foreground">{label}</div>
+                    <div className="font-semibold tabular-nums">{formatMoney(value, currency)}</div>
+                  </div>
+                ))}
+              </div>
+              {!!cheque.payments?.length && (
+                <div className="divide-y rounded-lg border max-h-52 overflow-y-auto">
+                  {cheque.payments.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                      <div className="min-w-0">
+                        <div>{fmtDate(p.date)}{p.account_name ? <span className="text-muted-foreground"> · {p.account_name}</span> : null}</div>
+                        {p.notes && <div className="text-xs text-muted-foreground break-words">{p.notes}</div>}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="font-medium tabular-nums">{formatMoney(p.amount, currency)}</span>
+                        {canRemove && (
+                          <Button type="button" size="sm" variant="ghost" className="text-destructive" disabled={busy} data-enter-skip
+                            onClick={() => void doRemove(p.id, p.amount)} aria-label={`Remove payment of ${formatMoney(p.amount, currency)}`} title="Remove payment">
+                            <Trash2 className="size-4" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {canAdd && (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cheque-payment-amount">{received ? "Amount received" : "Amount paid"} ({currency})</Label>
+                      <Input id="cheque-payment-amount" autoFocus inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Date</Label>
+                      <DateInput value={date} onChange={(e) => setDate(e.target.value)} />
+                    </div>
+                  </div>
+                  <AccountPicker value={accountId} onChange={setAccountId} label={received ? "Received into" : "Paid from"} allowNone={false} />
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cheque-payment-note">Note</Label>
+                    <Input id="cheque-payment-note" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
+                  </div>
+                  <p className={`text-xs ${amt > left ? "text-destructive" : "text-muted-foreground"}`}>
+                    {amt > left
+                      ? `Only ${formatMoney(left, currency)} is left on this cheque.`
+                      : amt > 0 && amt === left
+                        ? "This completes the cheque. It moves to Cleared."
+                        : amt > 0
+                          ? `${formatMoney(left - amt, currency)} will be left on the cheque.`
+                          : cheque.link === "ledger"
+                            ? `${cheque.person_name}'s ledger doesn't change: the whole cheque came off it when it was recorded.`
+                            : "The money goes through the account you choose. No ledger changes."}
+                  </p>
+                </>
+              )}
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={onClose}>{canAdd ? "Cancel" : "Close"}</Button>
+                {canAdd && <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save payment"}</Button>}
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+      {confirmDialog}
+    </>
   );
 }
 
