@@ -5,6 +5,7 @@
  * component shows the error in the tab when there isn't one.
  */
 import type { BalanceSheetData } from "@/lib/balance-sheet";
+import type { ChequeStatementRow } from "@/lib/cheque-statement";
 import { rpc } from "@/lib/apiClient";
 import type {
   AccountHistory,
@@ -31,6 +32,7 @@ export const moreReportsApi: MoreReportsApi = {
   accounts: (fromDate, toDate) => rpc<AccountsReport>("accountsReportAction", fromDate, toDate),
   accountHistory: (accountId) => rpc<AccountHistory>("accountHistoryReportAction", accountId),
   cheques: (fromDate, toDate) => rpc<ChequeReportRow[]>("chequesReportAction", fromDate, toDate),
+  chequeStatement: () => rpc<ChequeStatementRow[]>("loadChequeStatementAction"),
   collection: (fromDate, toDate) => rpc<CollectionRow[]>("collectionReportAction", fromDate, toDate),
   payments: (fromDate, toDate, fromISO, toISO) => rpc<PaymentsReport>("paymentsReportAction", fromDate, toDate, fromISO, toISO),
   summary: (fromDate, toDate, fromISO, toISO) => rpc<SummaryReport>("loadSummaryReportAction", fromDate, toDate, fromISO, toISO),

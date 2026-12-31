@@ -26,7 +26,7 @@ export interface PartyOptionLite {
  * is how the counter knows a person apart when two share a name.
  */
 export function PartySelect({
-  value, onChange, options, placeholder = "Select…", emptyLabel = "None", className, step, onPicked,
+  value, onChange, options, placeholder = "Select…", emptyLabel = "None", searchPlaceholder = "Search by name, phone or ID…", className, step, onPicked,
 }: {
   value: string;
   onChange: (id: string) => void;
@@ -34,6 +34,7 @@ export function PartySelect({
   placeholder?: string;
   /** Label for the "no party" choice; pass null to make the choice required. */
   emptyLabel?: string | null;
+  searchPlaceholder?: string;
   className?: string;
   /** Place in a screen's Enter chain (lib/checkout-keys); arriving opens the list. */
   step?: number;
@@ -92,7 +93,7 @@ export function PartySelect({
           defaultValue={selected ? `${selected.name} ${selected.phone ?? ""} ${selected.id}` : emptyLabel ?? undefined}
           filter={partyFilter}
         >
-          <CommandInput placeholder="Search by name, phone or ID…" />
+          <CommandInput placeholder={searchPlaceholder} />
           <CommandList>
             <CommandEmpty>No match.</CommandEmpty>
             <CommandGroup>

@@ -7,6 +7,7 @@
  * Types only. ⚠️ COPIED verbatim to the desktop, like
  * components/reports/MoreReports.tsx which renders them.
  */
+import type { ChequeStatementRow } from "./cheque-statement";
 import type { BalanceSheetData } from "./balance-sheet";
 
 export interface AssetReportRow {
@@ -385,6 +386,8 @@ export interface MoreReportsApi {
   /** One account's whole history, for the account filter. */
   accountHistory: (accountId: string) => Promise<AccountHistory>;
   cheques: (fromDate: string, toDate: string) => Promise<ChequeReportRow[]>;
+  /** Every cheque with the payments made on it, for the cheque statement. */
+  chequeStatement?: () => Promise<ChequeStatementRow[]>;
   collection: (fromDate: string, toDate: string) => Promise<CollectionRow[]>;
   /** Every product (with its variants) the Flow report can be run for. */
   flowProducts: () => Promise<FlowProductOption[]>;
