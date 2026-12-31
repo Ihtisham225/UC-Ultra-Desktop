@@ -19,6 +19,7 @@ import { partyInLedgerKey } from "@/lib/customer-type";
 import { accountStatement, statementPeriod } from "@/lib/account-statement";
 import { formatQty } from "@/lib/format";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
+import { ChequeStatement } from "@/components/reports/ChequeStatement";
 import { CatalogFilterBar, useCatalogFilter, useCatalogLists } from "@/components/reports/CatalogFilterBar";
 import {
   ACCOUNT_KIND_LABELS,
@@ -655,7 +656,22 @@ function AccountHistoryView({ api, ui, fromDate, toDate, formatMoney, cur, accou
 
 const CHEQUE_STATUS: Record<string, string> = { pending: "Pending", cleared: "Cleared", bounced: "Bounced" };
 
-export function ChequesReport({ api, ui, fromDate, toDate, formatMoney, cur }: MoreReportProps) {
+/** The period's cheques at a glance, or how each one was paid (searchable, printable). */
+export function ChequesReport(props: MoreReportProps) {
+  const [view, setView] = useState<"overview" | "statement">("overview");
+  if (!props.api.chequeStatement) return <ChequesOverview {...props} />;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2 print:hidden" role="group" aria-label="View">
+        <Button size="sm" variant={view === "overview" ? "default" : "outline"} aria-pressed={view === "overview"} onClick={() => setView("overview")}>Overview</Button>
+        <Button size="sm" variant={view === "statement" ? "default" : "outline"} aria-pressed={view === "statement"} onClick={() => setView("statement")}>Statement (how each was paid)</Button>
+      </div>
+      {view === "overview" ? <ChequesOverview {...props} /> : <ChequeStatement {...props} />}
+    </div>
+  );
+}
+
+function ChequesOverview({ api, ui, fromDate, toDate, formatMoney, cur }: MoreReportProps) {
   const { KPI, Toolbar, Empty } = ui;
   const { data, error, loading } = useReport(() => api.cheques(fromDate, toDate), `${fromDate}|${toDate}`);
   const people = useCustomerTypeFilter();
