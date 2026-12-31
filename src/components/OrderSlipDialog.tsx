@@ -91,7 +91,7 @@ export function OrderSlipDialog({
 
   return (
     <Dialog open={!!slip} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent data-enter-chain="off" className="sm:max-w-md bg-white text-black">
+      <DialogContent data-enter-chain="off" className="sm:max-w-xl bg-white text-black">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-black">
             {kind === "purchase" ? <ClipboardList className="size-5" /> : <Truck className="size-5" />}
@@ -136,7 +136,7 @@ export function OrderSlipDialog({
             </div>
           </>
         )}
-        <DialogFooter className="gap-2 sm:gap-2 flex-wrap">
+        <DialogFooter className="gap-2 sm:gap-2 sm:flex-wrap sm:space-x-0">
           {slip?.kind === "delivery" && slip.driver_phone && (
             <Button variant="outline" onClick={() => send(slip.driver_phone, "driver")} className="border-gray-300 bg-white text-gray-900 hover:bg-gray-100">
               <MessageCircle className="size-4 mr-2" /> WhatsApp driver
