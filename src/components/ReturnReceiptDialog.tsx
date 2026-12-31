@@ -50,14 +50,14 @@ export function ReturnReceiptDialog({ slip, onClose }: { slip: ReturnSlip | null
 
   return (
     <Dialog open={!!slip} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent data-enter-chain="off" className="sm:max-w-md bg-white text-black">
+      <DialogContent data-enter-chain="off" className="sm:max-w-xl bg-white text-black">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-black">
             <Undo2 className="size-5" /> Return {slip?.return_number}
           </DialogTitle>
         </DialogHeader>
         {slip && <ReturnSlipPaper slip={slip} />}
-        <DialogFooter className="gap-2 sm:gap-2">
+        <DialogFooter className="gap-2 sm:gap-2 sm:flex-wrap sm:space-x-0">
           {slip?.customer?.phone && (
             <Button variant="outline" onClick={sendWhatsApp} className="border-gray-300 bg-white text-gray-900 hover:bg-gray-100">
               <MessageCircle className="size-4 mr-2" /> WhatsApp
