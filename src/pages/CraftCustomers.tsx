@@ -16,6 +16,8 @@ import { personLoginApi } from "@/lib/person-login-api";
 import type { PersonToShare } from "@/lib/people-login";
 import { Plus, Users, Search, Printer, Trash2, HandCoins, FileText, Edit2, Smartphone } from "lucide-react";
 import { toast } from "sonner";
+import { KhataRequestsCard, sentToThem, useKhataReason } from "@/components/SharedKhata";
+import { useKhataLocks } from "@/lib/khata-api";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useDuplicatePartyConfirm } from "@/components/DuplicatePartyDialog";
 import { findDuplicatePartiesLocal } from "@/lib/partyDuplicatesLocal";
@@ -89,6 +91,7 @@ export default function CraftCustomers() {
   /** Whose phone-app login is being shared. */
   const [sharing, setSharing] = useState<PersonToShare | null>(null);
   const { confirm, dialog: confirmDialog } = useConfirm();
+  const { askReason, shared, reasonDialog } = useKhataReason(useKhataLocks(currentShop?.id));
   const { confirmDuplicates, duplicateDialog } = useDuplicatePartyConfirm();
 
   const [customers, setCustomers] = useState<CraftCustomer[]>([]);
@@ -230,6 +233,9 @@ export default function CraftCustomers() {
     if (!challanForm.customer_id) return toast.error("Pick a customer");
     const amount = parseFloat(challanForm.amount);
     if (!Number.isFinite(amount) || amount <= 0) return toast.error("Enter an amount");
+    const old = challanForm.id ? challans.find((c) => c.id === challanForm.id) : null;
+    const why = old ? await askReason("change", { party_id: old.customer_id, person: old.customer_name }) : "";
+    if (why === null) return;
     setBusy(true);
     try {
       const res = await rpc<Res>("saveCustomerChallanAction", {
@@ -241,7 +247,8 @@ export default function CraftCustomers() {
         bill_no: challanForm.bill_no || null,
         bilty_no: challanForm.bilty_no || null,
         notes: challanForm.notes || null,
-      });
+      }, why);
+      if (sentToThem(res)) return setChallanOpen(false);
       if (!res.ok) return toast.error(res.error);
       toast.success(challanForm.id ? "Challan updated" : "Challan saved");
       setChallanOpen(false);
@@ -257,6 +264,9 @@ export default function CraftCustomers() {
     if (!paymentForm.customer_id) return toast.error("Pick a customer");
     const amount = parseFloat(paymentForm.amount);
     if (!Number.isFinite(amount) || amount <= 0) return toast.error("Enter an amount");
+    const old = paymentForm.id ? payments.find((p) => p.id === paymentForm.id) : null;
+    const why = old ? await askReason("change", { party_id: old.customer_id, person: old.customer_name }) : "";
+    if (why === null) return;
     setBusy(true);
     try {
       const res = await rpc<Res>("saveCustomerPaymentAction", {
@@ -267,7 +277,8 @@ export default function CraftCustomers() {
         method: paymentForm.method || "cash",
         reference: paymentForm.reference || null,
         note: paymentForm.note || null,
-      });
+      }, why);
+      if (sentToThem(res)) return setPaymentOpen(false);
       if (!res.ok) return toast.error(res.error);
       toast.success(paymentForm.id ? "Payment updated" : "Payment recorded");
       setPaymentOpen(false);
@@ -316,26 +327,34 @@ export default function CraftCustomers() {
   };
 
   const removeChallan = async (c: CustomerChallanDto) => {
-    const ok = await confirm({
+    const sh = shared(c.customer_id);
+    const why = sh ? await askReason("cancel", { party_id: c.customer_id, person: c.customer_name }) : "";
+    if (why === null) return;
+    const ok = sh || await confirm({
       title: `Delete challan #${c.number}?`,
       description: `${c.customer_name} · ${formatMoney(c.amount, cur)}`,
       variant: "destructive",
     });
     if (!ok) return;
-    const res = await rpc<Res>("deleteCustomerChallanAction", c.id);
+    const res = await rpc<Res>("deleteCustomerChallanAction", c.id, why);
+    if (sentToThem(res)) return;
     if (!res.ok) return toast.error(res.error);
     toast.success("Challan deleted");
     await load();
   };
 
   const removePayment = async (p: CustomerPaymentDto) => {
-    const ok = await confirm({
+    const sh = shared(p.customer_id);
+    const why = sh ? await askReason("cancel", { party_id: p.customer_id, person: p.customer_name }) : "";
+    if (why === null) return;
+    const ok = sh || await confirm({
       title: `Delete payment #${p.number}?`,
       description: `${p.customer_name} · ${formatMoney(p.amount, cur)}`,
       variant: "destructive",
     });
     if (!ok) return;
-    const res = await rpc<Res>("deleteCustomerPaymentAction", p.id);
+    const res = await rpc<Res>("deleteCustomerPaymentAction", p.id, why);
+    if (sentToThem(res)) return;
     if (!res.ok) return toast.error(res.error);
     toast.success("Payment deleted");
     await load();
@@ -367,6 +386,7 @@ export default function CraftCustomers() {
     <div className="max-w-6xl mx-auto space-y-6">
       {sharing && <ShareLoginDialog api={personLoginApi} person={sharing} onClose={() => setSharing(null)} />}
       {confirmDialog}
+      {reasonDialog}
       {duplicateDialog}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -392,6 +412,8 @@ export default function CraftCustomers() {
           </div>
         )}
       </div>
+
+      <KhataRequestsCard craft currency={cur} canAnswer={canManage} onChanged={() => void load()} />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Card className="p-4">
@@ -520,7 +542,7 @@ export default function CraftCustomers() {
                         actions={[
                           { label: "Print", icon: Printer, onClick: () => setPrinting(c) },
                           { label: "Edit", icon: Edit2, onClick: () => openChallan(c), hidden: !canManage },
-                          { label: "Delete", icon: Trash2, onClick: () => void removeChallan(c), destructive: true, hidden: !canManage },
+                          { label: shared(c.customer_id) ? "Cancel it" : "Delete", icon: Trash2, onClick: () => void removeChallan(c), destructive: true, hidden: !canManage },
                         ]}
                       />
                     </TableCell>
@@ -563,7 +585,7 @@ export default function CraftCustomers() {
                       <RowActions
                         actions={[
                           { label: "Edit", icon: Edit2, onClick: () => openPayment(p), hidden: !canManage },
-                          { label: "Delete", icon: Trash2, onClick: () => void removePayment(p), destructive: true, hidden: !canManage },
+                          { label: shared(p.customer_id) ? "Cancel it" : "Delete", icon: Trash2, onClick: () => void removePayment(p), destructive: true, hidden: !canManage },
                         ]}
                       />
                     </TableCell>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Bell, FileCheck2, HandCoins, PackageX } from "lucide-react";
+import { AlertTriangle, Bell, FileCheck2, HandCoins, MessageCircleQuestion, PackageX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { markSeen, readSeen, type AppNotification } from "@/lib/notifications";
@@ -10,7 +10,7 @@ export function setNotificationsLoader(fn: () => Promise<AppNotification[]>) {
   loader = fn;
 }
 
-const ICON = { low_stock: PackageX, cheque: FileCheck2, debt_due: HandCoins } as const;
+const ICON = { low_stock: PackageX, cheque: FileCheck2, debt_due: HandCoins, khata: MessageCircleQuestion } as const;
 const TONE = {
   info: "text-primary",
   warning: "text-warning",
@@ -20,6 +20,7 @@ const SECTION: Record<AppNotification["kind"], string> = {
   cheque: "Cheques",
   low_stock: "Low stock",
   debt_due: "Ledger due dates",
+  khata: "Ledger requests",
 };
 
 /** Today's notifications per shop, so the books are asked at most once a day. */
@@ -127,7 +128,7 @@ export function NotificationBell({
   };
 
   const groups = useMemo(() => {
-    const order: AppNotification["kind"][] = ["cheque", "low_stock", "debt_due"];
+    const order: AppNotification["kind"][] = ["khata", "cheque", "low_stock", "debt_due"];
     return order
       .map((k) => ({ kind: k, rows: items.filter((i) => i.kind === k) }))
       .filter((g) => g.rows.length > 0);

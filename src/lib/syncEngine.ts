@@ -32,6 +32,7 @@ import {
   getById,
   deleteLocal,
 } from './localDb'
+import { rememberKhataLocks } from './khataLocks'
 import { LINE_PARENTS, orphanedLines } from './unsentLines'
 
 // ─── Pull ───────────────────────────────────────────────────────────────────
@@ -54,7 +55,8 @@ export async function pullAll() {
     SYNC_TABLES.map(async (table) => ({ table, since: await getLastPulledAt(table, shopId, !!scope?.onlyShop) })),
   )
 
-  const { changes, serverTime, liveIds, liveShopId, dataResetAt } = await syncPull(tables)
+  const { changes, serverTime, liveIds, liveShopId, dataResetAt, khataLocks } = await syncPull(tables)
+  if (khataLocks && liveShopId) rememberKhataLocks(liveShopId, khataLocks)
   // The store was switched while this pull was in flight: the rows are still
   // right (each carries its shop_id), but these watermarks belong to the
   // store the token now names — and its next pull will fetch them itself.

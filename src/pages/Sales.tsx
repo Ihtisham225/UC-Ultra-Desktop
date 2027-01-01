@@ -43,6 +43,9 @@ import type { ManualSaleProduct } from "@/lib/manual-sale";
 import { DeliveryOrderDialog, type DeliveryOrderInput, type DeliveryOrderRow, type DeliveryOrdersApi } from "@/components/DeliveryOrderDialog";
 import type { OrderSlipDto } from "@/lib/order-slip";
 import { ManualSaleDialog, type ManualSaleApi } from "@/components/ManualSaleDialog";
+import { useKhataReason } from "@/components/SharedKhata";
+import { useKhataLocks } from "@/lib/khata-api";
+import { uploadFirst } from "@/lib/uploadFirst";
 import { EditSaleDialog, type EditableSale, type EditableProduct } from "@/components/EditSaleDialog";
 import { soldAs, formatSoldQuantity } from "@/lib/sale-units";
 import { useAddNew } from "@/hooks/useAddNew";
@@ -88,6 +91,7 @@ type ReturnStatus = "none" | "partial" | "full";
 
 interface Sale {
   id: string;
+  customer_id?: string | null;
   receipt_number: string | null;
   customer_name?: string | null;
   salesman_name?: string | null;
@@ -408,6 +412,30 @@ export default function Sales() {
     }
   };
 
+  const { askReason, shared, reasonDialog } = useKhataReason(useKhataLocks(currentShop?.id));
+  /** A bill left on the ledger of someone who sees it in their app. */
+  const onSharedKhata = (s: Sale) => (s.balance_due ?? 0) > 0 && shared(s.customer_id, s.created_at);
+  const cancelShared = async (s: Sale) => {
+    const why = await askReason("cancel", { party_id: s.customer_id, created_at: s.created_at, person: s.customer_name ?? "The customer" });
+    if (why === null) return;
+    // On the server at once, with the reason: they read both.
+    if (!isOnline()) return toast.error("Cancelling a bill on a shared ledger needs a working connection.");
+    await uploadFirst();
+    const result = await rpc<{ ok: boolean; error?: string }>("deleteSaleAction", s.id, why).catch((e) => ({ ok: false, error: e instanceof Error ? e.message : undefined }));
+    if (!result.ok) return toast.error(result.error ?? "Couldn't cancel this bill");
+    await dropBill(s.id);
+    toast.success("Bill cancelled");
+    void syncNow().catch(() => {});
+  };
+
+  /** Takes a bill and all it is made of off this till, and queues the deletes. */
+  const dropBill = async (saleId: string) => {
+    if (currentShop) await voidSaleLocally(currentShop.id, saleId);
+    for (const item of allSaleItems.filter((i: any) => i.sale_id === saleId)) await deleteLocal("sale_items", item.id, true);
+    await deleteLocal("sales", saleId, true);
+    notifyChange("sales");
+  };
+
   const deleteSale = async (saleId: string) => {
     const ok = await confirm({
       title: t("sales.deleteSale"),
@@ -418,11 +446,7 @@ export default function Sales() {
     // The bill's khata row and tenders go with it here and now; the server
     // voids the rest (stock back, cash) when the delete lands — synced at once
     // so the corrected stock comes straight back.
-    if (currentShop) await voidSaleLocally(currentShop.id, saleId);
-    const saleItems = allSaleItems.filter((i: any) => i.sale_id === saleId);
-    for (const item of saleItems) await deleteLocal("sale_items", item.id, true);
-    await deleteLocal("sales", saleId, true);
-    notifyChange("sales");
+    await dropBill(saleId);
     toast.success(t("common.deleted"));
     void syncNow().catch(() => { /* offline: the next sync carries it */ });
   };
@@ -670,7 +694,8 @@ export default function Sales() {
                         // The page finds the bill's ledger row itself, and says so when nothing is left to pay.
                         { label: "Put on instalments", icon: CalendarClock, onClick: () => navigate(`/instalments?sale=${s.id}`), hidden: !(hasFeature(currentShop, "instalments") && hasPerm("instalments", "create") && (s.balance_due ?? 0) > 0.009) },
                         { label: "Delivery order (truck pass)", icon: Truck, onClick: () => setDeliveryFor({ id: s.id, number: s.receipt_number ?? null }) },
-                        { label: t("sales.deleteSale"), icon: Trash2, onClick: () => deleteSale(s.id), destructive: true, hidden: !canDelete },
+                        { label: t("sales.deleteSale"), icon: Trash2, onClick: () => deleteSale(s.id), destructive: true, hidden: !canDelete || onSharedKhata(s) },
+                        { label: "Cancel this bill", icon: Trash2, onClick: () => void cancelShared(s), destructive: true, hidden: !canDelete || !onSharedKhata(s) },
                       ]}
                     />
                     <ChevronRight className="size-4 text-muted-foreground rtl-flip" />
@@ -719,10 +744,16 @@ export default function Sales() {
         // The server rewrote the bill, its stock and the customer's balance —
         // pull the corrected rows back down so this terminal agrees.
         onSaved={() => { syncNow().catch(() => {}); }}
-        submit={(id, input) => rpc<{ ok: boolean; error?: string }>("updateSaleAction", id, input)}
+        submit={async (id, input, owed) => {
+          const s = editSale, due = s ? Number(s.total ?? 0) - Number(s.amount_paid ?? 0) : 0;
+          const why = owed > 0 || due > 0.004
+            ? await askReason("change", { party_id: s?.customer_id, created_at: s?.created_at, person: s?.customer_name ?? "The customer" }) : "";
+          return why === null ? null : rpc<{ ok: boolean; error?: string; waiting?: boolean }>("updateSaleAction", id, input, why);
+        }}
       />
 
       {confirmDialog}
+      {reasonDialog}
     </div>
   );
 }

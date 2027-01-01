@@ -16,6 +16,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useShop } from "@/contexts/ShopContext";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
+import { sentToThem, useKhataReason } from "@/components/SharedKhata";
+import { useKhataLocks } from "@/lib/khata-api";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useDuplicatePartyConfirm } from "@/components/DuplicatePartyDialog";
 import { findDuplicatePartiesLocal } from "@/lib/partyDuplicatesLocal";
@@ -81,6 +83,7 @@ export default function MaterialPurchases() {
   const perms = usePermissions();
   const formatMoney = useFormatMoney();
   const { confirm, dialog: confirmDialog } = useConfirm();
+  const { askReason, shared, reasonDialog } = useKhataReason(useKhataLocks(currentShop?.id));
   const { confirmDuplicates, duplicateDialog } = useDuplicatePartyConfirm();
 
   const canManage = perms.canManagePurchases;
@@ -288,6 +291,9 @@ export default function MaterialPurchases() {
     );
     if (items.length === 0) return toast.error("Add at least one goods line.");
 
+    const old = purchaseDraft.id ? purchases.find((p) => p.id === purchaseDraft.id) : null;
+    const why = old ? await askReason("change", { party_id: old.supplier_id, person: old.supplier_name }) : "";
+    if (why === null) return;
     setBusy(true);
     const result = await rpc<{ ok: boolean; error?: string; id?: string; number?: number }>(
       "saveMaterialPurchaseAction",
@@ -311,6 +317,7 @@ export default function MaterialPurchases() {
         amount: num(it.amount),
       })),
       },
+      why,
     );
     if (result.ok && pendingPhotos.length > 0) {
       try {
@@ -321,6 +328,7 @@ export default function MaterialPurchases() {
       }
     }
     setBusy(false);
+    if (sentToThem(result)) return setPurchaseDraft(null);
     if (!result.ok) return toast.error(result.error ?? "Failed");
     toast.success(purchaseDraft.id ? "Purchase updated" : `Purchase #${result.number} saved`);
     // Point the Roznamcha line at the bill it just became, if it came from one.
@@ -331,13 +339,17 @@ export default function MaterialPurchases() {
   };
 
   const removePurchase = async (p: MaterialPurchaseDto) => {
-    const ok = await confirm({
+    const sh = shared(p.supplier_id);
+    const why = sh ? await askReason("cancel", { party_id: p.supplier_id, person: p.supplier_name }) : "";
+    if (why === null) return;
+    const ok = sh || await confirm({
       title: `Delete purchase #${p.number}?`,
       description: `${p.supplier_name} · ${formatMoney(p.total, currency)}. This also removes it from the party's balance.`,
       variant: "destructive",
     });
     if (!ok) return;
-    const result = await rpc<{ ok: boolean; error?: string }>("deleteMaterialPurchaseAction", p.id);
+    const result = await rpc<{ ok: boolean; error?: string }>("deleteMaterialPurchaseAction", p.id, why);
+    if (sentToThem(result)) return;
     if (!result.ok) return toast.error(result.error ?? "Failed");
     toast.success("Purchase deleted");
     load();
@@ -350,13 +362,17 @@ export default function MaterialPurchases() {
   const editPayment = (p: PartyPaymentDto) => setPaymentDraft(paymentToDraft(p));
 
   const removePayment = async (p: PartyPaymentDto) => {
-    const ok = await confirm({
+    const sh = shared(p.supplier_id);
+    const why = sh ? await askReason("cancel", { party_id: p.supplier_id, person: p.supplier_name }) : "";
+    if (why === null) return;
+    const ok = sh || await confirm({
       title: "Delete this payment?",
       description: `${p.supplier_name} · ${formatMoney(p.amount, currency)} on ${fmtDate(p.date)}.`,
       variant: "destructive",
     });
     if (!ok) return;
-    const result = await rpc<{ ok: boolean; error?: string }>("deletePartyPaymentAction", p.id);
+    const result = await rpc<{ ok: boolean; error?: string }>("deletePartyPaymentAction", p.id, why);
+    if (sentToThem(result)) return;
     if (!result.ok) return toast.error(result.error ?? "Failed");
     toast.success("Payment deleted");
     load();
@@ -546,7 +562,7 @@ export default function MaterialPurchases() {
                                 icon: Paperclip,
                                 onClick: () => setViewing({ type: "material_purchase", id: p.id, title: `Purchase #${p.number} — ${p.supplier_name}` }),
                               },
-                              { label: "Delete", icon: Trash2, onClick: () => removePurchase(p), destructive: true, hidden: !canManage },
+                              { label: shared(p.supplier_id) ? "Cancel it" : "Delete", icon: Trash2, onClick: () => removePurchase(p), destructive: true, hidden: !canManage },
                             ]}
                           />
                         </TableCell>
@@ -605,7 +621,7 @@ export default function MaterialPurchases() {
                                 className: photoCounts[p.id] ? "text-primary" : "",
                               },
                               { label: "Edit", icon: Edit2, onClick: () => editPayment(p), hidden: !canManage },
-                              { label: "Delete", icon: Trash2, onClick: () => removePayment(p), destructive: true, hidden: !canManage },
+                              { label: shared(p.supplier_id) ? "Cancel it" : "Delete", icon: Trash2, onClick: () => removePayment(p), destructive: true, hidden: !canManage },
                             ]}
                           />
                         </TableCell>
@@ -922,6 +938,7 @@ export default function MaterialPurchases() {
       />
 
       {confirmDialog}
+      {reasonDialog}
       {duplicateDialog}
     </div>
   );

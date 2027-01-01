@@ -10,14 +10,16 @@
  *
  * ⚠️ COPIED VERBATIM to the desktop app; each app feeds it its own rows.
  */
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { StatementTable } from "@/components/PersonLedgerDialog";
+import { CorrectEntryDialog, toCorrect, useSharedKhata, type EntryToCorrect } from "@/components/SharedKhata";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fmtDate } from "@/lib/date-format";
 import { formatMoney } from "@/lib/format";
+import { entryLocked, withChanges, type KhataLock } from "@/lib/khata-requests";
 import { buildLedgerStatement, type StatementDebt, type StatementPayment, type StatementSide } from "@/lib/person-ledger";
 
 export interface LedgerDetailBill {
@@ -30,6 +32,7 @@ export interface LedgerDetailBill {
   paid: number;
 }
 
+const NO_LOCKS: KhataLock[] = [];
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function LedgerDetails({
@@ -42,6 +45,10 @@ export function LedgerDetails({
   onEdit,
   onDelete,
   onOpenBill,
+  locks = NO_LOCKS,
+  person = "",
+  canCorrect = false,
+  onChanged,
 }: {
   /** This ledger's own rows, oldest first. */
   bills: LedgerDetailBill[];
@@ -55,10 +62,20 @@ export function LedgerDetails({
   onEdit?: (id: string) => void;
   onDelete?: (id: string) => void;
   onOpenBill?: (bill: { sale_id: string | null; purchase_id: string | null }) => void;
+  /** The khatas shared with the person they are about: no Edit or Delete there, but Correct. */
+  locks?: KhataLock[];
+  person?: string;
+  canCorrect?: boolean;
+  onChanged?: () => void;
 }) {
+  const [turn, setTurn] = useState(0);
+  const [correcting, setCorrecting] = useState<EntryToCorrect | null>(null);
+  const { lock, requests } = useSharedKhata(debts, locks, turn);
+  const partyOf = new Map(debts.map((d) => [d.id, d.party_id]));
+  const open = (b: LedgerDetailBill) => !entryLocked(locks, partyOf.get(b.id), b.created_at);
   const m = (n: number) => formatMoney(n, currency);
   const st = useMemo(() => (payments ? buildLedgerStatement(debts, payments, side) : null), [debts, payments, side]);
-  const entries = useMemo(() => (st ? [...st.lines].reverse() : []), [st]);
+  const entries = useMemo(() => (st ? withChanges([...st.lines].reverse(), requests) : []), [st, requests]);
 
   const added = new Map<string, number>();
   for (const p of payments ?? []) {
@@ -92,7 +109,7 @@ export function LedgerDetails({
         </p>
         {!st ? waiting : (
           <div className="rounded-lg border overflow-x-auto">
-            <StatementTable lines={entries} side={side} currency={currency} onOpenBill={onOpenBill} />
+            <StatementTable lines={entries} side={side} currency={currency} onOpenBill={onOpenBill} onCorrect={lock && canCorrect ? (l) => setCorrecting(toCorrect(l, side)) : undefined} />
           </div>
         )}
       </TabsContent>
@@ -133,12 +150,12 @@ export function LedgerDetails({
                     {(onEdit || onDelete) && (
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1">
-                          {onEdit && (
+                          {onEdit && open(b) && (
                             <Button variant="ghost" size="icon" className="size-8" onClick={() => onEdit(b.id)} title="Edit">
                               <Pencil className="size-4" />
                             </Button>
                           )}
-                          {onDelete && (
+                          {onDelete && open(b) && (
                             <Button variant="ghost" size="icon" className="size-8 text-destructive" onClick={() => onDelete(b.id)} title="Delete">
                               <Trash2 className="size-4" />
                             </Button>
@@ -153,6 +170,8 @@ export function LedgerDetails({
           </div>
         )}
       </TabsContent>
+      <CorrectEntryDialog entry={correcting} person={person} live={!!lock?.live} currency={currency} onClose={() => setCorrecting(null)}
+        onDone={() => { setCorrecting(null); setTurn((n) => n + 1); onChanged?.(); }} />
     </Tabs>
   );
 }

@@ -10,7 +10,7 @@
  * ⚠️ COPIED VERBATIM to the desktop app; each app feeds it its own rows.
  */
 import { useMemo, useState } from "react";
-import { HandCoins, Phone, Printer, ReceiptText, Search, Wallet } from "lucide-react";
+import { HandCoins, PencilLine, Phone, Printer, ReceiptText, Search, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -19,10 +19,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CustomerTypeBadge } from "@/components/CustomerType";
+import { CorrectEntryDialog, LineChanges, SharedBadge, toCorrect, useSharedKhata, type EntryToCorrect } from "@/components/SharedKhata";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
 import { ALL_DATES, startRange } from "@/lib/default-range";
 import { formatMoney } from "@/lib/format";
 import { fmtDate } from "@/lib/date-format";
+import { canCorrectLine, withChanges, type KhataLock, type WithChanges } from "@/lib/khata-requests";
 import { partyNumberLabel } from "@/lib/party-number";
 import {
   balanceWords,
@@ -54,11 +56,14 @@ export function StatementTable({
   side,
   currency,
   onOpenBill,
+  onCorrect,
 }: {
-  lines: StatementLine[];
+  lines: WithChanges<StatementLine>[];
   side: StatementSide;
   currency: string;
   onOpenBill?: (bill: { sale_id: string | null; purchase_id: string | null }) => void;
+  /** On a khata shared with the person: in place of Edit and Delete. */
+  onCorrect?: (line: StatementLine) => void;
 }) {
   const m = (n: number) => formatMoney(n, currency);
   const { chargeHead, paidHead } = statementHeads(side);
@@ -77,7 +82,7 @@ export function StatementTable({
       </TableHeader>
       <TableBody>
         {lines.map((l, i) => (
-          <TableRow key={l.key}>
+          <TableRow key={l.key} className={l.gone ? "text-muted-foreground" : undefined}>
             <TableCell className="text-muted-foreground tabular-nums">{lines.length - i}</TableCell>
             <TableCell className="whitespace-nowrap">{fmtDate(l.date)}</TableCell>
             <TableCell>
@@ -93,10 +98,17 @@ export function StatementTable({
                     {l.title}
                   </button>
                 ) : (
-                  <span className="font-medium">{l.title}</span>
+                  <span className={"font-medium" + (l.gone ? " line-through" : "")}>{l.title}</span>
                 )}
+                {l.gone && <Badge variant="outline" className="text-[10px]">Cancelled</Badge>}
               </div>
               {l.detail && <div className="text-xs text-muted-foreground mt-0.5">{l.detail}</div>}
+              {l.changes && <LineChanges changes={l.changes} currency={currency} />}
+              {onCorrect && !l.gone && canCorrectLine(l) && (
+                <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline" onClick={() => onCorrect(l)}>
+                  <PencilLine className="size-3" /> Correct
+                </button>
+              )}
             </TableCell>
             <TableCell className="text-sm whitespace-nowrap">
               {l.account ? (
@@ -117,6 +129,9 @@ export function StatementTable({
   );
 }
 
+const NO_LOCKS: KhataLock[] = [];
+const NO_DEBTS: StatementDebt[] = [];
+
 const statementHeads = (side: StatementSide) => ({
   chargeHead: side === "payable" ? "Bought / owed" : "Charged",
   paidHead: side === "payable" ? "Paid to them" : "Received",
@@ -135,6 +150,9 @@ export function PersonLedgerDialog({
   onRecordPayment,
   onPrint,
   onOpenBill,
+  locks = NO_LOCKS,
+  canCorrect = false,
+  onChanged,
 }: {
   open: boolean;
   onClose: () => void;
@@ -154,7 +172,15 @@ export function PersonLedgerDialog({
   onPrint?: () => void;
   /** Opens the bill (sale receipt or purchase voucher) behind a line. */
   onOpenBill?: (bill: { sale_id: string | null; purchase_id: string | null }) => void;
+  /** The khatas shared with the person they are about (lib/khata-api). */
+  locks?: KhataLock[];
+  canCorrect?: boolean;
+  /** An entry was corrected: read the ledger again. */
+  onChanged?: () => void;
 }) {
+  const [turn, setTurn] = useState(0);
+  const [correcting, setCorrecting] = useState<EntryToCorrect | null>(null);
+  const { lock, requests } = useSharedKhata(open ? debts : NO_DEBTS, locks, turn);
   const [range, setRange] = useState(() => startRange(ALL_DATES));
   const [kind, setKind] = useState<KindFilter>("all");
   const [search, setSearch] = useState("");
@@ -167,7 +193,7 @@ export function PersonLedgerDialog({
   const inRange = st.lines.filter((l) => (!range.from || l.date >= range.from) && (!range.to || l.date <= range.to));
   const closing = inRange.length ? inRange[inRange.length - 1].balance : opening;
   const q = search.trim().toLowerCase();
-  const shown = [...inRange].reverse().filter((l) => {
+  const shown = withChanges([...inRange].reverse(), requests).filter((l) => {
     if (kind === "bills" && l.charge <= 0) return false;
     if (kind === "payments" && l.paid <= 0) return false;
     if (!q) return true;
@@ -187,7 +213,7 @@ export function PersonLedgerDialog({
         {/* Who, and where the account stands. */}
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border p-4 -mt-4">
           <div className="min-w-0">
-            <div className="text-xl font-bold tracking-tight truncate">{name}{partyNumber ? <span className="ms-2 text-sm font-medium text-muted-foreground">{partyNumberLabel(partyNumber)}</span> : null}<CustomerTypeBadge partyId={debts.find((d) => d.party_id)?.party_id} className="ms-2 align-middle" /></div>
+            <div className="text-xl font-bold tracking-tight truncate">{name}{partyNumber ? <span className="ms-2 text-sm font-medium text-muted-foreground">{partyNumberLabel(partyNumber)}</span> : null}<CustomerTypeBadge partyId={debts.find((d) => d.party_id)?.party_id} className="ms-2 align-middle" />{lock && <SharedBadge className="ms-2 align-middle" />}</div>
             <div className="text-sm text-muted-foreground flex items-center gap-1.5">
               {phone ? (<><Phone className="size-3.5" /> {phone}</>) : "No phone number"}
             </div>
@@ -262,9 +288,11 @@ export function PersonLedgerDialog({
               {st.lines.length === 0 ? "Nothing on this ledger yet." : "No entries match."}
             </p>
           ) : (
-            <StatementTable lines={shown} side={st.side} currency={currency} onOpenBill={onOpenBill} />
+            <StatementTable lines={shown} side={st.side} currency={currency} onOpenBill={onOpenBill} onCorrect={lock && canCorrect ? (l) => setCorrecting(toCorrect(l, st.side)) : undefined} />
           )}
         </div>
+        <CorrectEntryDialog entry={correcting} person={name} live={!!lock?.live} currency={currency} onClose={() => setCorrecting(null)}
+          onDone={() => { setCorrecting(null); setTurn((n) => n + 1); onChanged?.(); }} />
       </DialogContent>
     </Dialog>
   );

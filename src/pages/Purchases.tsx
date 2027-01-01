@@ -33,6 +33,8 @@ import { PurchaseReceiptDialog } from "@/components/PurchaseReceiptDialog";
 import { PageTip } from "@/components/PageTip";
 import { DetailsDialog } from "@/components/DetailsDialog";
 import { VariantPickerDialog } from "@/components/VariantPickerDialog";
+import { sentToThem, useKhataReason } from "@/components/SharedKhata";
+import { useKhataLocks } from "@/lib/khata-api";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useDuplicatePartyConfirm } from "@/components/DuplicatePartyDialog";
 import { findDuplicateParties } from "@/lib/party-duplicates";
@@ -41,7 +43,7 @@ import { SCROLL_BATCH } from "@/hooks/usePagination";
 import { toast } from "sonner";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
 import { useProductsWithVariants } from "@/hooks/useProductsWithVariants";
-import { pushNow } from "@/lib/syncEngine";
+import { pushNow, syncNow } from "@/lib/syncEngine";
 import { createLocalParty } from "@/lib/localParty";
 import { isOnline, withinDeadline } from "@/lib/connectivity";
 import { useLocalStore } from "@/hooks/useLocalStore";
@@ -384,6 +386,9 @@ export default function Purchases() {
   };
   const [detailsItemSearch, setDetailsItemSearch] = useState("");
   const { confirm, dialog: confirmDialog } = useConfirm();
+  // Suppliers who see their account in their own app are told why a purchase of theirs changes.
+  const { askReason, shared, reasonDialog } = useKhataReason(useKhataLocks(currentShop?.id));
+  const [editedOwed, setEditedOwed] = useState<{ supplier: string | null; owed: number }>({ supplier: null, owed: 0 });
   const { confirmDuplicates, duplicateDialog } = useDuplicatePartyConfirm();
   const [supplierReturnFor, setSupplierReturnFor] = useState<string | null>(null);
 
@@ -468,6 +473,7 @@ export default function Purchases() {
     }
     if (!data) return toast.error(t("purchases.failed"));
     setEditingId(purchaseId);
+    setEditedOwed({ supplier: data.supplier_id ?? null, owed: Number(data.total) - Number(data.paid_amount) });
     setSupplierId((data as any).supplier_id ?? "");
     setReference((data as any).reference_number ?? "");
     setPaymentMethod(((data as any).payment_method as any) ?? "cash");
@@ -523,6 +529,18 @@ export default function Purchases() {
   };
 
   const deletePurchase = async (id: string) => {
+    const p = allPurchases.find((x) => x.id === id), owed = p ? Number(p.total) - Number(p.paid_amount ?? p.total) : 0;
+    if (p && owed > 0.004 && shared(p.supplier_id, p.created_at)) {
+      const why = await askReason("cancel", { party_id: p.supplier_id, created_at: p.created_at, person: suppliers.find((s) => s.id === p.supplier_id)?.name ?? "The supplier" });
+      if (why === null) return;
+      if (!isOnline()) return toast.error("Cancelling a purchase needs a working connection.");
+      await withinDeadline(pushNow().catch(() => {}), 15_000);
+      const r = await rpc<{ ok: boolean; error?: string; waiting?: boolean }>("deletePurchaseAction", id, why).catch((e) => ({ ok: false, waiting: false, error: e instanceof Error ? e.message : undefined }));
+      if (sentToThem(r)) return;
+      if (!r.ok) return toast.error(r.error ?? t("purchases.failed"));
+      toast.success("Purchase cancelled");
+      return void syncNow().catch(() => {});
+    }
     const ok = await confirm({
       title: t("purchases.deletePurchase"),
       description: t("purchases.deleteConfirm"),
@@ -995,7 +1013,11 @@ export default function Purchases() {
         // The server must hold anything this purchase points at that was made
         // on this till (a new product) — upload first, but never wait forever.
         await withinDeadline(pushNow().catch(() => {}), 15_000);
-        const res = await rpc<{ ok: boolean; error?: string }>("updatePurchaseAction", editingId, input);
+        const why = purchaseOwed > 0 || editedOwed.owed > 0.004
+          ? await askReason("change", { party_id: editedOwed.supplier, created_at: savedAt, person: suppliers.find((s) => s.id === editedOwed.supplier)?.name ?? "The supplier" }) : "";
+        if (why === null) return;
+        const res = await rpc<{ ok: boolean; error?: string; waiting?: boolean }>("updatePurchaseAction", editingId, input, why);
+        if (sentToThem(res)) { setOpen(false); reset(); return; }
         if (!res.ok) return toast.error(res.error ?? t("purchases.failed"));
       } else {
         // ⚠️ A NEW purchase is always saved on this terminal first and uploaded
@@ -2287,6 +2309,7 @@ export default function Purchases() {
         onDone={load}
       />
       {confirmDialog}
+      {reasonDialog}
       {duplicateDialog}
     </div>
   );
