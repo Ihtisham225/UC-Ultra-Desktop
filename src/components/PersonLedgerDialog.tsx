@@ -19,7 +19,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CustomerTypeBadge } from "@/components/CustomerType";
-import { CorrectEntryDialog, LineChanges, SharedBadge, toCorrect, useSharedKhata, type EntryToCorrect } from "@/components/SharedKhata";
+import { CorrectEntryDialog, KhataReminder, LineChanges, SharedBadge, toCorrect, useSharedKhata, type EntryToCorrect } from "@/components/SharedKhata";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
 import { ALL_DATES, startRange } from "@/lib/default-range";
 import { formatMoney } from "@/lib/format";
@@ -239,6 +239,8 @@ export function PersonLedgerDialog({
             </div>
           </div>
         </div>
+
+        {open && lock?.live && <KhataReminder partyId={lock.party_id} person={name} currency={currency} canSend={canCorrect} again={debts} />}
 
         <div className="grid grid-cols-3 gap-3">
           <Card className="p-3">

@@ -72,12 +72,14 @@ export type ShareLoginResult =
       /** Where the message goes, full international digits; null when they have no phone. */
       whatsapp_to: string | null;
       email: string | null;
+      /** They use the app, so it waits for them there and no message is needed. */
+      in_app: boolean;
     }
   | { ok: false; error: string };
 
 export interface PersonLoginState {
-  /** "none" = not shared yet; "invited" = has not opened this store's link; "removed" = they said it isn't them. */
-  status: "none" | "invited" | "active" | "removed";
+  /** "none" = not shared yet; "invited" = has not opened this store's link; "asking" = said yes in the app, and the store has to say if it is them; "removed" = they said it isn't them. */
+  status: "none" | "invited" | "asking" | "active" | "removed";
   /** They have a password of their own, so sharing again sends only the link. */
   has_password: boolean;
   /** A confirmed email: they reset a forgotten password themselves. */

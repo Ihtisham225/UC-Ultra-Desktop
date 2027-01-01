@@ -96,3 +96,6 @@ export function withChanges<T extends Line>(lines: T[], requests: KhataRequestDt
 }
 
 export const MAX_REASON = 300;
+
+/** Someone who said yes in the app to the ledger this store shared, matched only by a phone number nobody proved. */
+export interface PersonAsking { id: string; party_id: string; /** The store's own name for them. */ person: string; /** Their name in the app, and part of their email or number. */ who: string }

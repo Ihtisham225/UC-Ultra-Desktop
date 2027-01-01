@@ -34,6 +34,7 @@ export default function Privacy() {
         <li><strong>Device and notifications:</strong> the phone&apos;s name and model, the app version, and a push notification token, so we can send the alerts you switch on and let you sign a phone out from Settings.</li>
         <li><strong>Camera:</strong> used only while you scan a barcode or take a photo to add to a record, such as a product, a bill, a document or a patient. Barcode images are not stored; a photo is uploaded only when you add it.</li>
         <li><strong>Photos:</strong> used only when you pick a photo or file to add. We don't read your other photos.</li>
+        <li><strong>Your own ledgers:</strong> if you keep a ledger with someone in the app, we store their name, the phone number or email you write for them, and the amounts, dates and notes. Unless you turn that off, we tell that person you added a ledger with them: in the app, or by email if they don&apos;t use it. That message has your name and never the amounts. Nobody else sees the ledger until they say it is them. Then you both see the same entries. Anyone can stop these emails with the link inside them.</li>
         <li><strong>Bluetooth:</strong> used only to find and print on your receipt printer. It is not used for location.</li>
         <li>The app does not track you across other apps or websites, shows no ads, and has no analytics or advertising SDKs.</li>
       </ul>
