@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useShop } from "@/contexts/ShopContext";
+import { sentToThem, useKhataReason } from "@/components/SharedKhata";
+import { useKhataLocks } from "@/lib/khata-api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -228,11 +231,15 @@ export function ReceiveGoodsDialog({
     (draft?.challan.sent_weight ?? 0) - (draft?.challan.received_weight ?? 0) - billWeight,
   );
 
+  const { currentShop } = useShop();
+  const { askReason, reasonDialog } = useKhataReason(useKhataLocks(receipt ? currentShop?.id : null));
   const save = async () => {
     if (!draft) return;
     const touched = lines.filter((l) => num(l.received) + num(l.short) + num(l.damaged) > 0);
     if (touched.length === 0) return toast.error("Enter what came back on at least one line.");
 
+    const why = receipt ? await askReason("change", { party_id: receipt.supplier_id, person: receipt.supplier_name }) : "";
+    if (why === null) return;
     setBusy(true);
     const result = await rpc<{ ok: boolean; error?: string; id?: string; number?: number }>(
       "saveReceiptAction",
@@ -265,6 +272,7 @@ export function ReceiveGoodsDialog({
           })),
       })),
       },
+      why,
     );
     if (result.ok && pendingPhotos.length > 0) {
       try {
@@ -275,6 +283,7 @@ export function ReceiveGoodsDialog({
       }
     }
     setBusy(false);
+    if (sentToThem(result)) return onClose();
     if (!result.ok) return toast.error(result.error ?? "Failed");
     toast.success(receipt ? "Bill updated" : `Bill #${result.number} saved`);
     setPendingPhotos([]);
@@ -282,6 +291,7 @@ export function ReceiveGoodsDialog({
   };
 
   return (
+    <>
     <Dialog open={!!challanId} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="w-[96vw] sm:max-w-5xl max-h-[90vh] overflow-y-auto overflow-x-hidden">
         <DialogHeader>
@@ -535,5 +545,7 @@ export function ReceiveGoodsDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    {reasonDialog}
+    </>
   );
 }

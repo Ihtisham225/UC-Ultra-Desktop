@@ -2,6 +2,7 @@ import { billTaxRate, salesTax, taxRateOf } from "@/lib/sales-tax";
 import { amountSetsQuantity, lineTotalOf, priceForAmount, qtyForAmount } from "@/lib/sell-by-amount";
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { sentToThem } from "@/components/SharedKhata";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -126,7 +127,8 @@ interface Props {
   products: EditableProduct[];
   onClose: () => void;
   onSaved: () => void;
-  submit: (saleId: string, input: unknown) => Promise<{ ok: boolean; error?: string }>;
+  /** `owed`: what the customer would owe on it. Null = they changed their mind. */
+  submit: (saleId: string, input: unknown, owed: number) => Promise<{ ok: boolean; error?: string; waiting?: boolean } | null>;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -426,7 +428,9 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
           : {}),
         ...(sale.salesman_id !== undefined && salesmanId !== (sale.salesman_id ?? null) ? { salesman_id: salesmanId } : {}),
         ...(salesmanId && commissionOverride ? { commission_override: commissionOverride } : {}),
-      });
+      }, owed);
+      if (!result) return;
+      if (sentToThem(result)) { onSaved(); onClose(); return; }
       if (!result.ok) return toast.error(result.error ?? "Could not update this bill");
 
       // The visit is saved after the bill, so a rejected bill never leaves a

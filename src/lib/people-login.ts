@@ -6,6 +6,8 @@
  * same shapes.
  */
 
+import type { KhataRequestDto } from "@/lib/khata-requests";
+
 export type PersonKind = "customer" | "supplier" | "patient";
 
 /** The country a store's local numbers belong to, by its currency. Shared currencies are left out. */
@@ -115,7 +117,14 @@ export interface PeopleStoreDto {
   next_visit: string | null;
 }
 export interface PeopleBalance { owes: "you" | "them" | "nobody"; amount: number }
-export interface PeopleLine { key: string; date: string; title: string; detail: string; charge: number; paid: number; balance: number }
+export interface PeopleLine {
+  key: string; date: string; title: string; detail: string; charge: number; paid: number; balance: number;
+  /** The line's name for "Not right" (lib/khata-requests). */
+  ref?: string;
+  changes?: KhataRequestDto[];
+  /** Taken off the account, listed with what it said. */
+  gone?: boolean;
+}
 export interface PeopleBook extends PeopleBalance {
   /** Whose debt the running balance counts: "you" = above zero, you owe the store. */
   side: "you" | "them";
@@ -130,4 +139,8 @@ export interface PeopleLedgerDto {
   bills: PeopleBill[];
   /** What the store bought from them. */
   supplied: PeopleBill[];
+  /** What either side asked about this account, newest first. */
+  requests?: KhataRequestDto[];
+  /** They owe something here, so "I paid" makes sense. */
+  can_pay?: boolean;
 }

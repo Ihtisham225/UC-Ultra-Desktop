@@ -7,7 +7,7 @@
 export interface AppNotification {
   /** Stable while the cause stands — "seen" is remembered by this. */
   id: string;
-  kind: "low_stock" | "cheque" | "debt_due";
+  kind: "low_stock" | "cheque" | "debt_due" | "khata";
   severity: "info" | "warning" | "critical";
   title: string;
   detail?: string;

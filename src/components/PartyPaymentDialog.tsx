@@ -1,6 +1,9 @@
 import { partyNumberLabel } from "@/lib/party-number";
 import { useState } from "react";
 import { toast } from "sonner";
+import { sentToThem, useKhataReason } from "@/components/SharedKhata";
+import { useKhataLocks } from "@/lib/khata-api";
+import { useShop } from "@/contexts/ShopContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -74,11 +77,19 @@ export function PartyPaymentDialog({
   const [busy, setBusy] = useState(false);
   const [pendingPhotos, setPendingPhotos] = useState<File[]>([]);
 
+  const { currentShop } = useShop();
+  const { askReason, reasonDialog } = useKhataReason(useKhataLocks(draft?.id ? currentShop?.id : null));
+  const [was, setWas] = useState<{ id: string; party: string } | null>(null);
+  // Who it was paid to when the form opened: the party box can be changed.
+  if (draft?.id && was?.id !== draft.id) setWas({ id: draft.id, party: draft.supplier_id });
+
   const save = async () => {
     if (!draft) return;
     if (!draft.supplier_id) return toast.error(`Choose the ${partyLabel.toLowerCase()} you paid.`);
     if (num(draft.amount) <= 0) return toast.error("Enter the amount paid.");
 
+    const why = draft.id && was ? await askReason("change", { party_id: was.party, person: parties.find((p) => p.id === was.party)?.name ?? partyLabel }) : "";
+    if (why === null) return;
     setBusy(true);
     const result = await rpc<{ ok: boolean; error?: string; id?: string; number?: number }>("savePartyPaymentAction", draft.id, {
       supplier_id: draft.supplier_id,
@@ -88,7 +99,7 @@ export function PartyPaymentDialog({
       method: draft.method.trim() || "Cash",
       reference: draft.reference || null,
       note: draft.note || null,
-    });
+    }, why);
     if (result.ok && pendingPhotos.length > 0) {
       try {
         await uploadPendingAttachments("party_payment", result.id, pendingPhotos);
@@ -97,6 +108,7 @@ export function PartyPaymentDialog({
       }
     }
     setBusy(false);
+    if (sentToThem(result)) return setDraft(null);
     if (!result.ok) return toast.error(result.error ?? "Failed");
     toast.success(draft.id ? "Payment updated" : "Payment recorded");
     setPendingPhotos([]);
@@ -105,6 +117,7 @@ export function PartyPaymentDialog({
   };
 
   return (
+    <>
     <Dialog open={!!draft} onOpenChange={(o) => { if (!o) { setPendingPhotos([]); setDraft(null); onDismissed?.(); } }}>
       <DialogContent className="w-[96vw] sm:max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
@@ -173,5 +186,7 @@ export function PartyPaymentDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    {reasonDialog}
+    </>
   );
 }

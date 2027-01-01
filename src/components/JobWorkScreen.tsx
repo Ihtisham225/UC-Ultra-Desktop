@@ -17,6 +17,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useShop } from "@/contexts/ShopContext";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useFormatMoney } from "@/hooks/useFormatMoney";
+import { sentToThem, useKhataReason } from "@/components/SharedKhata";
+import { useKhataLocks } from "@/lib/khata-api";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Pagination } from "@/components/Pagination";
 import { usePagination } from "@/hooks/usePagination";
@@ -82,6 +84,7 @@ export default function JobWorkScreen({ kind }: { kind: ChallanKindValue }) {
   const perms = usePermissions();
   const formatMoney = useFormatMoney();
   const { confirm, dialog: confirmDialog } = useConfirm();
+  const { askReason, shared, reasonDialog } = useKhataReason(useKhataLocks(currentShop?.id));
 
   const canManage = perms.can("job_work", "create") || perms.can("job_work", "edit");
   const currency = currentShop?.currency ?? "PKR";
@@ -430,26 +433,34 @@ export default function JobWorkScreen({ kind }: { kind: ChallanKindValue }) {
   };
 
   const removePayment = async (p: PartyPaymentDto) => {
-    const ok = await confirm({
+    const sh = shared(p.supplier_id);
+    const why = sh ? await askReason("cancel", { party_id: p.supplier_id, person: p.supplier_name }) : "";
+    if (why === null) return;
+    const ok = sh || await confirm({
       title: "Delete this payment?",
       description: `${p.supplier_name} · ${formatMoney(p.amount, currency)} on ${fmtDate(p.date)}.`,
       variant: "destructive",
     });
     if (!ok) return;
-    const result = await rpc<{ ok: boolean; error?: string }>("deletePartyPaymentAction", p.id);
+    const result = await rpc<{ ok: boolean; error?: string }>("deletePartyPaymentAction", p.id, why);
+    if (sentToThem(result)) return;
     if (!result.ok) return toast.error(result.error ?? "Failed");
     toast.success("Payment deleted");
     load();
   };
 
   const removeReceipt = async (r: ReceiptDto) => {
-    const ok = await confirm({
+    const sh = shared(r.supplier_id);
+    const why = sh ? await askReason("cancel", { party_id: r.supplier_id, person: r.supplier_name }) : "";
+    if (why === null) return;
+    const ok = sh || await confirm({
       title: `Delete bill #${r.number}?`,
       description: `${r.supplier_name} · ${formatMoney(r.total, currency)}. Those pieces go back to being owed by the company, and the bill comes off their balance.`,
       variant: "destructive",
     });
     if (!ok) return;
-    const result = await rpc<{ ok: boolean; error?: string }>("deleteReceiptAction", r.id);
+    const result = await rpc<{ ok: boolean; error?: string }>("deleteReceiptAction", r.id, why);
+    if (sentToThem(result)) return;
     if (!result.ok) return toast.error(result.error ?? "Failed");
     toast.success("Bill deleted");
     load();
@@ -761,7 +772,7 @@ export default function JobWorkScreen({ kind }: { kind: ChallanKindValue }) {
                                 onClick: () => setViewing({ type: "job_work_receipt", id: r.id, title: `Bill #${r.number} — ${r.supplier_name}` }),
                               },
                               { label: "Edit", icon: Edit2, onClick: () => { setEditingReceipt(r); setReceiveFor(r.challan_id); }, hidden: !canManage },
-                              { label: "Delete", icon: Trash2, onClick: () => removeReceipt(r), destructive: true, hidden: !canManage },
+                              { label: shared(r.supplier_id) ? "Cancel it" : "Delete", icon: Trash2, onClick: () => removeReceipt(r), destructive: true, hidden: !canManage },
                             ]}
                           />
                         </TableCell>
@@ -816,7 +827,7 @@ export default function JobWorkScreen({ kind }: { kind: ChallanKindValue }) {
                           {canManage && (
                             <>
                               <Button variant="ghost" size="icon" title="Edit" onClick={() => setPaymentDraft(paymentToDraft(p))}><Edit2 className="size-4" /></Button>
-                              <Button variant="ghost" size="icon" title="Delete" onClick={() => removePayment(p)}><Trash2 className="size-4 text-destructive" /></Button>
+                              <Button variant="ghost" size="icon" title={shared(p.supplier_id) ? "Cancel it" : "Delete"} onClick={() => removePayment(p)}><Trash2 className="size-4 text-destructive" /></Button>
                             </>
                           )}
                         </TableCell>
@@ -1317,6 +1328,7 @@ export default function JobWorkScreen({ kind }: { kind: ChallanKindValue }) {
       />
 
       {confirmDialog}
+      {reasonDialog}
     </div>
   );
 }

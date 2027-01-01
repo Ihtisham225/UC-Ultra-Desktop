@@ -6,7 +6,7 @@ import { DateRangeFilter } from "@/components/DateRangeFilter";
 import { printDocumentA4 } from "@/lib/printA4";
 import { useLocalStore } from "@/hooks/useLocalStore";
 import { derivePaidAmount } from "@/lib/ledger";
-import { pushNow } from "@/lib/syncEngine";
+import { pushNow, syncNow } from "@/lib/syncEngine";
 import { isOnline, withinDeadline } from "@/lib/connectivity";
 
 import { rpc } from "@/lib/apiClient";
@@ -45,6 +45,9 @@ import { Pagination } from "@/components/Pagination";
 import { usePagination } from "@/hooks/usePagination";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DetailsDialog } from "@/components/DetailsDialog";
+import { CorrectEntryDialog, KhataRequestsCard, SharedBadge, type EntryToCorrect } from "@/components/SharedKhata";
+import { useKhataLocks } from "@/lib/khata-api";
+import { entryLocked } from "@/lib/khata-requests";
 import { LedgerDetails } from "@/components/LedgerDetails";
 import { PageTip } from "@/components/PageTip";
 import { AccountPicker } from "@/components/AccountPicker";
@@ -243,6 +246,10 @@ export default function Debts() {
       );
   }, [rawDebts, allPayments, parties]);
   const loading = debtsLoading;
+  // Khatas the person sees in their own app: corrected there, never edited or deleted.
+  const locks = useKhataLocks(currentShop?.id);
+  const lockedRow = (d: { party_id?: string | null; created_at?: string | null }) => entryLocked(locks, d.party_id, d.created_at);
+  const [correcting, setCorrecting] = useState<EntryToCorrect | null>(null);
   const [filter, setFilter] = useState<"all" | Direction>("all");
   /** Cloth shops: only wholesale or only retail customers. */
   const [kind, setKind] = useState<CustomerTypeFilter>("all");
@@ -1147,6 +1154,9 @@ export default function Debts() {
     }
   };
 
+  /** A correction or an answer was written on the server: bring its rows down. */
+  const khataChanged = () => { void syncNow().catch(() => {}); };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1225,6 +1235,17 @@ export default function Debts() {
         </Card>
       </div>
 
+      <KhataRequestsCard
+        currency={cur}
+        canAnswer={canManage}
+        onChanged={khataChanged}
+        onOpen={(r) => {
+          const theirs = groups.filter((g) => g.party_id === r.party_id);
+          const g = theirs.find((x) => x.direction === "owed_to_me") ?? theirs[0];
+          if (g) setLedgerKey(g.key); else toast.error("Nothing is on their ledger any more.");
+        }}
+      />
+
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 p-4 border-b">
           <div className="flex flex-wrap items-center gap-2">
@@ -1288,6 +1309,7 @@ export default function Debts() {
                         </button>
                         {g.debts[0]?.party_number ? <span className="text-xs font-normal tabular-nums text-muted-foreground">{partyNumberLabel(g.debts[0].party_number)}</span> : null}
                         <CustomerTypeBadge partyId={g.party_id} />
+                        {locks.some((l) => l.party_id === g.party_id) && <SharedBadge />}
                         {g.status === "settled" && (
                           <Badge variant="secondary" className="h-5 px-1.5 text-[10px] font-medium uppercase tracking-wide">Settled</Badge>
                         )}
@@ -1339,8 +1361,9 @@ export default function Debts() {
                             { label: "Details", icon: Eye, onClick: () => setDetailsKey(g.key) },
                             { label: "Print statement", icon: Printer, onClick: () => void printStatements(g.debts.map((d) => d.id)) },
                             // With several bills one pencil can't say which, so it opens the bills to pick.
-                            { label: "Edit", icon: Pencil, onClick: () => (only ? startEdit(only) : pickBill(g, "edit")) },
-                            { label: "Delete", icon: Trash2, onClick: () => (only ? setConfirmId(only.id) : pickBill(g, "delete")), destructive: true },
+                            { label: "Edit", icon: Pencil, onClick: () => (only ? startEdit(only) : pickBill(g, "edit")), hidden: g.debts.every(lockedRow) },
+                            { label: "Correct an entry", icon: Pencil, onClick: () => setLedgerKey(g.key), hidden: !g.debts.every(lockedRow) },
+                            { label: "Delete", icon: Trash2, onClick: () => (only ? setConfirmId(only.id) : pickBill(g, "delete")), destructive: true, hidden: g.debts.every(lockedRow) },
                           ]}
                         />
                       )}
@@ -1685,6 +1708,7 @@ export default function Debts() {
                       const allBills = [selectedGroup, ...otherSides].flatMap((g) => g.debts);
                       const bill = allBills.find((d) => d.id === payment.debt_id);
                       const spread = payment.debt_ids.length;
+                      const payLocked = entryLocked(locks, (bill ?? selectedGroup).party_id, payment.created_at ? String(payment.created_at) : null);
                       return (
                         <TableRow key={payment.id}>
                           <TableCell className="whitespace-nowrap">{String(payment.payment_date ?? "").slice(0, 10)}</TableCell>
@@ -1739,8 +1763,14 @@ export default function Debts() {
                                 size="icon"
                                 className="size-8"
                                 disabled={!!editBlock(payment)}
-                                title={editBlock(payment) ?? "Edit entry"}
-                                onClick={() => setEditEntry({
+                                title={editBlock(payment) ?? (payLocked ? "Correct entry" : "Edit entry")}
+                                onClick={() => payLocked ? setCorrecting({
+                                  key: payment.receipt_id && !isIncrease ? `r-${payment.receipt_id}` : `p-${payment.id}`,
+                                  title: isIncrease ? "More debt added" : "Payment", date: String(payment.payment_date).slice(0, 10),
+                                  amount: Math.round((Number(payment.amount) + Number(payment.discount ?? 0)) * 100) / 100,
+                                  moreHelpsStore: ((bill?.direction ?? selectedGroup.direction) === "owed_to_me") === isIncrease,
+                                  account_id: payment.account_id ?? null,
+                                }) : setEditEntry({
                                   id: payment.id,
                                   kind: payment.kind,
                                   amount: payment.amount,
@@ -1754,7 +1784,7 @@ export default function Debts() {
                                 <Pencil className="size-4" />
                               </Button>
                             )}
-                            {canManage && (
+                            {canManage && !payLocked && (
                               <Button
                                 variant="ghost"
                                 size="icon"
@@ -1813,6 +1843,10 @@ export default function Debts() {
             onEdit={canManage ? (id) => { const d = detailsGroup.debts.find((x) => x.id === id); if (d) startEdit(d); } : undefined}
             onDelete={canManage ? setConfirmId : undefined}
             onOpenBill={(b) => void openBill(b)}
+            locks={locks}
+            person={detailsGroup.person_name}
+            canCorrect={perms.can("debts", "edit")}
+            onChanged={khataChanged}
           />
         </DetailsDialog>
       )}
@@ -1878,6 +1912,17 @@ export default function Debts() {
         onRecordPayment={canManage && ledgerGroup ? () => { const g = ledgerGroup; setLedgerKey(null); openPaymentsDialog(g); } : undefined}
         onPrint={ledgerGroup ? () => void printStatements(ledgerDebts.map((d) => d.id)) : undefined}
         onOpenBill={(b) => void openBill(b)}
+        locks={locks}
+        canCorrect={perms.can("debts", "edit")}
+        onChanged={khataChanged}
+      />
+      <CorrectEntryDialog
+        entry={correcting}
+        person={selectedGroup?.person_name ?? ""}
+        live={!!locks.find((l) => l.party_id === selectedGroup?.party_id)?.live}
+        currency={selectedGroup?.currency ?? cur}
+        onClose={() => setCorrecting(null)}
+        onDone={() => { setCorrecting(null); khataChanged(); }}
       />
 
       <PurchaseReceiptDialog slip={voucher} onClose={() => setVoucher(null)} />

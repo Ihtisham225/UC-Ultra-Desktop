@@ -333,6 +333,8 @@ export interface PullResult {
   liveShopId?: string;
   /** When the owner last cleared the store (lib/resetMarker). Null if never. */
   dataResetAt?: string | null;
+  /** The khatas shared with the person they are about (lib/khataLocks). Absent when nothing changed, and from an older server. */
+  khataLocks?: { party_id: string; live: boolean; seen_until: string | null }[];
 }
 export async function syncPull(tables: { table: string; since: string | null }[]): Promise<PullResult> {
   return request<PullResult>("/api/sync/pull", { method: "POST", body: JSON.stringify({ tables }) }, true, SYNC_TIMEOUT_MS);
