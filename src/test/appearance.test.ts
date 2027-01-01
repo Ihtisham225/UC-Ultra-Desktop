@@ -3,6 +3,7 @@ import {
   APPEARANCE_PREPAINT,
   THEME_PRESETS,
   appearanceStyle,
+  luminance,
   normalizeAppearance,
   type Appearance,
 } from "@/lib/appearance";
@@ -61,4 +62,24 @@ describe("normalizeAppearance", () => {
     expect(normalizeAppearance({ theme: "custom", accent: "#ABCDEF" }).accent).toBe("#abcdef");
     expect(normalizeAppearance({ theme: "custom", accent: "red" }).theme).toBe("emerald");
   });
+});
+
+describe("colours people can read", () => {
+  const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  const ink = luminance(222, 47, 8);
+  const looks: Appearance[] = [
+    ...THEME_PRESETS.map((p) => normalizeAppearance({ theme: p.id })),
+    ...["#ffff00", "#00ff66", "#ff8800", "#f5f5ff", "#0a0a0a", "#0000ff", "#888888"].map((accent) => normalizeAppearance({ theme: "custom", accent })),
+  ];
+  for (const a of looks) {
+    it(`button text stands out at 4.5:1, light and dark: ${a.theme} ${a.accent ?? ""}`, () => {
+      const v = appearanceStyle(a).vars;
+      const [h, s, l, d] = ["--brand-h", "--brand-s", "--brand-l", "--brand-l-dark"].map((k) => parseFloat(v[k]));
+      // Plain buttons, then the far end of the gradient (globals.css).
+      expect(ratio(1, luminance(h, s, l))).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(1, luminance(h + 12, s, l - 6))).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(ink, luminance(h, s, d))).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(ink, luminance(h + 12, s, d + 6))).toBeGreaterThanOrEqual(4.5);
+    });
+  }
 });

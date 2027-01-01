@@ -651,7 +651,7 @@ export function NewReturnScreen({
                           }}
                           className="h-8 w-24 text-end tabular-nums"
                         />
-                        <Button type="button" variant="ghost" size="icon" className="size-8" onClick={() => removeLine(l.key)}>
+                        <Button aria-label="Remove item" type="button" variant="ghost" size="icon" className="size-8" onClick={() => removeLine(l.key)}>
                           <X className="size-4" />
                         </Button>
                       </div>

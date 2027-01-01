@@ -2260,7 +2260,7 @@ export default function POS() {
                     />
                   )}
                   {!c.cloth && <div className="flex items-center gap-1 mt-2">
-                    <Button size="icon" variant="outline" className="size-7" onClick={() => updateQty(c.key, -1)}><Minus className="size-3" /></Button>
+                    <Button aria-label="One less" size="icon" variant="outline" className="size-7" onClick={() => updateQty(c.key, -1)}><Minus className="size-3" /></Button>
                     {/* Typed as well as stepped: oil goes out in 3.7 litres,
                         which is a lot of clicking on a + button. */}
                     <Input
@@ -2289,7 +2289,7 @@ export default function POS() {
                       }}
                       className="h-7 w-16 text-center text-sm px-1 tabular-nums"
                     />
-                    <Button size="icon" variant="outline" className="size-7" onClick={() => updateQty(c.key, 1)}><Plus className="size-3" /></Button>
+                    <Button aria-label="One more" size="icon" variant="outline" className="size-7" onClick={() => updateQty(c.key, 1)}><Plus className="size-3" /></Button>
                     {(c.units?.length ?? 0) > 0 ? (
                       <Select
                         value={c.unit_label ? (c.units!.find((u) => u.name === c.unit_label)?.id ?? "__base") : "__base"}
@@ -2340,7 +2340,7 @@ export default function POS() {
                     >
                       <Undo2 className="size-3" />
                     </Button>
-                    <Button size="icon" variant="ghost" className="size-7" onClick={() => removeItem(c.key)}><X className="size-3" /></Button>
+                    <Button aria-label="Remove item" size="icon" variant="ghost" className="size-7" onClick={() => removeItem(c.key)}><X className="size-3" /></Button>
                   </div>}
                   {(returnOpen[c.key] || (c.returned ?? 0) > 0) && (
                     // Handed back before the bill is closed: the line keeps what
@@ -2713,7 +2713,7 @@ export default function POS() {
                     }}
                   />
                   {tenders.length > 1 && (
-                    <Button size="icon" variant="ghost" className="size-8 shrink-0" onClick={() => removeTender(tRow.key)}>
+                    <Button aria-label="Remove payment" size="icon" variant="ghost" className="size-8 shrink-0" onClick={() => removeTender(tRow.key)}>
                       <X className="size-3.5" />
                     </Button>
                   )}

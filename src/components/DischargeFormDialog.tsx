@@ -461,7 +461,7 @@ export function DischargeFormDialog({
                     <div className="w-36">
                       <MoneyInput value={p.cost} onChange={(n) => patchProc(p.uid, { cost: n })} />
                     </div>
-                    <Button variant="ghost" size="icon" onClick={() => setProcs((prev) => prev.filter((x) => x.uid !== p.uid))}>
+                    <Button aria-label="Remove procedure" variant="ghost" size="icon" onClick={() => setProcs((prev) => prev.filter((x) => x.uid !== p.uid))}>
                       <X className="size-4" />
                     </Button>
                   </div>
@@ -486,7 +486,7 @@ export function DischargeFormDialog({
                             value={l.quantity}
                             onChange={(e) => patchProcProduct(p.uid, l.uid, { quantity: num(e.target.value) })}
                           />
-                          <Button
+                          <Button aria-label="Remove item"
                             variant="ghost" size="icon"
                             onClick={() => patchProc(p.uid, { products: p.products.filter((x) => x.uid !== l.uid) })}
                           >
@@ -538,7 +538,7 @@ export function DischargeFormDialog({
                     value={i.quantity} onChange={(e) => patchItem(i.uid, { quantity: num(e.target.value) })}
                   />
                   <MoneyInput value={i.unit_price} onChange={(n) => patchItem(i.uid, { unit_price: n })} />
-                  <Button variant="ghost" size="icon" onClick={() => setItems((prev) => prev.filter((x) => x.uid !== i.uid))}>
+                  <Button aria-label="Remove item" variant="ghost" size="icon" onClick={() => setItems((prev) => prev.filter((x) => x.uid !== i.uid))}>
                     <Trash2 className="size-4" />
                   </Button>
                 </div>
@@ -576,7 +576,7 @@ export function DischargeFormDialog({
                       {data?.tests.find((x) => x.id === t.product_id)?.name ?? "Test"}
                     </span>
                     <span className="text-sm font-semibold tabular-nums">{formatMoney(testLineTotal(t), currency)}</span>
-                    <Button variant="ghost" size="icon" onClick={() => setTests((prev) => prev.filter((x) => x.uid !== t.uid))}>
+                    <Button aria-label="Remove test" variant="ghost" size="icon" onClick={() => setTests((prev) => prev.filter((x) => x.uid !== t.uid))}>
                       <X className="size-4" />
                     </Button>
                   </div>
@@ -652,7 +652,7 @@ export function DischargeFormDialog({
                     value={s.charges}
                     onChange={(n) => setStaffLines((prev) => prev.map((x) => (x.uid === s.uid ? { ...x, charges: n } : x)))}
                   />
-                  <Button variant="ghost" size="icon" onClick={() => setStaffLines((prev) => prev.filter((x) => x.uid !== s.uid))}>
+                  <Button aria-label="Remove staff charge" variant="ghost" size="icon" onClick={() => setStaffLines((prev) => prev.filter((x) => x.uid !== s.uid))}>
                     <Trash2 className="size-4" />
                   </Button>
                 </div>

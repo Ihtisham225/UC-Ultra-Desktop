@@ -613,7 +613,7 @@ export default function JobWorkScreen({ kind }: { kind: ChallanKindValue }) {
                         <Fragment key={c.id}>
                           <TableRow>
                             <TableCell>
-                              <Button variant="ghost" size="icon" className="size-7" onClick={() => setExpanded((e) => ({ ...e, [c.id]: !e[c.id] }))}>
+                              <Button aria-label={expanded[c.id] ? "Hide details" : "Show details"} variant="ghost" size="icon" className="size-7" onClick={() => setExpanded((e) => ({ ...e, [c.id]: !e[c.id] }))}>
                                 {expanded[c.id] ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
                               </Button>
                             </TableCell>

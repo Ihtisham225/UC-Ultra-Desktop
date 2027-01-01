@@ -702,7 +702,7 @@ export function EditSaleDialog({ sale, products, onClose, onSaved, submit }: Pro
                 }}
               />
               {tenders.length > 1 ? (
-                <Button
+                <Button aria-label="Remove payment"
                   size="icon" variant="ghost" className="size-8 shrink-0"
                   onClick={() => setTenders((prev) => prev.filter((x) => x.key !== t.key))}
                 >

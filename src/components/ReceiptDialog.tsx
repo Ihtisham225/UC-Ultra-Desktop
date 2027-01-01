@@ -981,7 +981,7 @@ export const ReceiptDialog = ({ sale: given, onClose }: { sale: any; onClose: ()
             {kbd("print")}
           </Button>
           <OtherPaperButton kind="sale" onPrint={print} className="w-full sm:w-auto sm:flex-1 border-gray-300 bg-white text-gray-900 hover:bg-gray-100 hover:text-gray-900" />
-          <Button onClick={onClose} className="w-full sm:w-auto sm:flex-1 bg-gradient-primary text-white border-0 hover:opacity-90">
+          <Button onClick={onClose} className="w-full sm:w-auto sm:flex-1 bg-gradient-primary text-primary-foreground border-0 hover:opacity-90">
             New sale
             <kbd className="ms-2 rounded border border-white/40 px-1 text-[10px] font-medium text-white/80">{shortcutLabel("newSale", isMac)}</kbd>
           </Button>

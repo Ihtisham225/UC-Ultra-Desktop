@@ -7,10 +7,11 @@ interface Props {
   title: string;
   description: string;
   path: string;
+  updated?: string;
   children: ReactNode;
 }
 
-export const LegalLayout = ({ title, description, path, children }: Props) => {
+export const LegalLayout = ({ title, description, path, updated = "May 2026", children }: Props) => {
   usePageMeta({ title: `${title} — UCU`, description, path });
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
@@ -28,7 +29,7 @@ export const LegalLayout = ({ title, description, path, children }: Props) => {
       </header>
       <main className="flex-1 max-w-3xl mx-auto px-6 py-10">
         <h1 className="text-3xl font-bold mb-2">{title}</h1>
-        <p className="text-sm text-muted-foreground mb-8">Last updated: May 2026</p>
+        <p className="text-sm text-muted-foreground mb-8">Last updated: {updated}</p>
         <article className="prose prose-sm dark:prose-invert max-w-none space-y-4 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:mt-8 [&_h2]:mb-2 [&_h3]:font-semibold [&_h3]:mt-4 [&_ul]:list-disc [&_ul]:ps-6 [&_a]:underline">
           {children}
         </article>

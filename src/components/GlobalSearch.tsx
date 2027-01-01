@@ -156,7 +156,7 @@ export const GlobalSearch = ({ variant }: { variant: Variant }) => {
             />
             {loading && <Loader2 className="size-4 text-muted-foreground animate-spin" />}
             {query && !loading && (
-              <Button variant="ghost" size="icon" onClick={() => setQuery("")} className="size-8 shrink-0">
+              <Button aria-label="Clear search" variant="ghost" size="icon" onClick={() => setQuery("")} className="size-8 shrink-0">
                 <X className="size-4" />
               </Button>
             )}

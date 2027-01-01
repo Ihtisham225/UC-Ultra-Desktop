@@ -44,7 +44,7 @@ export default function AdminRevenue() {
       />
 
       {/* Said once, plainly, at the top: these are derived figures. Billing is
-          manual — a shop sends an EasyPaisa receipt and Pro is granted by
+          manual — a shop sends a payment receipt and Pro is granted by
           hand — so there is no payment record to reconcile against. */}
       <Alert className="mb-4">
         <Info className="size-4" />
