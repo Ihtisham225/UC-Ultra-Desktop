@@ -15,7 +15,10 @@ import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { RowActions } from "@/components/RowActions";
-import { Plus, Truck, Trash2, Search, Eye, Edit2, Archive, ArchiveRestore, HandCoins } from "lucide-react";
+import { ShareLoginDialog } from "@/components/ShareLoginDialog";
+import { personLoginApi } from "@/lib/person-login-api";
+import type { PersonToShare } from "@/lib/people-login";
+import { Plus, Truck, Trash2, Search, Eye, Edit2, Archive, ArchiveRestore, HandCoins, Smartphone } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
@@ -82,6 +85,8 @@ export default function Suppliers() {
   const [showArchived, setShowArchived] = useState(false);
 
   const canManage = perms.canManageSuppliers;
+  /** Whose phone-app login is being shared. */
+  const [sharing, setSharing] = useState<PersonToShare | null>(null);
   const craft = isHandicraft(currentShop);
   const navigate = useNavigate();
   // A handicraft register keeps its own party khata instead.
@@ -184,15 +189,20 @@ export default function Suppliers() {
           }
         : {}),
     };
+    let isNew: string | null = null;
     try {
       const res = editing.id
         ? await rpc<{ ok: boolean; error?: string }>("updateSupplierAction", editing.id, payload)
-        : await rpc<{ ok: boolean; error?: string }>("createSupplierAction", payload);
+        : await rpc<{ ok: boolean; error?: string; supplier?: { id: string } }>("createSupplierAction", payload);
       if (!res.ok) return toast.error(res.error || t("common.error"));
+      if (!editing.id) isNew = (res as { supplier?: { id: string } }).supplier?.id ?? null;
     } catch (e) {
       return toast.error(e instanceof Error ? e.message : t("common.error"));
     }
-    toast.success(t("common.saved"));
+    toast.success(t("common.saved"), isNew && payload.phone && currentShop?.share_logins ? {
+      duration: 8000,
+      action: { label: "Share app login", onClick: () => setSharing({ kind: "supplier", id: isNew, name }) },
+    } : undefined);
     setEditing(null);
     load();
     // This page reads the server, but the purchase form, the till and Sales read
@@ -441,6 +451,7 @@ export default function Suppliers() {
                       },
                       { label: t("common.details"), icon: Eye, onClick: () => setDetails(s) },
                       { label: t("common.edit"), icon: Edit2, onClick: () => setEditing(s), hidden: !canManage },
+                      { label: "Share app login", icon: Smartphone, onClick: () => setSharing({ kind: "supplier", id: s.id, name: s.name }), hidden: !canManage || !currentShop?.share_logins },
                       {
                         label: s.is_archived ? "Restore" : "Archive",
                         icon: s.is_archived ? ArchiveRestore : Archive,
@@ -597,6 +608,7 @@ export default function Suppliers() {
           )}
         </DetailsDialog>
       )}
+      {sharing && <ShareLoginDialog api={personLoginApi} person={sharing} onClose={() => setSharing(null)} />}
       {confirmDialog}
       {duplicateDialog}
     </div>

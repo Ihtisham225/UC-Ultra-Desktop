@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { PatientsScreen } from "@/components/PatientsScreen";
 import { rpc } from "@/lib/apiClient";
+import { personLoginApi } from "@/lib/person-login-api";
 import { printRollSlip } from "@/lib/print-receipt";
 import { startVisit } from "@/lib/visitCalls";
 import type { PatientsApi } from "@/lib/patients-register";
@@ -36,6 +37,7 @@ const base: PatientsApi = {
   },
   procedures: () => rpc("listProceduresAction"),
   patientLogin: (id) => rpc("createPatientLoginAction", id),
+  personLogin: personLoginApi,
 };
 
 export default function HospitalPatients() {

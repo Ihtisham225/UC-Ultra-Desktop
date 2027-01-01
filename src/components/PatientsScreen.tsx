@@ -11,7 +11,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { RowActions } from "@/components/RowActions";
-import { Plus, HeartPulse, Trash2, Search, Eye, Edit2, Stethoscope, MapPin, Hash, BookText, History, NotebookPen, KeyRound, Ticket } from "lucide-react";
+import { ShareLoginDialog } from "@/components/ShareLoginDialog";
+import type { PersonToShare } from "@/lib/people-login";
+import { Plus, HeartPulse, Trash2, Search, Eye, Edit2, Stethoscope, MapPin, Hash, BookText, History, NotebookPen, KeyRound, Smartphone, Ticket } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -87,6 +89,8 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
   const [details, setDetails] = useState<Patient | null>(null);
   const [visits, setVisits] = useState<PatientVisitDto[]>([]);
   const [loginFor, setLoginFor] = useState<string | null>(null);
+  /** Whose phone-app login is being shared. */
+  const [sharing, setSharing] = useState<PersonToShare | null>(null);
   const [doctors, setDoctors] = useState<RegisterEntryDto[]>([]);
   const [areas, setAreas] = useState<RegisterEntryDto[]>([]);
   const [procedures, setProcedures] = useState<ProcedureDto[]>([]);
@@ -194,16 +198,20 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
     // Kept apart so the MR number the server issued can be read back: the two
     // actions answer differently, and only the create one carries the patient.
     let issuedMr: string | null = null;
+    let added: string | null = null;
     let result: { ok: true } | { ok: false; error: string };
     if (editing.id) {
       result = await api.update(editing.id, payload);
     } else {
       const created = await api.create(payload);
-      if (created.ok) issuedMr = created.patient.mr_no;
+      if (created.ok) { issuedMr = created.patient.mr_no; added = created.patient.id; }
       result = created.ok ? { ok: true } : created;
     }
     if (!result.ok) return toast.error(failure(result));
-    toast.success(issuedMr ? `Registered — MR ${issuedMr}` : "Saved");
+    toast.success(issuedMr ? `Registered — MR ${issuedMr}` : "Saved", added && payload.phone && sharesLogins ? {
+      duration: 8000,
+      action: { label: "Share app login", onClick: () => setSharing({ kind: "patient", id: added!, name }) },
+    } : undefined);
     setEditing(null);
     load();
   };
@@ -221,6 +229,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
   // With tokens on, the desk's way in is a token; only a doctor starts one straight away.
   const givesTokens = consults && !!api.giveToken && tokensOn(currentShop) && mayRegister;
   const givesLogins = !!api.patientLogin && clinicFor(currentShop).portal && !!currentShop?.portal_code && mayRegister;
+  const sharesLogins = !!currentShop?.share_logins && !!api.personLogin && (hospital ? mayRegister : hasPerm("lab", "create") || hasPerm("lab", "edit"));
   const startsVisits = consults && (hasPerm("consultations", "create") || (hasPerm("patients", "create") && !givesTokens));
   /** The desk gives the patient a number; whoever may read the visit goes to it. */
   const startVisit = async (p: Patient, doctorId: string | null = p.doctor_id) => {
@@ -401,6 +410,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
                       { label: "Start consultation", icon: NotebookPen, onClick: () => askDoctor(p), hidden: !startsVisits },
                       { label: "Visits and history", icon: History, onClick: () => api.consult?.open(`patient=${p.id}`), hidden: !seesHistory },
                       { label: "Patient page login", icon: KeyRound, onClick: () => setLoginFor(p.id), hidden: !givesLogins },
+                      { label: "Share app login", icon: Smartphone, onClick: () => setSharing({ kind: "patient", id: p.id, name: p.name }), hidden: !sharesLogins },
                       { label: "Ledger account", icon: BookText, onClick: () => api.openLedger?.(p.party_id!, p.name), hidden: !p.party_id || !api.openLedger },
                       { label: "Edit", icon: Edit2, onClick: () => setEditing(p) },
                       {
@@ -474,6 +484,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
         </Tabs>
       ) : patientList}
 
+      {sharing && api.personLogin && <ShareLoginDialog api={api.personLogin} person={sharing} onClose={() => setSharing(null)} />}
       {loginFor && api.patientLogin && api.consult && (
         <PatientLoginDialog patientId={loginFor} create={api.patientLogin} printSlip={api.consult.printSlip} onClose={() => setLoginFor(null)} />
       )}
