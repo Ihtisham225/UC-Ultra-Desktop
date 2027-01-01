@@ -31,6 +31,10 @@ void cleanupLegacyServiceWorkersAndCaches();
 
 // Purge any leftover offline / quick-login data from previous app versions.
 try { localStorage.removeItem("ucu.quick-login.v1"); } catch { /* ignore */ }
+// Saved accounts opened with one tap and no password, the owner's included, on
+// a till everyone shares. The feature is gone; this drops the sign-in tokens it
+// left behind. ⚠️ Don't keep another person's token on a terminal again.
+try { localStorage.removeItem("ucu.remembered-accounts"); } catch { /* ignore */ }
 try {
   if ("indexedDB" in window) {
     indexedDB.deleteDatabase("swiftpos-offline");

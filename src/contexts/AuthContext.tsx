@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, ReactNode, useCallback 
 import { getSession, subscribe, signIn as sessionSignIn, signOut as sessionSignOut } from "@/lib/deviceSession";
 import type { DeviceUser } from "@/lib/apiClient";
 import { saveRememberedLogin } from "@/lib/rememberedAuth";
+import { isOnline } from "@/lib/connectivity";
 
 interface AuthContextValue {
   user: DeviceUser | null;
@@ -25,14 +26,18 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const signIn = useCallback(async (identifier: string, password: string) => {
     setLoading(true);
     try {
-      const s = await sessionSignIn(identifier, password);
-      if (s.user.email) saveRememberedLogin(s.user.email, "password");
+      await sessionSignIn(identifier, password);
+      // Only what was typed (email or username), to fill the box next time.
+      saveRememberedLogin(identifier, "password");
     } finally {
       setLoading(false);
     }
   }, []);
 
   const signOut = useCallback(async () => {
+    // Signing in again needs the server, so a till signed out during an outage
+    // can't be opened until the line is back.
+    if (!isOnline() && !window.confirm("There is no internet right now. If you sign out, nobody can sign in on this computer until it is back. Sign out anyway?")) return;
     sessionSignOut();
   }, []);
 

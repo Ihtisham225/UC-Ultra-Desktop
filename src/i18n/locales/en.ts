@@ -174,8 +174,6 @@ const en = {
     googleSignIn: "Sign in with Google",
     googleSignUp: "Sign up with Google",
     or: "or",
-    rememberedAs: "Continue as {{email}}",
-    useDifferentAccount: "Use a different account",
     agreement: "By continuing you agree to use UCU responsibly.",
     showPassword: "Show password",
     hidePassword: "Hide password",
