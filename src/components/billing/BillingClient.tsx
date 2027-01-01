@@ -537,7 +537,7 @@ function PendingPayment({ request: r, acct: a, contact, email, busy, onWithdraw 
   const pay = a.account.pay_to;
   const what = r.kind === "upgrade" ? `upgrade to ${r.plan_name}` : r.kind === "renew" ? `renew ${r.plan_name} (${r.period})` : `start ${r.plan_name} (${r.period})`;
   const forWhat = isOnline(a) ? `my online store ${a.account.address ?? ""}`.trim() : "my store";
-  const msg = `Assalam o Alaikum, I want to ${what} for ${forWhat}.\nStore: ${a.branchName}\nEmail: ${email}\nAmount: ${money(r.amount_due ?? 0)}\nI have sent the payment to EasyPaisa ${pay.account_number ?? ""}. Receipt attached.`;
+  const msg = `Assalam o Alaikum, I want to ${what} for ${forWhat}.\nStore: ${a.branchName}\nEmail: ${email}\nAmount: ${money(r.amount_due ?? 0)}\nI have sent the payment to ${isOnline(a) ? "EasyPaisa" : "Raast ID"} ${pay.account_number ?? ""}. Receipt attached.`;
   const wa = whatsappHref(pay.whatsapp || contact.whatsapp, msg);
   return (
     <div className="rounded-xl border-2 border-emerald-500/30 bg-emerald-500/5 p-4 space-y-3">
@@ -552,7 +552,7 @@ function PendingPayment({ request: r, acct: a, contact, email, busy, onWithdraw 
       </div>
       {pay.account_number ? (
         <ol className="text-sm list-decimal list-inside space-y-1">
-          <li>Send <strong>{money(r.amount_due ?? 0)}</strong> by EasyPaisa to{" "}
+          <li>Send <strong>{money(r.amount_due ?? 0)}</strong> {isOnline(a) ? "by EasyPaisa to" : "to Raast ID"}{" "}
             <span className="font-mono">{pay.account_number}</span>
             <button className="mx-1 align-middle" onClick={() => navigator.clipboard.writeText(pay.account_number!).then(() => toast.success("Copied"))}><Copy className="inline size-3.5" /></button>
             {pay.account_title ? `(${pay.account_title}).` : ""}</li>
@@ -739,7 +739,7 @@ function HowToPay({ accts, contact, email, onChange }: { accts: Acct[]; contact:
       <div className="rounded-2xl border bg-card p-5 flex items-center gap-3">
         <CheckCircle2 className="size-6 text-emerald-600 shrink-0" />
         <div className="text-sm">
-          You pay by <strong>EasyPaisa</strong> and send us the receipt on WhatsApp. Nothing is charged automatically —
+          You pay by <strong>Raast</strong> and send us the receipt on WhatsApp. Nothing is charged automatically —
           a plan only starts or renews when you ask and we confirm the money.
         </div>
       </div>
@@ -749,10 +749,10 @@ function HowToPay({ accts, contact, email, onChange }: { accts: Acct[]; contact:
           <div className="px-5 py-4 border-b font-semibold">Payment method</div>
           <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="size-10 rounded-lg bg-emerald-600 text-white grid place-items-center font-bold text-xs">EP</div>
+              <div className="size-10 rounded-lg bg-emerald-600 text-white grid place-items-center font-bold text-xs">Raast</div>
               <div>
                 <div className="font-mono font-semibold">{pay.account_number}</div>
-                <div className="text-sm text-muted-foreground">EasyPaisa{pay.account_title ? ` · ${pay.account_title}` : ""}</div>
+                <div className="text-sm text-muted-foreground">Raast ID{pay.account_title ? ` · ${pay.account_title}` : ""}</div>
               </div>
             </div>
             <Button variant="outline" className="rounded-full" onClick={() => navigator.clipboard.writeText(pay.account_number!).then(() => toast.success("Number copied"))}>
@@ -777,7 +777,7 @@ function HowToPay({ accts, contact, email, onChange }: { accts: Acct[]; contact:
         <div className="font-semibold mb-3">Steps</div>
         <ol className="text-sm list-decimal ps-5 space-y-1.5">
           <li>Open the subscription on <Link to="/billing" className="underline">Subscriptions</Link> and press Renew or Choose a plan. That tells us how much to expect.</li>
-          <li>Send the amount by EasyPaisa{pay.account_number ? <> to <span className="font-mono">{pay.account_number}</span></> : null}.</li>
+          <li>Send the amount by Raast{pay.account_number ? <> to Raast ID <span className="font-mono">{pay.account_number}</span></> : null}.</li>
           <li>Send the receipt on WhatsApp — the message is written for you on the request.</li>
           <li>We confirm the money and your plan starts. You get a numbered receipt in Payment history.</li>
         </ol>

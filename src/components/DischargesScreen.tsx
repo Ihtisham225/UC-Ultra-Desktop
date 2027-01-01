@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileText, MoreHorizontal, Pencil, Plus, Printer, Stethoscope, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useShop } from "@/contexts/ShopContext";
@@ -61,18 +61,24 @@ export function DischargesScreen({ api }: { api: DischargesApi }) {
   const [details, setDetails] = useState<DischargeDto | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<DischargeDto | null>(null);
 
+  const run = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++run.current;
     setLoading(true);
     try {
       const res = await api.list(1, 200, { q: q || null, from: from || null, to: to || null });
+      // A slower, older search must not replace a newer one.
+      if (mine !== run.current) return;
       setRows(res.rows);
     } catch (e) {
+      if (mine !== run.current) return;
       toast.error(e instanceof Error ? e.message : "Could not load the discharges");
     }
     setLoading(false);
   }, [q, from, to]);
 
-  useEffect(() => { load(); }, [load]);
+  // Waits for a pause in the typing before asking the server.
+  useEffect(() => { const t = setTimeout(() => void load(), q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
 
   /** The form's lists, fetched once and refreshed after each save (stock moves). */
   const loadFormData = useCallback(async (dischargeId?: string) => {
@@ -274,7 +280,7 @@ export function DischargesScreen({ api }: { api: DischargesApi }) {
                       <TableCell>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon"><MoreHorizontal className="size-4" /></Button>
+                            <Button aria-label="Actions" variant="ghost" size="icon"><MoreHorizontal className="size-4" /></Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem onClick={() => setDetails(d)}>

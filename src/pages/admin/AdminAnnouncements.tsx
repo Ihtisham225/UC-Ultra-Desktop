@@ -169,10 +169,10 @@ export default function AdminAnnouncements() {
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  <Button variant="ghost" size="icon" className="size-8" onClick={() => openEdit(a)}>
+                  <Button aria-label="Edit announcement" variant="ghost" size="icon" className="size-8" onClick={() => openEdit(a)}>
                     <Pencil className="size-4" />
                   </Button>
-                  <Button
+                  <Button aria-label="Delete announcement"
                     variant="ghost" size="icon"
                     className="size-8 text-destructive hover:bg-destructive/10"
                     onClick={() => setDeleteTarget(a)}

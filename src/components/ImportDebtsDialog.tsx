@@ -248,7 +248,7 @@ export function ImportDebtsDialog({ open, onClose, onImported }: Props) {
                       <SelectItem value="i_owe">You&apos;ll give</SelectItem>
                     </SelectContent>
                   </Select>
-                  <Button variant="ghost" size="icon" className="size-8 text-destructive shrink-0" onClick={() => removeRow(i)}>
+                  <Button aria-label="Remove row" variant="ghost" size="icon" className="size-8 text-destructive shrink-0" onClick={() => removeRow(i)}>
                     <Trash2 className="size-4" />
                   </Button>
                 </div>

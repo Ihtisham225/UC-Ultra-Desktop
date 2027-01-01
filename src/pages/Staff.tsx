@@ -344,7 +344,7 @@ export default function Staff() {
                   </div>
                   <div className="flex gap-1">
                     <Button variant="outline" size="sm" onClick={() => openEditRole(r)}>Edit</Button>
-                    {!r.is_system && <Button variant="ghost" size="icon" onClick={() => removeRole(r)} className="text-destructive hover:text-destructive"><Trash2 className="size-4" /></Button>}
+                    {!r.is_system && <Button aria-label="Delete role" variant="ghost" size="icon" onClick={() => removeRole(r)} className="text-destructive hover:text-destructive"><Trash2 className="size-4" /></Button>}
                   </div>
                 </Card>
               );
@@ -383,8 +383,8 @@ export default function Staff() {
           <DialogHeader><DialogTitle>Staff created</DialogTitle><DialogDescription>Share these credentials securely. The password won't be shown again.</DialogDescription></DialogHeader>
           {createdCreds && (
             <div className="space-y-2">
-              <div><div className="text-xs text-muted-foreground mb-1">Username</div><div className="bg-muted/40 border rounded-lg p-3 font-mono text-sm flex items-center justify-between"><span>{createdCreds.username}</span><Button variant="ghost" size="icon" onClick={() => copy(createdCreds.username)}><Copy className="size-3.5" /></Button></div></div>
-              <div><div className="text-xs text-muted-foreground mb-1">Password</div><div className="bg-muted/40 border rounded-lg p-3 font-mono text-sm flex items-center justify-between"><span>{createdCreds.password}</span><Button variant="ghost" size="icon" onClick={() => copy(createdCreds.password)}><Copy className="size-3.5" /></Button></div></div>
+              <div><div className="text-xs text-muted-foreground mb-1">Username</div><div className="bg-muted/40 border rounded-lg p-3 font-mono text-sm flex items-center justify-between"><span>{createdCreds.username}</span><Button aria-label="Copy username" variant="ghost" size="icon" onClick={() => copy(createdCreds.username)}><Copy className="size-3.5" /></Button></div></div>
+              <div><div className="text-xs text-muted-foreground mb-1">Password</div><div className="bg-muted/40 border rounded-lg p-3 font-mono text-sm flex items-center justify-between"><span>{createdCreds.password}</span><Button aria-label="Copy password" variant="ghost" size="icon" onClick={() => copy(createdCreds.password)}><Copy className="size-3.5" /></Button></div></div>
             </div>
           )}
           <DialogFooter><Button onClick={() => setCreatedCreds(null)}>Done</Button></DialogFooter>
@@ -398,7 +398,7 @@ export default function Staff() {
           {resetCreds && (
             <div className="bg-muted/40 border rounded-lg p-3 font-mono text-sm flex items-center justify-between">
               <span>{resetCreds.password}</span>
-              <Button variant="ghost" size="icon" onClick={() => copy(resetCreds.password)}><Copy className="size-3.5" /></Button>
+              <Button aria-label="Copy password" variant="ghost" size="icon" onClick={() => copy(resetCreds.password)}><Copy className="size-3.5" /></Button>
             </div>
           )}
           <DialogFooter><Button onClick={() => setResetCreds(null)}>Done</Button></DialogFooter>

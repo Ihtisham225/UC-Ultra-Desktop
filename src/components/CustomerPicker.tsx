@@ -193,11 +193,11 @@ export const CustomerPicker = ({
           </PopoverContent>
         </Popover>
         {value && (
-          <Button variant="ghost" size="icon" className="size-8" onClick={() => onChange(null)}>
+          <Button aria-label="Remove customer" variant="ghost" size="icon" className="size-8" onClick={() => onChange(null)}>
             <X className="size-3.5" />
           </Button>
         )}
-        <Button variant="ghost" size="icon" className="size-8" onClick={() => { setQuery(""); openCreate(); }}>
+        <Button aria-label="Add a new customer" variant="ghost" size="icon" className="size-8" onClick={() => { setQuery(""); openCreate(); }}>
           <UserPlus className="size-3.5" />
         </Button>
       </div>

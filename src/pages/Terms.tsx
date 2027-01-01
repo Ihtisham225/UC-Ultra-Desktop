@@ -6,6 +6,7 @@ export default function Terms() {
       title="Terms of Service"
       description="The terms governing your use of UCU, operated by Tech Town Swat."
       path="/terms"
+      updated="January 2027"
     >
       <p>
         These Terms of Service ("Terms") govern your access to and use of UCU (the "Service"),
@@ -46,22 +47,21 @@ export default function Terms() {
 
       <h2>5. Payments, subscriptions and billing</h2>
       <p>
-        Paid plans are billed in USD manually via <strong>EasyPaisa</strong> (account 03480152906, Tech Town Swat). UCU Pro is
-        sold as a one-time charge per period (monthly or yearly). Access ends automatically at the end
-        of the paid period unless you purchase again. Pricing and applicable taxes are shown at
-        checkout.
+        Paid plans are priced in Pakistani rupees and paid by hand, by <strong>Raast</strong> (Raast ID
+        03480152906, Tech Town Swat) or another way we agree with you. A plan covers one branch for one
+        period (monthly or yearly). Nothing is charged automatically: access ends at the end of the paid
+        period unless you pay again. Prices are shown on the <a href="/pricing">Pricing</a> page.
       </p>
 
-      <h2>6. Payment processor</h2>
+      <h2>6. How payments are handled</h2>
       <p>
-        Payments are made via <strong>EasyPaisa</strong> manual transfer to 03480152906 (Tech Town Swat). The admin
-        handles card data, fraud screening, and settlement on our behalf. We do not store full card
-        numbers on our servers.
+        You send the payment yourself, and we switch the plan on once we have confirmed it arrived. We do
+        not take card payments, and we never ask for or store card numbers.
       </p>
 
       <h2>7. Refunds</h2>
       <p>
-        See our <a href="/refunds">Refund Policy</a>. Refund requests are handled by Tech Town Swat and processed back via EasyPaisa transfer.
+        See our <a href="/refunds">Refund Policy</a>. Refund requests are handled by Tech Town Swat and sent back to the account you paid from.
       </p>
 
       <h2>8. Service availability and warranties</h2>

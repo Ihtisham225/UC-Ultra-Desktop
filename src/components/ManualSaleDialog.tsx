@@ -275,7 +275,7 @@ export function ManualSaleDialog({
                     value={l.quantity}
                     onChange={(e) => setLines((prev) => prev.map((x) => x.key === l.key ? { ...x, quantity: e.target.value } : x))}
                   />
-                  <Button size="icon" variant="ghost" className="size-8 shrink-0"
+                  <Button aria-label="Remove item" size="icon" variant="ghost" className="size-8 shrink-0"
                     onClick={() => setLines((prev) => prev.filter((x) => x.key !== l.key))}>
                     <X className="size-3.5" />
                   </Button>
@@ -360,7 +360,7 @@ export function ManualSaleDialog({
                   onChange={(e) => setTenders((prev) => prev.map((x) => x.key === tRow.key ? { ...x, amount: e.target.value } : x))}
                 />
                 {tenders.length > 1 && (
-                  <Button size="icon" variant="ghost" className="size-8 shrink-0"
+                  <Button aria-label="Remove payment" size="icon" variant="ghost" className="size-8 shrink-0"
                     onClick={() => setTenders((prev) => prev.filter((x) => x.key !== tRow.key))}>
                     <X className="size-3.5" />
                   </Button>
