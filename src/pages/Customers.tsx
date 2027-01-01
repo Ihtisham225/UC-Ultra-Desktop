@@ -20,7 +20,10 @@ import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { RowActions } from "@/components/RowActions";
-import { Plus, Users as UsersIcon, Trash2, Search, Eye, Edit2, Archive, ArchiveRestore, HandCoins, Tag } from "lucide-react";
+import { ShareLoginDialog } from "@/components/ShareLoginDialog";
+import { personLoginApi } from "@/lib/person-login-api";
+import type { PersonToShare } from "@/lib/people-login";
+import { Plus, Users as UsersIcon, Trash2, Search, Eye, Edit2, Archive, ArchiveRestore, HandCoins, Tag, Smartphone } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { DetailsDialog } from "@/components/DetailsDialog";
@@ -82,6 +85,9 @@ export default function Customers() {
   const sel = useRowSelection();
 
   const canDelete = hasPerm("customers", "delete");
+  const canShare = !!currentShop?.share_logins && (hasPerm("customers", "create") || hasPerm("customers", "edit"));
+  /** Whose phone-app login is being shared. */
+  const [sharing, setSharing] = useState<PersonToShare | null>(null);
   /** Show only the archived customers instead of the active ones. */
   const [showArchived, setShowArchived] = useState(false);
   const archivedCount = items.filter((c) => c.is_archived).length;
@@ -170,15 +176,20 @@ export default function Customers() {
       custom_fields: editing.custom_fields ?? {},
       ...(typed ? { customer_type: editing.customer_type ?? null } : {}),
     };
+    let isNew: string | null = null;
     try {
       const res = editing.id
         ? await rpc<{ ok: boolean; error?: string }>("updateCustomerAction", editing.id, payload)
-        : await rpc<{ ok: boolean; error?: string }>("createCustomerAction", payload);
+        : await rpc<{ ok: boolean; error?: string; customer?: { id: string } }>("createCustomerAction", payload);
       if (!res.ok) return toast.error(res.error || t("common.error"));
+      if (!editing.id) isNew = (res as { customer?: { id: string } }).customer?.id ?? null;
     } catch (e) {
       return toast.error(e instanceof Error ? e.message : t("common.error"));
     }
-    toast.success(t("common.saved"));
+    toast.success(t("common.saved"), isNew && payload.phone && canShare ? {
+      duration: 8000,
+      action: { label: "Share app login", onClick: () => setSharing({ kind: "customer", id: isNew, name }) },
+    } : undefined);
     setEditing(null);
     refreshCustomerTypes();
     load();
@@ -409,6 +420,7 @@ export default function Customers() {
                       },
                       { label: t("common.details"), icon: Eye, onClick: () => setDetails(c) },
                       { label: t("common.edit"), icon: Edit2, onClick: () => setEditing(c), hidden: false },
+                      { label: "Share app login", icon: Smartphone, onClick: () => setSharing({ kind: "customer", id: c.id, name: c.name }), hidden: !canShare },
                       { label: "Prices and limit", icon: Tag, onClick: () => setPricesFor(c), hidden: !hasFeature(currentShop, "wholesale") || !hasPerm("customers", "edit") },
                       {
                         label: c.is_archived ? "Restore" : "Archive",
@@ -505,6 +517,7 @@ export default function Customers() {
       {/* Over the details, so closing the slip returns to the history. */}
       {openSale && <ReceiptDialog sale={openSale} onClose={() => setOpenSale(null)} />}
       {pricesFor && <CustomerPricesDialog api={pricesApi} customer={pricesFor} currency={currentShop?.currency ?? "PKR"} onClose={() => setPricesFor(null)} />}
+      {sharing && <ShareLoginDialog api={personLoginApi} person={sharing} onClose={() => setSharing(null)} />}
       {confirmDialog}
       {duplicateDialog}
     </div>

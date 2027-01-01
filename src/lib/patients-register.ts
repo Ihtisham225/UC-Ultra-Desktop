@@ -8,6 +8,7 @@
  * one into a server reference and evaluates it as a value.
  */
 
+import type { PersonLoginApi } from "@/lib/people-login";
 import type { ProcedureDto } from "@/lib/procedures";
 import type { PatientLoginResult } from "@/lib/tokens";
 import type { StartVisitInput, StartVisitResult } from "@/lib/visits";
@@ -136,6 +137,8 @@ export interface PatientsApi {
   procedures: () => Promise<ProcedureDto[]>;
   /** Open the token desk on this patient. */
   giveToken?: (patientId: string, doctorId: string | null) => void;
+  /** "Share app login": the patient's sign-in to the phone app. */
+  personLogin?: PersonLoginApi;
   /** A password for the patient's own page. */
   patientLogin?: (patientId: string) => Promise<PatientLoginResult>;
   /** Hospitals with consultations: open the doctor's page, start a visit, print its number. */

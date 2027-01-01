@@ -10,7 +10,10 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RowActions } from "@/components/RowActions";
-import { Plus, HeartPulse, Trash2, Search, Edit2 } from "lucide-react";
+import { ShareLoginDialog } from "@/components/ShareLoginDialog";
+import { personLoginApi } from "@/lib/person-login-api";
+import type { PersonToShare } from "@/lib/people-login";
+import { Plus, HeartPulse, Trash2, Search, Edit2, Smartphone } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -55,6 +58,9 @@ export default function Patients() {
   const sel = useRowSelection();
 
   const canDelete = hasPerm("lab", "delete");
+  const canShare = !!currentShop?.share_logins && (hasPerm("lab", "create") || hasPerm("lab", "edit"));
+  /** Whose phone-app login is being shared. */
+  const [sharing, setSharing] = useState<PersonToShare | null>(null);
 
   useEffect(() => {
     const q = params.get("q") ?? "";
@@ -213,6 +219,7 @@ export default function Patients() {
                   <RowActions
                     actions={[
                       { label: "Edit", icon: Edit2, onClick: () => setEditing(p) },
+                      { label: "Share app login", icon: Smartphone, onClick: () => setSharing({ kind: "patient", id: p.id, name: p.name }), hidden: !canShare },
                       { label: "Delete", icon: Trash2, onClick: () => remove(p.id), destructive: true, hidden: !canDelete },
                     ]}
                   />
@@ -263,6 +270,7 @@ export default function Patients() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {sharing && <ShareLoginDialog api={personLoginApi} person={sharing} onClose={() => setSharing(null)} />}
       {confirmDialog}
     </div>
   );

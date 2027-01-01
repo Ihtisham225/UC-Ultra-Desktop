@@ -11,7 +11,10 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { RowActions } from "@/components/RowActions";
-import { Plus, Users, Search, Printer, Trash2, HandCoins, FileText, Edit2 } from "lucide-react";
+import { ShareLoginDialog } from "@/components/ShareLoginDialog";
+import { personLoginApi } from "@/lib/person-login-api";
+import type { PersonToShare } from "@/lib/people-login";
+import { Plus, Users, Search, Printer, Trash2, HandCoins, FileText, Edit2, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useDuplicatePartyConfirm } from "@/components/DuplicatePartyDialog";
@@ -83,6 +86,8 @@ export default function CraftCustomers() {
   const perms = usePermissions();
   const cur = currentShop?.currency ?? "PKR";
   const canManage = perms.can("customers", "create") || perms.can("customers", "edit");
+  /** Whose phone-app login is being shared. */
+  const [sharing, setSharing] = useState<PersonToShare | null>(null);
   const { confirm, dialog: confirmDialog } = useConfirm();
   const { confirmDuplicates, duplicateDialog } = useDuplicatePartyConfirm();
 
@@ -360,6 +365,7 @@ export default function CraftCustomers() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
+      {sharing && <ShareLoginDialog api={personLoginApi} person={sharing} onClose={() => setSharing(null)} />}
       {confirmDialog}
       {duplicateDialog}
 
@@ -465,6 +471,11 @@ export default function CraftCustomers() {
                           <Button size="sm" variant="ghost" onClick={() => openPayment(undefined, c.id)}>
                             <HandCoins className="size-4 me-1" /> Payment
                           </Button>
+                          {currentShop?.share_logins && (
+                            <Button size="sm" variant="ghost" title="Share app login" aria-label={`Share app login with ${c.name}`} onClick={() => setSharing({ kind: "customer", id: c.id, name: c.name })}>
+                              <Smartphone className="size-4" />
+                            </Button>
+                          )}
                         </div>
                       )}
                     </TableCell>

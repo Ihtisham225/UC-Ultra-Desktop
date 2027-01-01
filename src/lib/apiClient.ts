@@ -200,6 +200,8 @@ export interface DeviceShop {
   numbering_locked?: Record<import("@/lib/numbering-locks").LockableSequence, boolean>;
   /** This login belongs to someone on the payroll here: show "My earnings". */
   my_earnings?: boolean;
+  /** "Share app login" is open to stores (Admin → Settings). Missing = closed. */
+  share_logins?: boolean;
   /** Products may carry a discounted price the till sells at (lib/discount). Missing = off. */
   discount_prices_enabled?: boolean;
   /** Products carry a photo or colour (Settings → Shop → Features). Missing = off. */
