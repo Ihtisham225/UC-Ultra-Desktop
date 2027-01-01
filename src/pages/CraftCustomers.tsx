@@ -14,9 +14,9 @@ import { RowActions } from "@/components/RowActions";
 import { ShareLoginDialog } from "@/components/ShareLoginDialog";
 import { personLoginApi } from "@/lib/person-login-api";
 import type { PersonToShare } from "@/lib/people-login";
-import { Plus, Users, Search, Printer, Trash2, HandCoins, FileText, Edit2, Smartphone } from "lucide-react";
+import { BellRing, Plus, Users, Search, Printer, Trash2, HandCoins, FileText, Edit2, Smartphone } from "lucide-react";
 import { toast } from "sonner";
-import { KhataRequestsCard, sentToThem, useKhataReason } from "@/components/SharedKhata";
+import { KhataRequestsCard, ReminderDialog, sentToThem, useKhataReason } from "@/components/SharedKhata";
 import { useKhataLocks } from "@/lib/khata-api";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useDuplicatePartyConfirm } from "@/components/DuplicatePartyDialog";
@@ -91,7 +91,10 @@ export default function CraftCustomers() {
   /** Whose phone-app login is being shared. */
   const [sharing, setSharing] = useState<PersonToShare | null>(null);
   const { confirm, dialog: confirmDialog } = useConfirm();
-  const { askReason, shared, reasonDialog } = useKhataReason(useKhataLocks(currentShop?.id));
+  const locks = useKhataLocks(currentShop?.id);
+  const { askReason, shared, reasonDialog } = useKhataReason(locks);
+  /** Who is being reminded in their phone app. */
+  const [reminding, setReminding] = useState<{ id: string; name: string } | null>(null);
   const { confirmDuplicates, duplicateDialog } = useDuplicatePartyConfirm();
 
   const [customers, setCustomers] = useState<CraftCustomer[]>([]);
@@ -385,6 +388,7 @@ export default function CraftCustomers() {
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       {sharing && <ShareLoginDialog api={personLoginApi} person={sharing} onClose={() => setSharing(null)} />}
+      {reminding && <ReminderDialog partyId={reminding.id} person={reminding.name} currency={cur} onClose={() => setReminding(null)} />}
       {confirmDialog}
       {reasonDialog}
       {duplicateDialog}
@@ -493,6 +497,11 @@ export default function CraftCustomers() {
                           <Button size="sm" variant="ghost" onClick={() => openPayment(undefined, c.id)}>
                             <HandCoins className="size-4 me-1" /> Payment
                           </Button>
+                          {c.balance > 0 && locks.some((l) => l.live && l.party_id === c.id) && (
+                            <Button size="sm" variant="ghost" title="Remind them in the app" aria-label={`Remind ${c.name}`} onClick={() => setReminding({ id: c.id, name: c.name })}>
+                              <BellRing className="size-4" />
+                            </Button>
+                          )}
                           {currentShop?.share_logins && (
                             <Button size="sm" variant="ghost" title="Share app login" aria-label={`Share app login with ${c.name}`} onClick={() => setSharing({ kind: "customer", id: c.id, name: c.name })}>
                               <Smartphone className="size-4" />

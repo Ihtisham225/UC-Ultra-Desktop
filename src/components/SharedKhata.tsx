@@ -5,20 +5,23 @@
  * ⚠️ COPIED VERBATIM to the desktop app. The server side is lib/khata-lock.
  */
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Check, History, Smartphone, X } from "lucide-react";
+import { AlertTriangle, BellRing, Check, History, Smartphone, X } from "lucide-react";
 import { toast } from "sonner";
 import { AccountPicker } from "@/components/AccountPicker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DateInput } from "@/components/DateInput";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { fmtDate } from "@/lib/date-format";
 import { formatMoney } from "@/lib/format";
 import { khataApi } from "@/lib/khata-api";
-import { entryLocked, MAX_REASON, waitsForPerson, waitsForStore, type KhataLock, type KhataRequestDto } from "@/lib/khata-requests";
+import { entryLocked, MAX_REASON, waitsForPerson, waitsForStore, type KhataLock, type KhataRequestDto, type PersonAsking } from "@/lib/khata-requests";
+import type { RemindEvery, ReminderState } from "@/lib/own-khata";
 
 export function SharedBadge({ className = "" }: { className?: string }) {
   return (
@@ -78,22 +81,25 @@ export function KhataRequestsCard({ currency, canAnswer, craft = false, again = 
   onOpen?: (r: KhataRequestDto) => void;
 }) {
   const [rows, setRows] = useState<KhataRequestDto[]>([]);
+  const [asking, setAsking] = useState<PersonAsking[]>([]);
   const [turn, setTurn] = useState(0);
   const [asked, setAsked] = useState<{ r: KhataRequestDto; accept: boolean } | null>(null);
   useEffect(() => {
     let live = true;
     khataApi.list().then((l) => { if (live) setRows(l); }, () => {});
+    khataApi.asking().then((l) => { if (live) setAsking(l); }, () => {});
     return () => { live = false; };
   }, [again, turn]);
   const changed = () => { setTurn((n) => n + 1); onChanged?.(); };
   const mine = rows.filter(waitsForStore), theirs = rows.filter(waitsForPerson);
-  if (!rows.length) return null;
+  if (!rows.length && !asking.length) return null;
   const m = (n: number) => formatMoney(n, currency);
   const name = (r: KhataRequestDto) => (onOpen
     ? <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={() => onOpen(r)}>{r.person}</button>
     : <span className="font-medium">{r.person}</span>);
   return (
     <Card className="max-h-96 divide-y overflow-y-auto" aria-label="Waiting for an answer">
+      {asking.map((a) => <AskingRow key={a.id} a={a} canAnswer={canAnswer} onDone={changed} />)}
       {mine.length > 0 && <div className="px-4 py-2 text-sm font-semibold">Waiting for your answer ({mine.length})</div>}
       {mine.map((r) => (
         <div key={r.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
@@ -135,6 +141,34 @@ export function KhataRequestsCard({ currency, canAnswer, craft = false, again = 
       ))}
       {asked && <AnswerDialog key={asked.r.id + asked.accept} {...asked} currency={currency} craft={craft} onClose={() => setAsked(null)} onDone={() => { setAsked(null); changed(); }} />}
     </Card>
+  );
+}
+
+/** They said yes in the app to the ledger this store shared. Their number matches, and nothing else proves it is them. */
+function AskingRow({ a, canAnswer, onDone }: { a: PersonAsking; canAnswer: boolean; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const say = async (yes: boolean) => {
+    setBusy(true);
+    const r = await khataApi.answerAsking(a.id, yes).catch(() => ({ ok: false, error: "Couldn't reach the server. Try again." }));
+    setBusy(false);
+    if (r.ok) toast.success(yes ? `${a.person} can see their ledger in the app now` : "They can't see this ledger");
+    else toast.error(r.error ?? "Couldn't save your answer");
+    onDone();
+  };
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+      <div className="min-w-0 flex-1 basis-64 text-sm">
+        <div className="font-semibold">Is this {a.person}?</div>
+        <div className="break-words">{a.who}</div>
+        <div className="text-muted-foreground">They want to see their ledger with you in the app. They see nothing until you say yes.</div>
+      </div>
+      {canAnswer && (
+        <div className="flex gap-2">
+          <Button size="sm" disabled={busy} onClick={() => void say(true)}><Check className="size-4 mr-1" /> Yes, it is them</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void say(false)}>No</Button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -308,4 +342,96 @@ export function useKhataReason(locks: KhataLock[]) {
     </Dialog>
   );
   return { shared, askReason, reasonDialog };
+}
+
+const EVERY: Record<RemindEvery | "off", string> = { off: "Off", once: "Once", day: "Every day", week: "Every week", month: "Every month" };
+const localDay = (ahead = 0) => { const d = new Date(); d.setDate(d.getDate() + ahead); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+/**
+ * Reminding someone, in their phone app, of what they owe: by hand, or by itself.
+ * Draws nothing when they owe nothing and no reminder is set. The server works
+ * out the amount and allows one a day.
+ */
+export function KhataReminder({ partyId, person, currency, canSend, again = 0 }: { partyId: string; person: string; currency: string; canSend: boolean; again?: unknown }) {
+  const [got, setGot] = useState<{ for: string; state: ReminderState | null } | null>(null);
+  const [turn, setTurn] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [plan, setPlan] = useState<{ every: RemindEvery | "off"; from: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    khataApi.reminder(partyId).then((state) => { if (live) setGot({ for: partyId, state }); }, () => {});
+    return () => { live = false; };
+  }, [partyId, again, turn]);
+  const st = got?.for === partyId ? got.state : null;
+  const owed = !!st && st.owed >= 0.005;
+  if (!st || (!owed && !st.every)) return null;
+  const run = async (what: Promise<{ ok: boolean; error?: string }>, done: string) => {
+    setBusy(true);
+    const a = await what.catch(() => ({ ok: false, error: "Couldn't reach the server. Try again." }));
+    setBusy(false);
+    setTurn((n) => n + 1);
+    if (!a.ok) { toast.error(a.error ?? "Couldn't save it"); return false; }
+    toast.success(done);
+    return true;
+  };
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-2.5 text-sm">
+      <div className="flex min-w-0 items-center gap-2">
+        <BellRing className="size-4 shrink-0 text-muted-foreground" />
+        <span>
+          {owed ? <>Remind them in the app of the <span className="font-semibold tabular-nums">{formatMoney(st.owed, currency)}</span> they owe.</> : "They owe nothing now, so no reminder goes out."}
+          {st.every && st.next_on ? <span className="text-muted-foreground"> {EVERY[st.every]}, next on {fmtDate(st.next_on)}.</span> : null}
+        </span>
+      </div>
+      {canSend && (
+        <div className="flex gap-2">
+          {owed && <Button size="sm" variant="outline" disabled={busy || st.sent_today} onClick={() => void run(khataApi.remind(partyId), `${person} was reminded`)}>{st.sent_today ? "Reminded today" : "Remind"}</Button>}
+          <Button size="sm" variant="ghost" onClick={() => setPlan({ every: st.every ?? "week", from: st.next_on ?? localDay(1) })}>{st.every ? "Change" : "Automatic"}</Button>
+        </div>
+      )}
+      <Dialog open={!!plan} onOpenChange={(o) => !o && setPlan(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader><DialogTitle>Automatic reminder</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">{person} gets it in their phone app on these days, only while they owe you something.</p>
+          {plan && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="khata-every">How often</Label>
+                <Select value={plan.every} onValueChange={(v) => setPlan({ ...plan, every: v as RemindEvery | "off" })}>
+                  <SelectTrigger id="khata-every"><SelectValue /></SelectTrigger>
+                  <SelectContent>{Object.entries(EVERY).map(([k, label]) => <SelectItem key={k} value={k}>{label}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              {plan.every !== "off" && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="khata-from">{plan.every === "once" ? "On" : "Starting"}</Label>
+                  <DateInput id="khata-from" value={plan.from} onChange={(e) => setPlan({ ...plan, from: e.target.value })} />
+                </div>
+              )}
+            </div>
+          )}
+          {plan && plan.every !== "off" && plan.from === localDay() && <p className="text-sm text-muted-foreground">{st.sent_today ? "Today's was already sent, so the next one goes after it." : "The first one goes out as soon as you save."}</p>}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPlan(null)}>Cancel</Button>
+            <Button disabled={busy || !plan || (plan.every !== "off" && !plan.from)} onClick={async () => {
+              const off = plan!.every === "off";
+              if (await run(khataApi.planReminder(partyId, off ? null : plan!.every as RemindEvery, plan!.from), off ? "Automatic reminder turned off" : "Automatic reminder set")) setPlan(null);
+            }}>{busy ? "Saving…" : "Save"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+/** The same, opened from a list. */
+export function ReminderDialog({ partyId, person, currency, onClose }: { partyId: string; person: string; currency: string; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader><DialogTitle>Remind {person}</DialogTitle></DialogHeader>
+        <KhataReminder partyId={partyId} person={person} currency={currency} canSend />
+      </DialogContent>
+    </Dialog>
+  );
 }

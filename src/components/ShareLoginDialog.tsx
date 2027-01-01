@@ -19,6 +19,7 @@ type Step = "start" | "forgot" | "stop";
 const STATUS: Record<PersonLoginState["status"], string> = {
   none: "Not shared yet",
   invited: "Shared, but they haven't opened your link yet",
+  asking: "They said yes in the app. Open the Ledger page to say if it is them.",
   active: "Shared",
   removed: "They said this record isn't theirs. Check the phone number before sharing again.",
 };
@@ -65,9 +66,9 @@ export function ShareLoginDialog({ api, person, onClose }: { api: PersonLoginApi
 
   const sees = person.kind === "patient" ? "their visits, prescriptions, reports and bills" : "their ledger, bills and payments";
   const since = state && state.status !== "none";
-  const title = shared ? `Login for ${shared.name}` : step === "forgot" ? "Send a new password?" : step === "stop" ? "Stop sharing?" : `Share login with ${person.name}`;
+  const title = shared ? (shared.in_app ? `Sent to ${shared.name} in the app` : `Login for ${shared.name}`) : step === "forgot" ? "Send a new password?" : step === "stop" ? "Stop sharing?" : `Share login with ${person.name}`;
   const about = shared
-    ? shared.sent === "password" ? "Send it now. The password is not shown again." : "They already have a sign-in, so the message only carries your link."
+    ? shared.sent === "password" ? "Send it now. The password is not shown again." : shared.in_app ? "They already use UC Ultra, so it is waiting for them there. You don't need to send anything." : "They already have a sign-in, so the message only carries your link."
     : step === "forgot" ? "The password they have now stops working. Any other stores in their app stay hidden until they open those stores' links again."
     : step === "stop" ? `${person.name} won't see this record in the app any more. Nothing here is deleted.`
     : `They sign in to the free UC Ultra phone app and see ${sees} with you. They can't change anything.`;
@@ -80,7 +81,9 @@ export function ShareLoginDialog({ api, person, onClose }: { api: PersonLoginApi
           <DialogDescription>{about}</DialogDescription>
         </DialogHeader>
 
-        {shared ? (
+        {shared?.in_app ? (
+          <p className="text-sm text-muted-foreground">If they don&apos;t see it, you can still send them the link.</p>
+        ) : shared ? (
           <div className="space-y-3 text-sm">
             <dl className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/30 p-4">
               <div className={shared.password ? "" : "col-span-2"}><dt className="text-xs text-muted-foreground">Sign in with</dt><dd className="break-all font-mono">{shared.sign_in}</dd></div>
@@ -108,7 +111,8 @@ export function ShareLoginDialog({ api, person, onClose }: { api: PersonLoginApi
           {shared ? (
             <>
               <Button variant="outline" onClick={() => void copy(shared.message)}><Copy className="size-4 me-1.5" /> Copy message</Button>
-              {shared.whatsapp_to && <Button onClick={() => send(shared)}><MessageCircle className="size-4 me-1.5" /> Send on WhatsApp</Button>}
+              {shared.whatsapp_to && <Button variant={shared.in_app ? "outline" : "default"} onClick={() => send(shared)}><MessageCircle className="size-4 me-1.5" /> Send on WhatsApp</Button>}
+              {shared.in_app && <Button onClick={onClose}>Done</Button>}
             </>
           ) : step === "start" ? (
             <>
