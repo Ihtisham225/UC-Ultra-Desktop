@@ -3,6 +3,7 @@ import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/Logo";
 import { PublicFooter } from "@/components/LegalLayout";
+import { REFUND_WINDOW_DAYS } from "@/lib/billing-rules";
 import { usePageMeta } from "@/hooks/usePageMeta";
 
 const FEATURES = [
@@ -20,7 +21,7 @@ const FEATURES = [
 export default function Pricing() {
   usePageMeta({
     title: "Pricing — UCU by Tech Town Swat",
-    description: "Simple, transparent pricing for UCU. $6/month or $58/year. 30-day money-back guarantee.",
+    description: `Simple, transparent pricing for UCU. Rs 1,500 a month or Rs 14,500 a year. ${REFUND_WINDOW_DAYS}-day money-back guarantee.`,
     path: "/pricing",
   });
 
@@ -44,7 +45,7 @@ export default function Pricing() {
           <h1 className="text-4xl font-bold mb-3">Simple pricing for your shop</h1>
           <p className="text-muted-foreground max-w-xl mx-auto">
             One plan, two billing options. Run your entire shop on UCU with all features included.
-            30-day money-back guarantee.
+            {REFUND_WINDOW_DAYS}-day money-back guarantee on your first payment.
           </p>
         </div>
 
@@ -53,13 +54,13 @@ export default function Pricing() {
             name="Monthly"
             price="Rs 1,500"
             cadence="per month"
-            description="Billed monthly via EasyPaisa. Cancel anytime."
+            description="Billed monthly, paid by Raast. Cancel anytime."
           />
           <PlanCard
             name="Yearly"
             price="Rs 14,500"
             cadence="per year"
-            description="Save ~20% vs monthly. Billed yearly via EasyPaisa."
+            description="About 2 months free compared with monthly. Billed yearly, paid by Raast."
             highlight
           />
         </div>
@@ -78,7 +79,7 @@ export default function Pricing() {
 
         <section className="mt-12 max-w-2xl mx-auto text-sm text-muted-foreground text-center space-y-2">
           <p>
-            Payments are made via <strong>EasyPaisa</strong> to account{" "}
+            Payments are made by <strong>Raast</strong> to Raast ID{" "}
             <span className="font-mono text-foreground">03480152906</span> (Tech Town Swat).
             After payment, send the receipt screenshot on WhatsApp to activate your plan.
           </p>

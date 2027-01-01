@@ -1616,7 +1616,7 @@ export default function Purchases() {
                               )}
                             </TableCell>
                             <TableCell>
-                              <Button variant="ghost" size="icon" onClick={() => removeLine(l.key)}><X className="size-4" /></Button>
+                              <Button aria-label="Remove item" variant="ghost" size="icon" onClick={() => removeLine(l.key)}><X className="size-4" /></Button>
                             </TableCell>
                           </TableRow>,
                           l.piece ? (
@@ -1672,7 +1672,7 @@ export default function Purchases() {
                       <div key={l.key} className="border rounded-lg p-3 space-y-3 bg-card">
                         <div className="flex items-start justify-between gap-2">
                           <div className="font-medium text-sm flex-1 min-w-0 break-words">{l.product_name}</div>
-                          <Button variant="ghost" size="icon" className="shrink-0 -mt-1 -me-1" onClick={() => removeLine(l.key)}>
+                          <Button aria-label="Remove item" variant="ghost" size="icon" className="shrink-0 -mt-1 -me-1" onClick={() => removeLine(l.key)}>
                             <X className="size-4" />
                           </Button>
                         </div>
@@ -1977,7 +1977,7 @@ export default function Purchases() {
             className="pl-9"
           />
           {search && (
-            <Button variant="ghost" size="icon" className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7" onClick={() => setSearch("")}>
+            <Button aria-label="Clear search" variant="ghost" size="icon" className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7" onClick={() => setSearch("")}>
               <X className="size-3.5" />
             </Button>
           )}
@@ -2057,7 +2057,7 @@ export default function Purchases() {
                             <TableCell className="text-end tabular-nums">{Number(r.quantity)}</TableCell>
                             <TableCell className="text-end tabular-nums font-medium">{formatMoney(Number(r.line_total), cur)}</TableCell>
                             <TableCell>
-                              <Button variant="ghost" size="icon" onClick={() => openDetails(r.purchases.id)}><Eye className="size-4" /></Button>
+                              <Button aria-label="View purchase" variant="ghost" size="icon" onClick={() => openDetails(r.purchases.id)}><Eye className="size-4" /></Button>
                             </TableCell>
                           </TableRow>
                         ))}

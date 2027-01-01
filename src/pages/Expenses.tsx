@@ -405,7 +405,7 @@ export default function Expenses() {
                         aria-label={`Subtract ${c.name} from profit and loss`}
                         data-enter-skip
                       />
-                      <Button
+                      <Button aria-label="Rename category"
                         size="icon" variant="ghost"
                         onClick={() => { setCatEditId(c.id); setCatEditName(c.name); }}
                       >
@@ -418,7 +418,7 @@ export default function Expenses() {
                       >
                         {c.is_archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
                       </Button>
-                      <Button size="icon" variant="ghost" onClick={() => void removeCategory(c)}>
+                      <Button aria-label="Delete category" size="icon" variant="ghost" onClick={() => void removeCategory(c)}>
                         <Trash2 className="size-4 text-destructive" />
                       </Button>
                     </>

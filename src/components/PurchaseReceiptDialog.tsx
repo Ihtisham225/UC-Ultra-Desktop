@@ -86,7 +86,7 @@ export function PurchaseReceiptDialog({
             </Button>
           )}
           <OtherPaperButton kind="purchase" onPrint={print} className="flex-1 border-gray-300 bg-white text-gray-900 hover:bg-gray-100 hover:text-gray-900" />
-          <Button className="flex-1 bg-gradient-primary text-white border-0 hover:opacity-90" onClick={() => print()}>
+          <Button className="flex-1 bg-gradient-primary text-primary-foreground border-0 hover:opacity-90" onClick={() => print()}>
             <Printer className="size-4 mr-2" /> Print
           </Button>
         </div>

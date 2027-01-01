@@ -25,7 +25,7 @@
     --popover: 0 0% 100%;
     --popover-foreground: 222 47% 11%;
 
-    --primary: var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l, 39%);
+    --primary: var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l, 28%);
     --primary-foreground: 0 0% 100%;
     --primary-glow: var(--brand-h, 158) var(--brand-s, 84%) 55%;
 
@@ -38,10 +38,10 @@
     --accent: 38 95% 55%;
     --accent-foreground: 222 47% 11%;
 
-    --destructive: 0 84% 60%;
+    --destructive: 0 84% 46%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 142 71% 45%;
+    --success: 142 71% 28%;
     --success-foreground: 0 0% 100%;
 
     --warning: 38 95% 55%;
@@ -49,14 +49,14 @@
 
     --border: 220 20% 90%;
     --input: 220 20% 92%;
-    --ring: var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l, 39%);
+    --ring: var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l, 28%);
 
     --radius: 0.875rem;
 
-    --gradient-primary: linear-gradient(135deg, hsl(var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l, 39%)), hsl(calc(var(--brand-h, 158) + 12) var(--brand-s, 84%) 45%));
+    --gradient-primary: linear-gradient(135deg, hsl(var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l, 28%)), hsl(calc(var(--brand-h, 158) + 12) var(--brand-s, 84%) calc(var(--brand-l, 28%) - 6%)));
     --gradient-accent: linear-gradient(135deg, hsl(38 95% 55%), hsl(28 95% 60%));
     --gradient-surface: linear-gradient(180deg, hsl(220 30% 99%), hsl(220 25% 96%));
-    --gradient-hero: linear-gradient(135deg, hsl(var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l, 39%)) 0%, hsl(calc(var(--brand-h, 158) + 22) 75% 42%) 50%, hsl(calc(var(--brand-h, 158) + 42) 85% 50%) 100%);
+    --gradient-hero: linear-gradient(135deg, hsl(var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l, 28%)) 0%, hsl(calc(var(--brand-h, 158) + 22) 75% 42%) 50%, hsl(calc(var(--brand-h, 158) + 42) 85% 50%) 100%);
 
     --shadow-sm: 0 1px 2px 0 hsl(220 40% 20% / 0.04);
     --shadow-md: 0 4px 12px -2px hsl(220 40% 20% / 0.08);
@@ -66,12 +66,12 @@
 
     --sidebar-background: 0 0% 100%;
     --sidebar-foreground: 222 30% 25%;
-    --sidebar-primary: var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l, 39%);
+    --sidebar-primary: var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l, 28%);
     --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 220 25% 96%;
     --sidebar-accent-foreground: 222 47% 11%;
     --sidebar-border: 220 20% 92%;
-    --sidebar-ring: var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l, 39%);
+    --sidebar-ring: var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l, 28%);
   }
 
   .dark {
@@ -89,8 +89,10 @@
     --muted-foreground: 220 15% 65%;
     --accent: 38 95% 60%;
     --accent-foreground: 222 47% 8%;
-    --destructive: 0 70% 55%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive: 0 80% 67%;
+    --destructive-foreground: 222 47% 8%;
+    --success: 142 71% 45%;
+    --success-foreground: 222 47% 8%;
     --border: 222 30% 20%;
     --input: 222 25% 32%;
     --ring: var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l-dark, 50%);
@@ -104,7 +106,7 @@
     --sidebar-border: 222 35% 16%;
     --sidebar-ring: var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l-dark, 50%);
 
-    --gradient-primary: linear-gradient(135deg, hsl(var(--brand-h, 158) 75% 40%), hsl(calc(var(--brand-h, 158) + 12) 70% 45%));
+    --gradient-primary: linear-gradient(135deg, hsl(var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l-dark, 50%)), hsl(calc(var(--brand-h, 158) + 12) var(--brand-s, 84%) calc(var(--brand-l-dark, 50%) + 6%)));
     --gradient-accent: linear-gradient(135deg, hsl(38 90% 50%), hsl(28 90% 55%));
     --gradient-surface: linear-gradient(180deg, hsl(222 47% 8%), hsl(222 45% 11%));
     --gradient-hero: linear-gradient(135deg, hsl(var(--brand-h, 158) 75% 35%) 0%, hsl(calc(var(--brand-h, 158) + 22) 70% 38%) 50%, hsl(calc(var(--brand-h, 158) + 42) 75% 42%) 100%);
@@ -248,8 +250,14 @@ html:not([data-chrome-tone="light"]) .app-chrome {
   --input: 0 0% 100% / 0.16;
   --border: 0 0% 100% / 0.12;
   /* A bright tint of the brand, so brand icons and badges still pop. */
-  --primary: var(--brand-h, 156) 70% 62%;
+  --primary: var(--brand-h, 156) var(--brand-s, 84%) calc(var(--brand-l-dark, 50%) + 4%);
+  /* Set again here, or the logo keeps the page's dark green under dark ink. */
+  --gradient-primary: linear-gradient(135deg, hsl(var(--brand-h, 158) var(--brand-s, 84%) calc(var(--brand-l-dark, 50%) + 4%)), hsl(calc(var(--brand-h, 158) + 12) var(--brand-s, 84%) calc(var(--brand-l-dark, 50%) + 8%)));
   --primary-foreground: var(--chrome-h, 168) 45% 10%;
+  --destructive: 0 80% 67%;
+  --destructive-foreground: 222 47% 8%;
+  --success: 142 71% 45%;
+  --success-foreground: 222 47% 8%;
   --sidebar-foreground: 150 20% 92%;
   --sidebar-accent: 0 0% 100% / 0.08;
   --sidebar-accent-foreground: 0 0% 100%;
@@ -414,7 +422,7 @@ html:not([data-chrome-tone="light"]) .chrome-search {
   --border: 220 20% 90%;
   --accent: 220 25% 96%;
   --accent-foreground: 222 47% 11%;
-  --primary: var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l, 39%);
+  --primary: var(--brand-h, 158) var(--brand-s, 84%) var(--brand-l, 28%);
   --primary-foreground: 0 0% 100%;
 }
 .dark:not([data-chrome-tone="light"]) .chrome-search {

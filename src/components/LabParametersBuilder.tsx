@@ -110,7 +110,7 @@ export function LabParametersBuilder({ value, onChange }: Props) {
                 <Label className="sm:hidden text-xs">Normal range</Label>
                 <Input value={p.normal_range ?? ""} onChange={(e) => update(i, { normal_range: e.target.value })} placeholder="13.5 – 17.5" className="h-9 text-sm" />
               </div>
-              <Button type="button" variant="ghost" size="icon" className="size-9 text-destructive self-end" onClick={() => remove(i)}>
+              <Button aria-label="Remove factor" type="button" variant="ghost" size="icon" className="size-9 text-destructive self-end" onClick={() => remove(i)}>
                 <Trash2 className="size-4" />
               </Button>
             </div>

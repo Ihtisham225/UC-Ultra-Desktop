@@ -212,14 +212,14 @@ export const ReturnDialog = ({ open, onClose, saleId, onDone }: Props) => {
                         <td className="p-2.5 text-center tabular-nums text-muted-foreground">{done || "—"}</td>
                         <td className="p-2.5">
                           <div className="flex items-center justify-center gap-1">
-                            <Button type="button" variant="outline" size="icon" className="size-7" disabled={remaining === 0} onClick={() => setQty(i.id, qty - 1, remaining)}>−</Button>
+                            <Button aria-label="One less" type="button" variant="outline" size="icon" className="size-7" disabled={remaining === 0} onClick={() => setQty(i.id, qty - 1, remaining)}>−</Button>
                             <Input
                               className="h-7 w-12 text-center px-1"
                               value={qty}
                               disabled={remaining === 0}
                               onChange={(e) => setQty(i.id, parseFloat(e.target.value), remaining)}
                             />
-                            <Button type="button" variant="outline" size="icon" className="size-7" disabled={remaining === 0 || qty >= remaining} onClick={() => setQty(i.id, qty + 1, remaining)}>+</Button>
+                            <Button aria-label="One more" type="button" variant="outline" size="icon" className="size-7" disabled={remaining === 0 || qty >= remaining} onClick={() => setQty(i.id, qty + 1, remaining)}>+</Button>
                           </div>
                           {remaining === 0 && <div className="text-[10px] text-muted-foreground text-center mt-0.5">fully returned</div>}
                         </td>

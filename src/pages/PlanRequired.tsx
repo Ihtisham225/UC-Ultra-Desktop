@@ -45,9 +45,9 @@ export default function PlanRequired() {
         </p>
 
         <div className="rounded-xl border bg-gradient-to-br from-emerald-50 to-emerald-100/30 dark:from-emerald-950/20 dark:to-emerald-900/10 p-4 text-left space-y-2">
-          <div className="text-sm font-semibold text-center">Pay via EasyPaisa</div>
+          <div className="text-sm font-semibold text-center">Pay by Raast</div>
           <div className="text-center">
-            <div className="text-xs text-muted-foreground">Send to EasyPaisa account</div>
+            <div className="text-xs text-muted-foreground">Send to Raast ID</div>
             <div className="font-mono text-xl font-bold">03480152906</div>
             <div className="text-xs text-muted-foreground">Tech Town Swat</div>
           </div>
