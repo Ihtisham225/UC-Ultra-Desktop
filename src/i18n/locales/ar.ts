@@ -177,8 +177,6 @@ const ar: Translations = {
     googleSignIn: "تسجيل الدخول بـ Google",
     googleSignUp: "إنشاء حساب بـ Google",
     or: "أو",
-    rememberedAs: "متابعة كـ {{email}}",
-    useDifferentAccount: "استخدم حساب ثاني",
     agreement: "بمتابعتك توافق على استخدام UCU بمسؤولية.",
     showPassword: "إظهار كلمة السر",
     hidePassword: "إخفاء كلمة السر",

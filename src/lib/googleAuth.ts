@@ -59,7 +59,7 @@ export async function completeGoogleSignIn(data: {
 
   try {
     const fresh = await getDeviceSession(data.token);
-    adoptSession({ token: data.token, ...fresh }, "google");
+    adoptSession({ token: data.token, ...fresh });
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Sign-in failed" };
