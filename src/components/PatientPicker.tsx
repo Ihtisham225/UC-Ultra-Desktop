@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { HeartPulse, UserPlus, X, Check } from "lucide-react";
 import { toast } from "sonner";
+import { newPatientFrom } from "@/lib/tokens";
 
 export interface PatientLite {
   id: string;
@@ -35,6 +36,7 @@ export const PatientPicker = ({
   step,
   onPicked,
   allowNone,
+  onNew,
 }: {
   value: PatientLite | null;
   onChange: (p: PatientLite | null) => void;
@@ -44,10 +46,13 @@ export const PatientPicker = ({
   onPicked?: () => void;
   /** Offer "no patient" first — a hospital's counter also sells to people off the street. */
   allowNone?: boolean;
+  /** The screen has its own place for someone new; gets what was typed in the search. */
+  onNew?: (typed: string) => void;
 }) => {
   const { currentShop } = useShop();
   const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [typed, setTyped] = useState("");
   const [form, setForm] = useState({ name: "", phone: "", age: "", gender: "" });
   const [busy, setBusy] = useState(false);
   /**
@@ -67,6 +72,15 @@ export const PatientPicker = ({
     "patients",
     currentShop?.id,
   );
+
+  /** Someone who isn't on the register: what was searched for is their name, or their phone. */
+  const startNew = (search: string) => {
+    setOpen(false);
+    setTyped("");
+    if (onNew) return onNew(search);
+    setForm({ ...newPatientFrom(search), age: "", gender: "" });
+    setCreateOpen(true);
+  };
 
   const create = async () => {
     if (!currentShop || !form.name.trim()) return toast.error("Patient name is required");
@@ -94,7 +108,7 @@ export const PatientPicker = ({
   return (
     <>
       <div className="flex gap-2 items-center">
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover open={open} onOpenChange={(o) => { setOpen(o); if (!o) setTyped(""); }}>
           <PopoverTrigger asChild>
             <Button
               variant="outline"
@@ -116,7 +130,7 @@ export const PatientPicker = ({
           </PopoverTrigger>
           <PopoverContent className="p-0 w-72" align="start" onCloseAutoFocus={advanceOnClose}>
             <Command defaultValue={value ? rowValue(list.find((p) => p.id === value.id) ?? value) : undefined}>
-              <CommandInput placeholder="Search patients…" />
+              <CommandInput placeholder="Name, phone or MR number" value={typed} onValueChange={setTyped} />
               <CommandList>
                 <CommandEmpty>No patients found</CommandEmpty>
                 <CommandGroup>
@@ -139,6 +153,15 @@ export const PatientPicker = ({
                     </CommandItem>
                   ))}
                 </CommandGroup>
+                {/* Always there while searching, so a search that finds nobody leads somewhere. */}
+                {typed.trim() && (
+                  <CommandGroup forceMount>
+                    <CommandItem forceMount value="__new_patient__" onSelect={() => startNew(typed)}>
+                      <UserPlus className="size-3.5 mr-2 shrink-0" />
+                      <span className="truncate">Register &ldquo;{typed.trim()}&rdquo; as a new patient</span>
+                    </CommandItem>
+                  </CommandGroup>
+                )}
               </CommandList>
             </Command>
           </PopoverContent>
@@ -148,9 +171,11 @@ export const PatientPicker = ({
             <X className="size-3.5" />
           </Button>
         )}
-        <Button variant="ghost" size="icon" className="size-8" onClick={() => setCreateOpen(true)} title="New patient">
-          <UserPlus className="size-3.5" />
-        </Button>
+        {!onNew && (
+          <Button variant="ghost" size="icon" className="size-8" onClick={() => startNew("")} title="New patient" aria-label="New patient">
+            <UserPlus className="size-3.5" />
+          </Button>
+        )}
       </div>
       {/* The report prints age and sex — flag it here, at the counter, rather
           than leaving the lab to chase the patient later. */}

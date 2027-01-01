@@ -11,7 +11,11 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fmtDate } from "@/lib/date-format";
 import { formatMoney } from "@/lib/format";
-import type { FeeChoice, TokenDeskDto, TokenQuote, TokenRowDto, TokensApi } from "@/lib/tokens";
+import { capitalName, capitalNamesOn } from "@/lib/capital-names";
+import { useShop } from "@/contexts/ShopContext";
+import { Input } from "@/components/ui/input";
+import { GENDERS, newPatientFrom } from "@/lib/tokens";
+import type { DeskPatient, FeeChoice, TokenDeskDto, TokenQuote, TokenRowDto, TokensApi } from "@/lib/tokens";
 
 const failure = (r: { ok: boolean }) => (r as { error?: string }).error ?? "Something went wrong";
 
@@ -27,6 +31,8 @@ export interface GiveFor {
 
 const REMEMBER = "ucu.tokenDoctor";
 const lastPick = () => { try { return localStorage.getItem(REMEMBER); } catch { return null; } };
+
+const BLANK = { name: "", phone: "", age: "", gender: "" };
 
 /** ⚠️ COPIED verbatim to the desktop. */
 export function GiveTokenDialog({ api, desk, start, currency, mayCharge, onClose, onGiven, onLogin }: {
@@ -58,6 +64,31 @@ export function GiveTokenDialog({ api, desk, start, currency, mayCharge, onClose
   const [busy, setBusy] = useState(false);
   const [given, setGiven] = useState<TokenRowDto | null>(null);
   const run = useRef(0);
+  const { currentShop } = useShop();
+  const caps = capitalNamesOn(currentShop);
+  // Someone who isn't on the register yet is added right here, with the token.
+  const [isNew, setIsNew] = useState(false);
+  const [form, setForm] = useState(BLANK);
+  const [similar, setSimilar] = useState<DeskPatient[]>([]);
+  const asked = useRef(0);
+  useEffect(() => {
+    const mine = ++asked.current;
+    const t = setTimeout(() => {
+      const look = isNew && (form.name.trim().length > 2 || form.phone.trim().length > 6)
+        ? api.similar(form.name, form.phone) : Promise.resolve([]);
+      // Only a hint: a desk that can't ask still registers people.
+      look.then((l) => { if (mine === asked.current) setSimilar(l); }).catch(() => { if (mine === asked.current) setSimilar([]); });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [api, isNew, form.name, form.phone]);
+  const startNew = (typed: string) => {
+    const f = newPatientFrom(typed);
+    setForm({ ...BLANK, ...f, name: capitalName(f.name, caps) });
+    setPatient(null);
+    setQuote(null);
+    setIsNew(true);
+  };
+  const choose = (p: PatientLite | null) => { setIsNew(false); setQuote(null); setPatient(p); };
 
   useEffect(() => {
     if (!patient || !chosen) return;
@@ -67,15 +98,27 @@ export function GiveTokenDialog({ api, desk, start, currency, mayCharge, onClose
       .catch(() => { if (mine === run.current) setQuote(null); });
   }, [api, patient, doctorId, chosen]);
 
-  const cost = quote?.fee ?? 0;
-  const ready = !!patient && chosen && !!quote;
+  // Someone new has no earlier visit to come back on, so the doctor's own fee is theirs.
+  const newFee = doctorId ? desk.doctors.find((d) => d.id === doctorId)?.fee ?? desk.fee : desk.fee;
+  const cost = isNew ? (chosen ? newFee : 0) : quote?.fee ?? 0;
+  const known = isNew ? !!form.name.trim() : !!patient && !!quote;
+  const ready = known && chosen;
 
   const give = async () => {
-    if (!patient || !ready || busy) return;
+    if (!ready || busy) return;
     setBusy(true);
     try {
+      let who = patient;
+      if (isNew) {
+        const r = await api.register({ name: form.name.trim(), phone: form.phone.trim() || null, age: form.age.trim() || null, gender: form.gender || null });
+        if (!r.ok) return void toast.error(failure(r), { duration: 8000 });
+        // On the register from here: if the token fails, trying again must not register them twice.
+        who = (r as { patient: DeskPatient }).patient;
+        choose(who);
+      }
+      if (!who) return;
       const res = await api.give({
-        patient_id: patient.id, doctor_id: doctorId, urgent, fee: cost > 0 ? fee : "later",
+        patient_id: who.id, doctor_id: doctorId, urgent, fee: cost > 0 ? fee : "later",
         account_id: account, token_id: start.token_id ?? null,
       });
       if (!res.ok) return void toast.error(failure(res), { duration: 8000 });
@@ -111,10 +154,54 @@ export function GiveTokenDialog({ api, desk, start, currency, mayCharge, onClose
           <>
             <DialogHeader>
               <DialogTitle>{start.token_id ? `${start.patient_name} has arrived` : "Give a token"}</DialogTitle>
-              <DialogDescription>{start.token_id ? `They keep token ${start.number}, taken online.` : "Find the patient by name, phone or MR number, or add a new one."}</DialogDescription>
+              <DialogDescription>{start.token_id ? `They keep token ${start.number}, taken online.` : "Find the patient, or add someone new here."}</DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
-              {!start.token_id && <PatientPicker value={patient} onChange={setPatient} />}
+              {!start.token_id && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Patient">
+                    <Button type="button" size="sm" variant={isNew ? "outline" : "default"} aria-pressed={!isNew} onClick={() => { if (isNew) choose(null); }}>Registered</Button>
+                    <Button type="button" size="sm" variant={isNew ? "default" : "outline"} aria-pressed={isNew} onClick={() => { if (!isNew) startNew(""); }}>New patient</Button>
+                  </div>
+                  {isNew ? (
+                    <div className="space-y-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="np-name">Name</Label>
+                        <Input id="np-name" autoFocus maxLength={120} value={form.name} className={caps ? "uppercase" : undefined} onChange={(e) => setForm({ ...form, name: capitalName(e.target.value, caps) })} />
+                      </div>
+                      <div className="grid grid-cols-[1fr_6rem] gap-3">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="np-phone">Phone</Label>
+                          <Input id="np-phone" inputMode="tel" maxLength={40} placeholder="03XX-XXXXXXX" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="np-age">Age</Label>
+                          <Input id="np-age" maxLength={20} placeholder="32" value={form.age} onChange={(e) => setForm({ ...form, age: e.target.value })} />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Sex">
+                        {GENDERS.map((g) => (
+                          <Button key={g} type="button" size="sm" variant={form.gender === g ? "default" : "outline"} aria-pressed={form.gender === g} onClick={() => setForm({ ...form, gender: form.gender === g ? "" : g })}>{g}</Button>
+                        ))}
+                      </div>
+                      {similar.length > 0 && (
+                        <div className="space-y-2 rounded-lg border border-warning/50 p-3">
+                          <p className="text-sm font-medium">Already registered?</p>
+                          {similar.map((p) => (
+                            <div key={p.id} className="flex items-center gap-3">
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm">{p.name}</span>
+                                <span className="block truncate text-xs text-muted-foreground">{[p.mr_no, p.age, p.gender, p.phone].filter(Boolean).join(" · ")}</span>
+                              </span>
+                              <Button type="button" size="sm" variant="outline" onClick={() => choose(p)}>Use this one</Button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : <PatientPicker value={patient} onChange={choose} onNew={startNew} />}
+                </div>
+              )}
               {desk.doctors.length > 0 && !start.token_id && (
                 <div className="space-y-1.5">
                   <Label htmlFor="token-doctor">Doctor</Label>
@@ -131,7 +218,7 @@ export function GiveTokenDialog({ api, desk, start, currency, mayCharge, onClose
                   </Select>
                 </div>
               )}
-              {patient && chosen && quote && (cost > 0 ? (
+              {chosen && (isNew || (patient && quote)) && (cost > 0 ? (
                 <div className="space-y-3 rounded-lg border p-3">
                   <div className="flex items-baseline justify-between"><span className="text-sm text-muted-foreground">Consultation fee</span><span className="text-xl font-bold tabular-nums">{formatMoney(cost, currency)}</span></div>
                   <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Fee">
@@ -142,7 +229,7 @@ export function GiveTokenDialog({ api, desk, start, currency, mayCharge, onClose
                   {fee === "paid" && <AccountPicker value={account} onChange={setAccount} label="Received into" />}
                 </div>
               ) : (
-                <p className="rounded-lg border p-3 text-sm">{quote.free_since ? `Free return visit: they paid on ${fmtDate(quote.free_since)}.` : "No consultation fee is set, so nothing is charged."}</p>
+                <p className="rounded-lg border p-3 text-sm">{quote?.free_since && !isNew ? `Free return visit: they paid on ${fmtDate(quote.free_since)}.` : "No consultation fee is set, so nothing is charged."}</p>
               ))}
               <div className="flex items-center gap-2">
                 <Checkbox id="token-urgent" checked={urgent} onCheckedChange={(v) => setUrgent(v === true)} />

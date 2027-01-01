@@ -17,6 +17,9 @@ const base: TokensApi = {
   desk: () => rpc("loadTokenDeskAction"),
   quote: (patientId, doctorId) => rpc("getTokenQuoteAction", patientId, doctorId),
   give: (input) => rpc("giveTokenAction", input),
+  // On the server, not the local store: the token is given to them straight after.
+  register: (input) => rpc("createPatientAction", input),
+  similar: (name, phone) => rpc("findSimilarPatientsAction", name, phone),
   takeFee: (id, accountId) => rpc("takeTokenFeeAction", id, accountId),
   waiveFee: (id) => rpc("waiveTokenFeeAction", id),
   setUrgent: (id, urgent) => rpc("setTokenUrgentAction", id, urgent),

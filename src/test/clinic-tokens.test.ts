@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clinicFor, clinicSettingsOf, tokensOn } from "@/lib/clinic-settings";
-import { rowsInTurn, type TokenRowDto } from "@/lib/tokens";
+import { newPatientFrom, rowsInTurn, type TokenRowDto } from "@/lib/tokens";
 import { hospitalHasTill, offTillReason } from "@/lib/hospital-services";
 
 const hospital = (extra: object = {}) => ({ store_type: "hospital", hospital_services: null, clinic_settings: null, ...extra }) as never;
@@ -42,5 +42,13 @@ describe("why a hospital's product isn't at the till", () => {
   });
   it("says nothing in other stores", () => {
     expect(offTillReason({ store_type: "pharmacy" } as never, { is_sellable: false } as never)).toBeNull();
+  });
+});
+
+describe("registering a patient from the token desk", () => {
+  it("puts what was searched for in the box it belongs to", () => {
+    expect(newPatientFrom(" Gul Khan ")).toMatchObject({ name: "Gul Khan", phone: "" });
+    expect(newPatientFrom("0300 1234567")).toMatchObject({ name: "", phone: "0300 1234567" });
+    expect(newPatientFrom("")).toMatchObject({ name: "", phone: "" });
   });
 });

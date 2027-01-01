@@ -82,11 +82,36 @@ export type GiveTokenResult =
   | { ok: false; error: string };
 
 type Done = { ok: true } | { ok: false; error: string };
+
+/** Someone on the patient register, as the desk needs them. */
+export interface DeskPatient {
+  id: string;
+  name: string;
+  phone: string | null;
+  age: string | null;
+  gender: string | null;
+  mr_no?: string | null;
+}
+/** What the desk asks of someone who isn't registered yet. The rest is filled in later, on Patients. */
+export interface NewPatientInput { name: string; phone: string | null; age: string | null; gender: string | null }
+export type RegisterPatientResult = { ok: true; patient: DeskPatient } | { ok: false; error: string };
+export const GENDERS = ["Male", "Female", "Other"] as const;
+
+/** What was typed in the patient search, as the start of a new patient: a number is their phone. */
+export function newPatientFrom(typed: string): { name: string; phone: string } {
+  const t = typed.trim();
+  return /^[+\d][\d\s-]{3,}$/.test(t) ? { name: "", phone: t } : { name: t, phone: "" };
+}
+
 /** Each app passes its own: server actions on the web, `rpc()` on a terminal. */
 export interface TokensApi {
   desk: () => Promise<TokenDeskDto>;
   quote: (patientId: string, doctorId: string | null) => Promise<TokenQuote>;
   give: (input: GiveTokenInput) => Promise<GiveTokenResult>;
+  /** Registers someone new. On the server at once: the token is given to them in the next breath. */
+  register: (input: NewPatientInput) => Promise<RegisterPatientResult>;
+  /** People on the register with this name or phone, so nobody is entered twice. */
+  similar: (name: string, phone: string) => Promise<DeskPatient[]>;
   takeFee: (tokenId: string, accountId: string | null) => Promise<Done>;
   /** Let them be seen without paying. */
   waiveFee: (tokenId: string) => Promise<Done>;
