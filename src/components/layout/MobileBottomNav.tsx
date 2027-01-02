@@ -1,3 +1,4 @@
+import { signInName } from "@/lib/sign-in-name";
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -89,7 +90,7 @@ export const MobileBottomNav = () => {
                 style={{ paddingTop: "calc(env(safe-area-inset-top) + 1rem)", paddingBottom: "0.875rem" }}
               >
                 <SheetTitle className="text-base">{t("common.open")}</SheetTitle>
-                <div className="text-xs text-muted-foreground truncate">{user?.email}</div>
+                <div className="text-xs text-muted-foreground truncate">{signInName(user?.email)}</div>
               </SheetHeader>
 
               <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-3 space-y-1">

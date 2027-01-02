@@ -36,6 +36,7 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { isStaffAddress, signInName } from "@/lib/sign-in-name";
 import { toast } from "sonner";
 import { Upload, Download, Trash2, User as UserIcon, Store, Hospital, Receipt, Bell, Shield, TrendingUp, Layers, Keyboard, Palette, ShieldCheck } from "lucide-react";
 import { SecuritySettings } from "@/components/security/SecuritySettings";
@@ -570,8 +571,8 @@ export default function Settings() {
         <TabsContent value="profile">
           <Card className="shadow-card p-6 space-y-5">
             <div className="space-y-1.5">
-              <Label>{t("common.email")}</Label>
-              <Input value={user?.email ?? ""} disabled />
+              <Label>{isStaffAddress(user?.email) ? "Username" : t("common.email")}</Label>
+              <Input value={signInName(user?.email)} disabled />
             </div>
             <div className="space-y-1.5">
               <Label>{t("settings.profile.displayName")}</Label>
