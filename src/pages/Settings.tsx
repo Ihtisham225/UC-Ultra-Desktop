@@ -10,6 +10,8 @@ import {
   type DateFormatId, type TimeFormatId,
 } from "@/lib/date-format";
 import { DEFAULT_RANGE_OPTIONS, defaultRangeOf, type DefaultRange } from "@/lib/default-range";
+import { branchColorOf, type BranchColorKey } from "@/lib/branch-label";
+import { BranchNameSettings } from "@/components/settings/BranchNameSettings";
 import { useNavigate } from "react-router-dom";
 import { leaveDeletedShop, refreshShops } from "@/lib/deviceSession";
 import { useTranslation } from "react-i18next";
@@ -148,6 +150,8 @@ export default function Settings() {
   const [timeFormat, setTimeFormat] = useState<string>(DEFAULT_TIME_FORMAT);
   /** What From / To open on everywhere; null = each page's own. */
   const [dateRangeStart, setDateRangeStart] = useState<DefaultRange | null>(null);
+  const [branchName, setBranchName] = useState("");
+  const [branchColor, setBranchColor] = useState<BranchColorKey | null>(null);
   const [showCostInPos, setShowCostInPos] = useState(false);
   const [costBasis, setCostBasis] = useState<PosCostBasis>("average");
   const [labTests, setLabTests] = useState(false);
@@ -215,6 +219,8 @@ export default function Settings() {
       setDateFormat(isDateFormat(currentShop.date_format) ? currentShop.date_format : DEFAULT_DATE_FORMAT);
       setTimeFormat(currentShop.time_format === "24h" ? "24h" : DEFAULT_TIME_FORMAT);
       setDateRangeStart(defaultRangeOf(currentShop.default_date_range));
+      setBranchName(currentShop.branch_label ?? "");
+      setBranchColor(branchColorOf(currentShop.branch_color));
       setShowCostInPos(!!currentShop.show_cost_in_pos);
       setCostBasis(posCostBasis(currentShop.pos_cost_basis));
       setImeiMode((currentShop.imei_capture_mode as "sale" | "product") ?? "sale");
@@ -311,6 +317,8 @@ export default function Settings() {
         date_format: dateFormat,
         time_format: timeFormat,
         default_date_range: dateRangeStart,
+        branch_label: branchName.trim() || null,
+        branch_color: branchColor,
       });
       if (!res.ok) return toast.error(res.error ?? "Failed");
     } catch (e) {
@@ -611,6 +619,13 @@ export default function Settings() {
                   )}
                 </div>
                 <div className="space-y-1.5"><Label>{t("settings.shop.shopName", words)}</Label><Input value={name} onChange={(e) => setName(e.target.value)} disabled={!canEditShop} /></div>
+                {/* Only where there is another branch to mix it up with. */}
+                {currentShop && (shops.length > 1 || !!currentShop.branch_label) && (
+                  <BranchNameSettings
+                    shop={{ ...currentShop, name }} shops={shops} label={branchName} color={branchColor}
+                    onLabel={setBranchName} onColor={setBranchColor} disabled={!canEditShop}
+                  />
+                )}
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <Label>{t("settings.shop.currency")}</Label>
@@ -1230,7 +1245,7 @@ export default function Settings() {
         </TabsContent>
 
         <TabsContent value="appearance">
-          <AppearanceSettings />
+          <AppearanceSettings branch={shops.length > 1 ? currentShop?.name : null} />
         </TabsContent>
 
         <TabsContent value="security">

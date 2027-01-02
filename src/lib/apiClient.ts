@@ -223,6 +223,9 @@ export interface DeviceShop {
   time_format?: string | null;
   /** Settings → Shop: what From / To open on everywhere; null = each page's own (lib/default-range). */
   default_date_range?: string | null;
+  /** Settings → Shop: short name and dot colour in the top bar; null = worked out (lib/branch-label). */
+  branch_label?: string | null;
+  branch_color?: string | null;
   /** Cheques on the khata (Settings → Shop). */
   cheques_enabled?: boolean;
   /** Days before a cheque's date that it shows as due. */
