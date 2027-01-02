@@ -25,6 +25,8 @@ import { downloadCsv } from "@/lib/csv";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { isLabEnabled } from "@/lib/lab";
 import { useAddNew } from "@/hooks/useAddNew";
+import { PhoneInput } from "@/components/PhoneInput";
+import { searchText } from "@/lib/phone";
 
 interface Patient {
   id: string;
@@ -69,7 +71,7 @@ export default function Patients() {
   }, [params]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = searchText(search);
     const sorted = [...items].sort((a, b) => a.name.localeCompare(b.name));
     if (!q) return sorted;
     return sorted.filter((p) =>
@@ -259,7 +261,7 @@ export default function Patients() {
                 </div>
               </div>
               <div className="space-y-1.5"><Label>Phone</Label>
-                <Input value={editing.phone ?? ""} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} placeholder="03XX-XXXXXXX" inputMode="tel" /></div>
+                <PhoneInput value={editing.phone ?? ""} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></div>
               <div className="space-y-1.5"><Label>Notes</Label>
                 <Input value={editing.notes ?? ""} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} /></div>
             </div>

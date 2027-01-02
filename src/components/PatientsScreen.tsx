@@ -42,6 +42,8 @@ import { buildOrderSlipHtml } from "@/lib/visit-print";
 import { useAddNew } from "@/hooks/useAddNew";
 import { fmtDate } from "@/lib/date-format";
 import { formatMoney } from "@/lib/format";
+import { PhoneInput } from "@/components/PhoneInput";
+import { searchText } from "@/lib/phone";
 
 /** The error of a failed result. Read loosely: the desktop compiles with
  *  strict off, where TypeScript won't narrow the ok/error union. */
@@ -117,7 +119,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
   }, [nav.query]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = searchText(search);
     if (!q) return items;
     return items.filter((p) =>
       p.name.toLowerCase().includes(q) ||
@@ -553,7 +555,7 @@ export function PatientsScreen({ api, nav }: { api: PatientsApi; nav: ScreenNav 
                 </div>
               </div>
               <div className="space-y-1.5"><Label>Phone</Label>
-                <Input value={editing.phone ?? ""} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} placeholder="03XX-XXXXXXX" inputMode="tel" /></div>
+                <PhoneInput value={editing.phone ?? ""} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></div>
               {hospital && (
                 <>
                   <div className="grid grid-cols-2 gap-3">

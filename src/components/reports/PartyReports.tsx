@@ -19,6 +19,7 @@ import { areaKey, areaOf, areaOptions, locationText } from "@/lib/party-location
 import { partyNumberLabel } from "@/lib/party-number";
 import { Failed, Loading, useReport, type MoreReportProps } from "@/components/reports/MoreReports";
 import type { AreaCustomerRow, SupplierPurchaseRow, SupplierPurchasesReport } from "@/lib/more-reports";
+import { searchText } from "@/lib/phone";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const money2 = (n: number) => n.toFixed(2);
@@ -96,7 +97,7 @@ export function SuppliersReport({ api, ui, fromDate, toDate, fromISO, toISO, for
 
   // Finds a supplier by name or phone — or by something bought from them.
   const shown = useMemo(() => {
-    const needle = q.trim().toLowerCase();
+    const needle = searchText(q);
     if (!needle) return groups;
     return groups.filter((g) =>
       g.name.toLowerCase().includes(needle) || g.sub.toLowerCase().includes(needle) ||

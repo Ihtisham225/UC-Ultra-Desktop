@@ -9,6 +9,7 @@
  * sync_queue   { qid, table, recordId, op, payload, queuedAt } — outbound ops
  */
 
+import { localPhone } from './phone'
 import { openDB, type IDBPDatabase } from 'idb'
 import { announceQueued } from './queueSignal'
 import { orphanIds, staleIds } from './prune'
@@ -126,10 +127,15 @@ export async function upsertLocal(
   enqueue: boolean,
 ) {
   const db = await getLocalDb()
-  const entry = { ...record, _table: table }
+  // A +92 number is kept as 03…, as the server keeps it (lib/phone-fields there).
+  const row = { ...record }
+  for (const k of ['phone', 'patient_phone', 'seller_phone', 'customer_phone']) {
+    if (typeof row[k] === 'string') row[k] = localPhone(row[k] as string)
+  }
+  const entry = { ...row, _table: table }
   await db.put('records', entry)
   if (enqueue) {
-    await enqueueOp(table, record.id as string, 'upsert', record)
+    await enqueueOp(table, record.id as string, 'upsert', row)
   }
 }
 

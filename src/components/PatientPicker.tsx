@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { HeartPulse, UserPlus, X, Check } from "lucide-react";
 import { toast } from "sonner";
 import { newPatientFrom } from "@/lib/tokens";
+import { PhoneInput } from "@/components/PhoneInput";
 
 export interface PatientLite {
   id: string;
@@ -206,7 +207,7 @@ export const PatientPicker = ({
               </div>
             </div>
             <div className="space-y-1.5"><Label>Phone</Label>
-              <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="03XX-XXXXXXX" inputMode="tel" /></div>
+              <PhoneInput value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>

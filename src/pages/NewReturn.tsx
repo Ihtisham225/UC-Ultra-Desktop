@@ -22,6 +22,7 @@ import { bulkUpsertLocal, notifyChange } from "@/lib/localDb";
 import { focusSoon } from "@/lib/checkout-keys";
 import { isHospital } from "@/lib/hospital";
 import { useCheckoutMode } from "@/components/appearance/useCheckoutMode";
+import { searchText } from "@/lib/phone";
 
 type KhataRows = { debts: Record<string, unknown>[]; debt_payments: Record<string, unknown>[] };
 type SaveResult = { ok: boolean; error?: string; returnId?: string; totalRefund?: number; rows?: KhataRows };
@@ -72,7 +73,7 @@ export default function NewReturn() {
     const byId = new Map(localParties.map((p) => [p.id, p]));
     // A hospital's patient has a ledger account of their own once they owe something.
     const account = new Map(isHospital(currentShop) ? localPatients.map((p) => [p.id, p.party_id ?? null]) : []);
-    const q = query.trim().toLowerCase();
+    const q = searchText(query);
     return [...localSales]
       .filter((s) => {
         if (!q) return true;

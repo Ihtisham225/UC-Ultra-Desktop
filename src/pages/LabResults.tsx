@@ -14,6 +14,7 @@ import type { LabOrderDto } from "@/lib/labTypes";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { isLabEnabled } from "@/lib/lab";
 import { fmtDateTime } from "@/lib/date-format";
+import { searchText } from "@/lib/phone";
 
 /** Every completed test, searchable — the shop's result archive. */
 export default function LabResultsClient() {
@@ -38,7 +39,7 @@ export default function LabResultsClient() {
   useEffect(() => { load(); }, [load]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = searchText(search);
     if (!q) return orders;
     return orders.filter((o) =>
       o.token_number.toLowerCase().includes(q) ||

@@ -9,6 +9,7 @@
  * attached as the PDF the old central-number route built.
  */
 import { buildWaReminderUrl } from "@/lib/debt-reminder";
+import { phoneCountry } from "@/lib/phone";
 
 export interface ReceiptMessageLine {
   name: string;
@@ -84,7 +85,7 @@ export function buildReceiptMessage(i: ReceiptMessageInput): string {
 export function buildReceiptWaUrl(
   phone: string,
   message: string,
-  dialCode = "92",
+  dialCode: string | null = phoneCountry(),
 ): string | null {
   return buildWaReminderUrl(phone, message, dialCode);
 }

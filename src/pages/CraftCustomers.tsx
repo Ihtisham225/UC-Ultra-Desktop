@@ -37,6 +37,8 @@ import { useAddNew } from "@/hooks/useAddNew";
 import { DateInput } from "@/components/DateInput";
 import { fmtDate } from "@/lib/date-format";
 import { partyNumberLabel, partyNumberMatches } from "@/lib/party-number";
+import { PhoneInput } from "@/components/PhoneInput";
+import { searchText } from "@/lib/phone";
 
 /** What every craft-customer action returns over RPC. */
 type Res = {
@@ -139,7 +141,7 @@ export default function CraftCustomers() {
   useEffect(() => { void load(); }, [load]);
 
   const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = searchText(search);
     if (!q) return customers;
     return customers.filter(
       (c) =>
@@ -755,7 +757,7 @@ export default function CraftCustomers() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Phone</Label>
-                <Input
+                <PhoneInput
                   value={newCustomer.phone}
                   onChange={(e) => setNewCustomer((f) => ({ ...f, phone: e.target.value }))}
                 />

@@ -6,6 +6,7 @@ import { setDatePrefs } from "@/lib/date-format";
 import { setDefaultRange } from "@/lib/default-range";
 import { setPrintHeader } from "@/lib/print-header";
 import { setBusinessType } from "@/lib/business-word";
+import { setPhoneCountry } from "@/lib/phone";
 
 export type { ShopRole };
 export type Shop = DeviceShop;
@@ -46,6 +47,8 @@ export const ShopProvider = ({ children }: { children: ReactNode }) => {
   setPrintHeader(state.currentShop?.print_header, state.currentShop?.logo_url);
   // Same reason: whether screens and prints say "shop", "hospital"…
   setBusinessType(state.currentShop?.store_type);
+  // Same reason: the country a local phone number belongs to.
+  setPhoneCountry(state.currentShop?.currency);
 
   useEffect(() => {
     setState(derive());

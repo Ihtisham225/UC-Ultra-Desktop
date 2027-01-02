@@ -19,6 +19,7 @@ export type { LedgerPerson } from "@/lib/ledger-people";
 import type { LedgerPerson } from "@/lib/ledger-people";
 import { LEDGER_PERSON_TYPES, type LedgerPersonType as PersonType } from "@/lib/handicraft";
 import { toLedgerPeople, type PartyRow } from "@/lib/ledger-people";
+import { PhoneInput } from "@/components/PhoneInput";
 
 
 /**
@@ -223,7 +224,7 @@ export function LedgerPersonPicker({
             </div>
             <div className="space-y-1.5">
               <Label>Phone</Label>
-              <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              <PhoneInput value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             </div>
             <div className="space-y-1.5">
               <Label>They are a</Label>

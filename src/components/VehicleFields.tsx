@@ -2,6 +2,7 @@ import { Input } from "@/components/ui/input";
 import { advanceFrom } from "@/lib/checkout-keys";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { PhoneInput } from "@/components/PhoneInput";
 
 /**
  * The vehicle details an oil shop writes down at every visit. Held as strings
@@ -185,11 +186,9 @@ export function VehicleFields({
         </div>
         <div className="space-y-1.5">
           <Label>Phone number</Label>
-          <Input
+          <PhoneInput
             value={value.phone}
             onChange={(e) => set({ phone: e.target.value })}
-            placeholder="03xx xxxxxxx"
-            inputMode="tel"
             disabled={disabled}
             {...chain}
           />

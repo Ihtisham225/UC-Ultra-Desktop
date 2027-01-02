@@ -16,6 +16,7 @@ import { usePageMeta } from "@/hooks/usePageMeta";
 import { toast } from "sonner";
 import { useAddNew } from "@/hooks/useAddNew";
 import { fmtDateTime } from "@/lib/date-format";
+import { PhoneInput } from "@/components/PhoneInput";
 
 export interface InvestorDto {
   id: string;
@@ -661,7 +662,7 @@ export default function Investors() {
                 </div>
                 <div className="space-y-1.5">
                   <Label>Phone</Label>
-                  <Input value={editing.phone} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} />
+                  <PhoneInput value={editing.phone} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} />
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -778,7 +779,7 @@ export default function Investors() {
                 </div>
                 <div className="space-y-1.5">
                   <Label>Phone</Label>
-                  <Input value={memberEditing.phone} onChange={(e) => setMemberEditing({ ...memberEditing, phone: e.target.value })} />
+                  <PhoneInput value={memberEditing.phone} onChange={(e) => setMemberEditing({ ...memberEditing, phone: e.target.value })} />
                 </div>
               </div>
               {!memberEditing.id && (

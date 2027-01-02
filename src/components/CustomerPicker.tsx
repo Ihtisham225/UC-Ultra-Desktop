@@ -15,6 +15,7 @@ import { CustomerTypeBadge, CustomerTypeField } from "@/components/CustomerType"
 import { refreshCustomerTypes, useCustomerTypes } from "@/hooks/useCustomerTypes";
 import { billCustomerType, customerTypeLabels, type CustomerType } from "@/lib/customer-type";
 import { partyFilter, partyNumberLabel } from "@/lib/party-number";
+import { PhoneInput } from "@/components/PhoneInput";
 
 export interface CustomerLite { id: string; name: string; phone: string | null; /** Their ID in this shop. */ party_number?: number | null; }
 
@@ -213,13 +214,12 @@ export const CustomerPicker = ({
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); phoneRef.current?.focus(); } }}
               /></div>
-            <div className="space-y-1.5"><Label>Phone (with country code, e.g. +92300…)</Label>
-              <Input
+            <div className="space-y-1.5"><Label>Phone</Label>
+              <PhoneInput
                 ref={phoneRef}
                 value={form.phone}
                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void create(); } }}
-                placeholder="+923001234567"
               /></div>
             <CustomerTypeField value={form.type} onChange={(type) => setForm({ ...form, type })} />
             {/* Enter on the phone saves — the area is optional and never slows the till. */}

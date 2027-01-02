@@ -43,6 +43,8 @@ import type { PartyBalance } from "@/lib/handicraftTypes";
 import { useAddNew } from "@/hooks/useAddNew";
 import { PartyLocationInputs } from "@/components/PartyLocationInputs";
 import { locationMatches, locationText } from "@/lib/party-location";
+import { PhoneInput } from "@/components/PhoneInput";
+import { searchText } from "@/lib/phone";
 
 interface Supplier {
   id: string;
@@ -115,7 +117,7 @@ export default function Suppliers() {
   // from the offline store (works with no connection).
   const khata = useLocalPartyKhata(currentShop?.id);
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = searchText(search);
     const shown = byRole.filter((s) => !!s.is_archived === showArchived);
     if (!q) return shown;
     return shown.filter((s) =>
@@ -482,7 +484,7 @@ export default function Suppliers() {
             <div className="space-y-3">
               <div className="space-y-1.5"><Label>{t("common.name")} *</Label><Input value={editing.name ?? ""} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5"><Label>{t("common.phone")}</Label><Input value={editing.phone ?? ""} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></div>
+                <div className="space-y-1.5"><Label>{t("common.phone")}</Label><PhoneInput value={editing.phone ?? ""} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></div>
                 <div className="space-y-1.5"><Label>{t("common.email")}</Label><Input type="email" value={editing.email ?? ""} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /></div>
               </div>
               {/* Non-craft shops get the one toggle that matters to them;
