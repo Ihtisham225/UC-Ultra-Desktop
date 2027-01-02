@@ -3,9 +3,14 @@
  * colour), whether the sidebar and header are dark or light, and whether they
  * are see-through glass or solid.
  *
- * It is saved on the user's account (users.appearance) so it follows them to
- * any computer, and kept in localStorage too so it can be applied BEFORE the
- * first paint — otherwise every page load would flash the default green.
+ * The colours are saved per person AND branch (shop_members.appearance), so
+ * each branch can look different; until someone picks colours in a branch it
+ * has the look on their account (users.appearance). The till and return
+ * layouts are the person's, the same in every branch.
+ *
+ * It follows them to any computer, and is kept in localStorage too so it can
+ * be applied BEFORE the first paint — otherwise every page load would flash
+ * the default green.
  *
  * Applying it only sets CSS variables and two data attributes on <html>;
  * globals.css (index.css on the desktop) does the rest.
@@ -73,6 +78,13 @@ export function normalizeAppearance(raw: unknown): Appearance {
     checkout: a.checkout === "inline" ? "inline" : "popup",
     returnCheckout: a.returnCheckout === "popup" ? "popup" : "inline",
   };
+}
+
+/** What one branch shows: its own colours once picked there, the person's till layouts always. */
+export function branchAppearance(account: unknown, branch: unknown): Appearance {
+  const own = normalizeAppearance(account);
+  if (!branch) return own;
+  return { ...normalizeAppearance(branch), checkout: own.checkout, returnCheckout: own.returnCheckout };
 }
 
 export function hexToHsl(hex: string): [number, number, number] {
@@ -174,6 +186,27 @@ export function applyAppearance(a: Appearance): void {
   for (const [k, v] of Object.entries(attrs)) root.setAttribute(k, v);
 }
 
+/**
+ * Whose look this window shows. Each branch's look is also kept under its own
+ * key, so switching branch changes the colours at once, offline too.
+ */
+let scope: string | null = null;
+export function setAppearanceScope(userId: string | null | undefined, shopId: string | null | undefined): void {
+  scope = userId && shopId ? `${STORAGE_KEY}.${userId}.${shopId}` : null;
+}
+
+/** This computer's copy of the open branch's look; null = not seen here yet. */
+export function readBranchAppearance(): Appearance | null {
+  try {
+    const raw = scope ? localStorage.getItem(scope) : null;
+    if (!raw) return null;
+    // The layouts are not the branch's: take the ones in use.
+    return branchAppearance(readStoredAppearance(), JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
 export function readStoredAppearance(): Appearance {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -186,6 +219,7 @@ export function readStoredAppearance(): Appearance {
 export function storeAppearance(a: Appearance): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(a));
+    if (scope) localStorage.setItem(scope, JSON.stringify(a));
     // Same-window listeners (the till's layout) — "storage" only fires in OTHER tabs.
     window.dispatchEvent(new Event(APPEARANCE_EVENT));
   } catch {

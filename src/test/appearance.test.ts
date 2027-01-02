@@ -3,8 +3,13 @@ import {
   APPEARANCE_PREPAINT,
   THEME_PRESETS,
   appearanceStyle,
+  branchAppearance,
   luminance,
   normalizeAppearance,
+  readBranchAppearance,
+  readStoredAppearance,
+  setAppearanceScope,
+  storeAppearance,
   type Appearance,
 } from "@/lib/appearance";
 
@@ -82,4 +87,28 @@ describe("colours people can read", () => {
       expect(ratio(ink, luminance(h + 12, s, d + 6))).toBeGreaterThanOrEqual(4.5);
     });
   }
+});
+
+describe("each branch has its own colours", () => {
+  const look = (theme: string, checkout: "inline" | "popup" = "popup") => normalizeAppearance({ theme, checkout });
+  afterEach(() => setAppearanceScope(null, null));
+
+  it("a branch nobody has coloured shows the account's look", () => {
+    expect(branchAppearance(look("ocean"), null)).toEqual(look("ocean"));
+  });
+  it("takes colours from the branch and the till layout from the person", () => {
+    expect(branchAppearance(look("ocean", "inline"), look("rose"))).toEqual(look("rose", "inline"));
+  });
+  it("keeps this computer's copies apart, by branch and by person", () => {
+    setAppearanceScope("u1", "swat");
+    storeAppearance(look("ocean"));
+    setAppearanceScope("u1", "karachi");
+    expect(readBranchAppearance()).toBeNull();
+    storeAppearance(look("rose", "inline"));
+    setAppearanceScope("u2", "swat");
+    expect(readBranchAppearance()).toBeNull();
+    setAppearanceScope("u1", "swat");
+    expect(readBranchAppearance()).toEqual(look("ocean", "inline"));
+    expect(readStoredAppearance().theme).toBe("rose");
+  });
 });

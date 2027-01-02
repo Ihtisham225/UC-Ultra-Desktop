@@ -1,7 +1,8 @@
 /**
  * Settings → Appearance: this person's colour theme, sidebar/header tone and
  * transparency, plus light/dark mode. Every change shows at once and is saved
- * to their account, so it follows them to any computer.
+ * to their account, so it follows them to any computer. Colours are kept
+ * apart for each branch; the till and return layouts are not.
  *
  * ⚠️ COPIED verbatim to the desktop app (`src/components/appearance/`).
  */
@@ -14,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { useTheme, type Theme } from "@/contexts/ThemeContext";
 import { cn } from "@/lib/utils";
 import {
+  APPEARANCE_EVENT,
   THEME_PRESETS,
   applyAppearance,
   hslToHex,
@@ -26,13 +28,17 @@ import {
 } from "@/lib/appearance";
 import { appearanceApi } from "@/components/appearance/appearance-api";
 
-const noopSubscribe = () => () => {};
+const subscribeLook = (cb: () => void) => {
+  window.addEventListener(APPEARANCE_EVENT, cb);
+  return () => window.removeEventListener(APPEARANCE_EVENT, cb);
+};
 const serverSnapshot = () => null;
 
-export function AppearanceSettings() {
+/** `branch`: the open branch's name, for someone with more than one. */
+export function AppearanceSettings({ branch }: { branch?: string | null }) {
   const { theme, setTheme } = useTheme();
   // The stored look is only readable in the browser; until then the default.
-  const stored = useSyncExternalStore(noopSubscribe, readStoredAppearanceCached, serverSnapshot);
+  const stored = useSyncExternalStore(subscribeLook, readStoredAppearanceCached, serverSnapshot);
   const [picked, setPicked] = useState<Appearance | null>(null);
   const current = picked ?? stored;
   const [saving, setSaving] = useState(false);
@@ -63,7 +69,7 @@ export function AppearanceSettings() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="font-semibold flex items-center gap-2"><Palette className="size-4 text-primary" /> Colour theme</h3>
-            <p className="text-sm text-muted-foreground">Buttons, links and the highlighted page in the sidebar. Only changes your own screen.</p>
+            <p className="text-sm text-muted-foreground">Buttons, links and the highlighted page in the sidebar. Only changes your own screen{branch ? <>, in <span className="font-medium text-foreground">{branch}</span>. Each branch keeps its own colours</> : ""}.</p>
           </div>
           <span className="text-xs text-muted-foreground">{saving ? "Saving…" : "Saved to your account"}</span>
         </div>

@@ -9,7 +9,7 @@ import type { AppNotification } from "@/lib/notifications";
 // The bell's items are built on the server from the live books. Offline the
 // call fails and the bell keeps the last list it had.
 setNotificationsLoader(() => rpc<AppNotification[]>("listNotificationsAction"));
-import { LogOut, Store, ChevronDown, Sparkles, ShieldAlert, Calculator, Keyboard, PanelLeft } from "lucide-react";
+import { LogOut, Sparkles, ShieldAlert, Calculator, Keyboard, PanelLeft } from "lucide-react";
 import { FloatingCalculator, type CalculatorState } from "@/components/FloatingCalculator";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
@@ -18,9 +18,6 @@ import { useShop } from "@/contexts/ShopContext";
 import { useProAccess } from "@/hooks/useProAccess";
 import { useIsSuperAdmin } from "@/hooks/useIsSuperAdmin";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { useWaitingOnlineOrders } from "@/hooks/useWaitingOnlineOrders";
 import { ProBadge } from "@/components/ProBadge";
@@ -38,6 +35,7 @@ import { PrivacyProvider } from "@/components/security/PrivacyProvider";
 import { PrivateGate } from "@/components/security/PrivateGate";
 import { WhatsNew } from "@/components/announcements/WhatsNew";
 import { AppShortcuts } from "@/components/shortcuts/AppShortcuts";
+import { BranchButton } from "@/components/layout/BranchButton";
 import { SideItemBody, SideItemDot, sideItemGrow } from "@/components/layout/SideItem";
 import { useAppNav } from "@/hooks/useAppNav";
 import { useIsMac } from "@/hooks/useIsMac";
@@ -159,38 +157,13 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
           </div>
 
           {/* Shop switcher */}
-          <div className="no-drag-region flex items-center gap-2 min-w-0 pl-2 lg:pl-0 lg:shrink-0">
-            {role === "owner" ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" className="gap-1.5 min-w-0 max-w-[200px]">
-                    <Store className="size-4 text-primary shrink-0" />
-                    <span className="font-semibold truncate">{currentShop?.name ?? t("layout.selectShop")}</span>
-                    {role && <span className="hidden sm:inline-flex text-[10px] uppercase px-1.5 py-0.5 rounded bg-primary/10 text-primary font-bold shrink-0">{t(`staff.${role}` as const, { defaultValue: role })}</span>}
-                    <ChevronDown className="size-3.5 opacity-50 shrink-0" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-64">
-                  <DropdownMenuLabel>{t("layout.yourShops")}</DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  {shops.map((s) => (
-                    <DropdownMenuItem key={s.id} onClick={() => setCurrentShopId(s.id)}>
-                      <Store className="size-4 me-2" /> {s.name}
-                    </DropdownMenuItem>
-                  ))}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem asChild>
-                    <NavLink to="/onboarding">{t("layout.createShop")}</NavLink>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : (
-              <div className="flex items-center gap-1.5 px-2 py-1 rounded-md border min-w-0 max-w-full">
-                <Store className="size-4 text-primary shrink-0" />
-                <span className="font-semibold truncate">{currentShop?.name ?? ""}</span>
-                {role && <span className="hidden sm:inline-flex text-[10px] uppercase px-1.5 py-0.5 rounded bg-primary/10 text-primary font-bold shrink-0">{role === "cashier" && currentShop?.my_doctor_id ? "Doctor" : t(`staff.${role}` as const, { defaultValue: role })}</span>}
-              </div>
-            )}
+          <div className="no-drag-region flex items-center gap-2 min-w-0 pl-2 lg:pl-0 lg:shrink-0 lg:max-w-[16rem]">
+            <BranchButton
+              shops={shops} current={currentShop} canSwitch={role === "owner"} onSwitch={setCurrentShopId}
+              badge={role && (role === "cashier" && currentShop?.my_doctor_id ? "Doctor" : t(`staff.${role}` as const, { defaultValue: role }))}
+              text={{ select: t("layout.selectShop"), yours: t("layout.yourShops") }}
+              createLink={<NavLink to="/onboarding">{t("layout.createShop")}</NavLink>}
+            />
           </div>
 
           {/* Global search — centred flex-1, draggable gaps on either side */}
@@ -331,7 +304,7 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
       </div>
 
       {/* Mobile bottom navigation */}
-      <AppearanceSync userId={user?.id} />
+      <AppearanceSync userId={user?.id} shopId={currentShop?.id} />
       <MobileBottomNav />
 
       <AppShortcuts
