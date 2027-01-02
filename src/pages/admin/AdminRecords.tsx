@@ -25,6 +25,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { CreditCard, Search, Ban, CheckCircle2, ArrowUpCircle, ArrowDownCircle, Crown, AlertTriangle, Trash2, ShieldOff, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
+import { mfaMembers, ResetMfaDialog } from "@/components/admin/ResetMfaDialog";
 import { cn } from "@/lib/utils";
 import { AdminPageHeader } from "@/components/admin/AdminUi";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
@@ -49,8 +50,8 @@ interface AdminUser {
   is_blocked: boolean;
   shop_roles: string | null;
   /** Which stores this person belongs to, and as what. */
-  shops: { shop_id: string; name: string; role: string }[];
-  /** Has an authenticator app set up (Settings → Security). */
+  shops: { shop_id: string; name: string; role: string; mfa_enabled?: boolean }[];
+  /** Has an authenticator app on in at least one store (Settings → Security). */
   mfa_enabled?: boolean;
 }
 
@@ -68,7 +69,7 @@ interface AdminShop {
   sales_total: number;
   is_blocked: boolean;
   /** Who works in this store, so staff can be traced to a shop. */
-  members: { user_id: string; email: string; name: string | null; role: string }[];
+  members: { user_id: string; email: string; name: string | null; role: string; /** Their authenticator app is on in THIS store. */ mfa_enabled?: boolean }[];
 }
 
 /**
@@ -86,7 +87,7 @@ export default function AdminRecords({ section }: { section: "users" | "shops" }
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState("overview");
   const [blockTarget, setBlockTarget] = useState<AdminUser | null>(null);
-  const [mfaTarget, setMfaTarget] = useState<AdminUser | null>(null);
+  const [mfaTarget, setMfaTarget] = useState<AdminShop | null>(null);
   const [blockShopTarget, setBlockShopTarget] = useState<AdminShop | null>(null);
   const [proTarget, setProTarget] = useState<AdminShop | null>(null);
   const [proMode, setProMode] = useState<"grant" | "deactivate">("grant");
@@ -135,23 +136,6 @@ export default function AdminRecords({ section }: { section: "users" | "shops" }
     }
     toast.success(blockShopTarget.is_blocked ? "Store unblocked" : "Store blocked");
     setBlockShopTarget(null);
-    load();
-  };
-
-  // Lost phone and recovery codes: clear their authenticator (see adminResetMfaAction).
-  const confirmResetMfa = async () => {
-    if (!mfaTarget) return;
-    setBusy(true);
-    try {
-      const res = await rpc<{ ok: boolean; error?: string }>("adminResetMfaAction", mfaTarget.user_id);
-      if (!res.ok) { toast.error(res.error ?? "Failed"); return; }
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed"); return;
-    } finally {
-      setBusy(false);
-    }
-    toast.success(`Authenticator reset for ${mfaTarget.email} — they can set it up again in Settings → Security`);
-    setMfaTarget(null);
     load();
   };
 
@@ -300,8 +284,8 @@ export default function AdminRecords({ section }: { section: "users" | "shops" }
                       {u.email}
                       {u.is_blocked && <span className="ms-2 text-[10px] font-bold px-1.5 py-0.5 rounded bg-destructive/15 text-destructive">{t("admin.users.blocked")}</span>}
                       {u.mfa_enabled && (
-                        <span className="ms-2 inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-success/15 text-success" title="Authenticator app is on">
-                          <ShieldCheck className="size-3" /> MFA
+                        <span className="ms-2 inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-success/15 text-success" title={`Authenticator app is on in ${u.shops.filter((sh) => sh.mfa_enabled).map((sh) => sh.name).join(", ") || "a store"}. Reset it from Stores.`}>
+                          <ShieldCheck className="size-3" /> 2FA
                         </span>
                       )}
                     </td>
@@ -352,12 +336,6 @@ export default function AdminRecords({ section }: { section: "users" | "shops" }
                     </td>
                     <td className="p-3 text-end">
                       <div className="inline-flex gap-1.5">
-                        {u.mfa_enabled && (
-                          <Button size="sm" variant="ghost" onClick={() => setMfaTarget(u)} className="h-7 px-2 text-xs"
-                            title="Lost phone? Clear their authenticator so they can set it up again">
-                            <ShieldOff className="size-3.5 mr-1" /> Reset MFA
-                          </Button>
-                        )}
                         <Button
                           size="sm"
                           variant={u.is_blocked ? "outline" : "ghost"}
@@ -423,6 +401,7 @@ export default function AdminRecords({ section }: { section: "users" | "shops" }
                               >
                                 {m.name || m.email}
                                 <span className="text-muted-foreground"> · {m.role}</span>
+                                {m.mfa_enabled && <ShieldCheck className="ms-1 inline size-3 text-success" aria-label="2FA is on" />}
                               </span>
                             ))}
                           </div>
@@ -452,6 +431,17 @@ export default function AdminRecords({ section }: { section: "users" | "shops" }
                               className="h-7 px-2 text-xs text-muted-foreground"
                             >
                               <ArrowDownCircle className="size-3.5 mr-1" /> {t("admin.shops.deactivate")}
+                            </Button>
+                          )}
+                          {mfaMembers(s).length > 0 && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setMfaTarget(s)}
+                              className="h-7 px-2 text-xs"
+                              title="Lost phone? Clear the authenticator in this store only"
+                            >
+                              <ShieldOff className="size-3.5 mr-1" /> Reset 2FA
                             </Button>
                           )}
                           <Button
@@ -524,31 +514,14 @@ export default function AdminRecords({ section }: { section: "users" | "shops" }
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog open={!!mfaTarget} onOpenChange={(o) => !o && setMfaTarget(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <div className="mx-auto mb-2 flex size-12 items-center justify-center rounded-full bg-amber-500/15 text-amber-600">
-              <ShieldOff className="size-6" />
-            </div>
-            <AlertDialogTitle className="text-center">Reset their authenticator app?</AlertDialogTitle>
-            <AlertDialogDescription className="text-center">
-              Their authenticator, recovery codes and private pages are cleared, so everything they had made private
-              is visible again until they set it up afresh in Settings → Security. Only do this once you&apos;re sure
-              it&apos;s really them asking.
-              <span className="mt-3 block rounded-md border bg-muted/40 p-3 text-start text-xs">
-                <span className="block font-medium text-foreground">{mfaTarget?.email}</span>
-                {mfaTarget?.display_name && <span className="block text-muted-foreground">{mfaTarget.display_name}</span>}
-              </span>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>{t("common.cancel")}</AlertDialogCancel>
-            <AlertDialogAction disabled={busy} onClick={(e) => { e.preventDefault(); void confirmResetMfa(); }}>
-              {busy ? "Resetting…" : "Reset MFA"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {mfaTarget && (
+        <ResetMfaDialog
+          store={mfaTarget}
+          reset={(userId, shopId) => rpc<{ ok: boolean; error?: string }>("adminResetMfaAction", userId, shopId)}
+          onClose={() => setMfaTarget(null)}
+          onDone={() => void load()}
+        />
+      )}
 
       <AlertDialog open={!!blockTarget} onOpenChange={(o) => !o && setBlockTarget(null)}>
         <AlertDialogContent>
