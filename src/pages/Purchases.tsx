@@ -64,6 +64,7 @@ import { usesRawMaterials } from "@/lib/cafe";
 import { lineGoodsTotal, quantityForLineTotal } from "@/lib/purchase-line";
 import { billTaxAmount, billTaxBase, goodsFromLineTotal, purchaseLineTax, purchaseTotals, spreadBillTax, splitCharges } from "@/lib/purchase-tax";
 import { fmtDate, fmtDateTime } from "@/lib/date-format";
+import { PhoneInput } from "@/components/PhoneInput";
 
 interface Supplier { id: string; party_number?: number | null; name: string; phone: string | null; }
 interface Investor { id: string; name: string; balance: number; }
@@ -1289,7 +1290,7 @@ export default function Purchases() {
                   <Input value={newSupplier.name} onChange={(e) => setNewSupplier({ ...newSupplier, name: e.target.value })} /></div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5"><Label>{t("common.phone")}</Label>
-                    <Input value={newSupplier.phone} onChange={(e) => setNewSupplier({ ...newSupplier, phone: e.target.value })} /></div>
+                    <PhoneInput value={newSupplier.phone} onChange={(e) => setNewSupplier({ ...newSupplier, phone: e.target.value })} /></div>
                   <div className="space-y-1.5"><Label>{t("common.email")}</Label>
                     <Input type="email" value={newSupplier.email} onChange={(e) => setNewSupplier({ ...newSupplier, email: e.target.value })} /></div>
                 </div>
@@ -1377,7 +1378,7 @@ export default function Purchases() {
                   <Input value={newInvestor.name} onChange={(e) => setNewInvestor({ ...newInvestor, name: e.target.value })} /></div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5"><Label>{t("common.phone")}</Label>
-                    <Input value={newInvestor.phone} onChange={(e) => setNewInvestor({ ...newInvestor, phone: e.target.value })} /></div>
+                    <PhoneInput value={newInvestor.phone} onChange={(e) => setNewInvestor({ ...newInvestor, phone: e.target.value })} /></div>
                   <div className="space-y-1.5"><Label>{t("investors.openingInvestment", { defaultValue: "Opening investment" })}</Label>
                     <Input type="number" min="0" step="0.01" placeholder="0.00" value={newInvestor.amount}
                       onChange={(e) => setNewInvestor({ ...newInvestor, amount: e.target.value })} /></div>
@@ -1450,7 +1451,7 @@ export default function Purchases() {
                       </div>
                       <div className="space-y-1.5">
                         <Label>Phone</Label>
-                        <Input value={sellerPhone} onChange={(e) => setSellerPhone(e.target.value)} placeholder="03XX-XXXXXXX" inputMode="tel" />
+                        <PhoneInput value={sellerPhone} onChange={(e) => setSellerPhone(e.target.value)} />
                       </div>
                       <div className="space-y-1.5">
                         <Label>CNIC (optional)</Label>

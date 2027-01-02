@@ -22,6 +22,7 @@ import { failure } from "@/lib/payroll";
 import type { CommissionType } from "@/lib/commission";
 import { SALARY_PERIODS, SALARY_PERIOD_LABELS, salaryAmountLabel, todayISO, type SalaryPeriod } from "@/lib/salary-period";
 import { payrollApi } from "@/components/payroll/payroll-api";
+import { PhoneInput } from "@/components/PhoneInput";
 
 const STATUS_CLASS: Record<PayslipStatus, string> = {
   draft: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
@@ -241,7 +242,7 @@ function EmployeeForm({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="emp-phone">Phone (optional)</Label>
-          <Input id="emp-phone" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={30} />
+          <PhoneInput id="emp-phone" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={30} />
         </div>
         <div className="space-y-1.5">
           <Label>Staff login (optional)</Label>

@@ -24,6 +24,7 @@ import {
   buildTokenSlipHtml, rowsInTurn, TOKEN_STATE_LABEL, type TokenDeskDto, type TokenRowDto, type TokensApi, type TokenState,
 } from "@/lib/tokens";
 import { waitedWords } from "@/lib/visits";
+import { searchText } from "@/lib/phone";
 
 const failure = (r: { ok: boolean }) => (r as { error?: string }).error ?? "Something went wrong";
 const EVERY = 20_000;
@@ -140,7 +141,7 @@ export function TokensScreen({ api, nav }: { api: TokensApi; nav: ScreenNav }) {
     void run(() => api.waiveFee(t.id), "No fee for this visit");
   };
 
-  const typed = q.trim().toLowerCase();
+  const typed = searchText(q);
   const shown = rowsInTurn(desk?.rows ?? []).filter((r) =>
     (!doctor || r.doctor_id === doctor || (doctor === "any" && !r.doctor_id))
     && (!typed || String(r.number) === typed.replace("#", "") || r.patient_name.toLowerCase().includes(typed)

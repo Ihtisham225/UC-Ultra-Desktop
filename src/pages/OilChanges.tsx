@@ -27,6 +27,7 @@ import { VehicleHistoryDialog, type HistoryVisit } from "@/components/VehicleHis
 import { toHistoryVisits, visitsForVehicle } from "@/lib/vehicleHistory";
 import { DateInput } from "@/components/DateInput";
 import { fmtDate } from "@/lib/date-format";
+import { searchText } from "@/lib/phone";
 
 /** A synced `oil_changes` row as it sits in the local store. */
 interface OilChange {
@@ -122,7 +123,7 @@ export default function OilChanges() {
   );
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = searchText(search);
     if (!q) return sorted;
     // Plates get typed with and without spaces, so match on both forms.
     const nq = normalizePlate(search);

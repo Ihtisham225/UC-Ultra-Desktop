@@ -70,6 +70,8 @@ import { areaOf } from "@/lib/party-location";
 import { QuickCollectDialog } from "@/components/QuickCollectDialog";
 import type { CollectEntry, CollectPerson, CollectResult } from "@/lib/quick-collect";
 import { sideOf } from "@/lib/quick-collect";
+import { PhoneInput } from "@/components/PhoneInput";
+import { searchText } from "@/lib/phone";
 
 /** Longest a payment waits for its receipt number before the slip opens. */
 const RECEIPT_WAIT_MS = 6_000;
@@ -452,7 +454,7 @@ export default function Debts() {
         if (!g.debts.some((d) => inRange(d.created_at) || inRange((d as { updated_at?: string | null }).updated_at))) return false;
       }
       if (search) {
-        const s = search.toLowerCase();
+        const s = searchText(search);
         const hit =
           partyNumberMatches(g.debts[0]?.party_number, s) ||
           g.person_name.toLowerCase().includes(s) ||
@@ -1420,7 +1422,7 @@ export default function Debts() {
               </div>
               <div className="space-y-1.5">
                 <Label>Phone (optional)</Label>
-                <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                <PhoneInput value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1861,11 +1863,9 @@ export default function Debts() {
           </p>
           <div className="space-y-1.5">
             <Label htmlFor="ledger-phone">Phone (WhatsApp)</Label>
-            <Input
+            <PhoneInput
               id="ledger-phone"
               autoFocus
-              inputMode="tel"
-              placeholder="03xx xxxxxxx"
               value={phoneDraft}
               onChange={(e) => setPhoneDraft(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void savePhoneAndSend(); } }}

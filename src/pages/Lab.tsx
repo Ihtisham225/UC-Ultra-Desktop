@@ -19,6 +19,7 @@ import type { LabOrderDto } from "@/lib/labTypes";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { isLabEnabled } from "@/lib/lab";
 import { fmtDateTime } from "@/lib/date-format";
+import { PhoneInput } from "@/components/PhoneInput";
 
 export default function LabClient() {
   usePageMeta({ title: "Lab — UCU", description: "Lab tests waiting for results.", path: "/lab" });
@@ -228,7 +229,7 @@ export default function LabClient() {
                   </div>
                   <div className="space-y-1.5">
                     <Label>Phone</Label>
-                    <Input value={patient.phone} onChange={(e) => setPatient({ ...patient, phone: e.target.value })} placeholder="03XX-XXXXXXX" inputMode="tel" />
+                    <PhoneInput value={patient.phone} onChange={(e) => setPatient({ ...patient, phone: e.target.value })} />
                   </div>
                 </div>
               ) : (

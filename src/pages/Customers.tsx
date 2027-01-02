@@ -45,6 +45,8 @@ import { customerTypeLabels, matchesCustomerType, usesCustomerTypes, type Custom
 import { PartyLocationInputs } from "@/components/PartyLocationInputs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { areaKey, areaOf, areaOptions, locationMatches, locationText } from "@/lib/party-location";
+import { PhoneInput } from "@/components/PhoneInput";
+import { searchText } from "@/lib/phone";
 
 interface Customer { id: string; party_number?: number | null; name: string; phone: string | null; email: string | null; notes: string | null; address?: string | null; city?: string | null; is_supplier?: boolean; custom_fields?: PartyFieldValues; is_archived?: boolean; customer_type?: CustomerType | null; }
 
@@ -112,7 +114,7 @@ export default function Customers() {
   const areas = useMemo(() => areaOptions(items.filter((c) => !!c.is_archived === showArchived)), [items, showArchived]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = searchText(search);
     const shown = items.filter((c) =>
       !!c.is_archived === showArchived &&
       (!typed || matchesCustomerType(kind, c.customer_type)) &&
@@ -452,7 +454,7 @@ export default function Customers() {
             <div className="space-y-3">
               <div className="space-y-1.5"><Label>{t("common.name")} *</Label><Input value={editing.name ?? ""} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
               <CustomerTypeField value={editing.customer_type} onChange={(customer_type) => setEditing({ ...editing, customer_type })} />
-              <div className="space-y-1.5"><Label>{t("common.phone")}</Label><Input value={editing.phone ?? ""} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></div>
+              <div className="space-y-1.5"><Label>{t("common.phone")}</Label><PhoneInput value={editing.phone ?? ""} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></div>
               <div className="space-y-1.5"><Label>{t("common.email")}</Label><Input type="email" value={editing.email ?? ""} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /></div>
               <PartyLocationInputs value={editing} people={items} onChange={(patch) => setEditing({ ...editing, ...patch })} />
               <div className="space-y-1.5"><Label>{t("common.notes")}</Label><Input value={editing.notes ?? ""} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} /></div>

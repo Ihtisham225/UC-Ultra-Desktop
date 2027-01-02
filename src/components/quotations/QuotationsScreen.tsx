@@ -31,6 +31,8 @@ import {
   QUOTE_STATUS_LABEL, quotationDoc, quotationMessage, quoteState,
   type QuotationDto, type QuotationForm, type QuotationProduct, type QuotationsApi,
 } from "@/lib/quotations";
+import { PhoneInput } from "@/components/PhoneInput";
+import { searchText } from "@/lib/phone";
 
 const failure = (r: { ok: boolean }) => (r as { error?: string }).error ?? "Something went wrong";
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -62,7 +64,7 @@ export function QuotationsScreen({ api, shop, can, onConvert, onOpenBill }: {
   useEffect(() => { void load(); }, [load]);
   useAddNew({ quotation: can.create && (() => setEditing("new")) });
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = searchText(query);
     return (list ?? []).filter((x) => (view === "all" || x.status === view) &&
       (!q || [x.number, x.customer_name, x.customer_phone, x.bill_number, ...x.items.map((i) => i.product_name)].some((v) => v?.toLowerCase().includes(q))));
   }, [list, view, query]);
@@ -182,7 +184,7 @@ function QuoteDialog({ api, currency, quote, onDone }: { api: QuotationsApi; cur
           <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
             <div className="space-y-1.5"><Label>Customer</Label>
               <PartySelect className="w-full" value={customerId} onChange={setCustomerId} options={form.customers} placeholder="Choose a customer" emptyLabel="Not on the list: type below" />
-              {!customerId && <div className="grid grid-cols-2 gap-2"><Input placeholder="Name" aria-label="Customer name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /><Input placeholder="Phone" aria-label="Customer phone" value={phone} maxLength={40} onChange={(e) => setPhone(e.target.value)} /></div>}
+              {!customerId && <div className="grid grid-cols-2 gap-2"><Input placeholder="Name" aria-label="Customer name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /><PhoneInput placeholder="Phone" aria-label="Customer phone" value={phone} maxLength={40} onChange={(e) => setPhone(e.target.value)} /></div>}
             </div>
             <div className="space-y-1.5"><Label>Valid until (optional)</Label><DateInput value={valid} onChange={(e) => setValid(e.target.value)} /></div>
           </div>

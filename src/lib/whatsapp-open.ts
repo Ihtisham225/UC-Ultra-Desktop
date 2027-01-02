@@ -16,7 +16,7 @@
  *
  * ⚠️ COPIED verbatim into the desktop app (`src/lib/whatsapp-open.ts`).
  */
-import { normalizeWaPhone } from "@/lib/debt-reminder";
+import { phoneCountry, waDigits } from "@/lib/phone";
 
 export type WaTarget = "app" | "web";
 
@@ -78,9 +78,9 @@ const isPhone = () => typeof navigator !== "undefined" && /Android|iPhone|iPad|i
  * Open a WhatsApp chat with `message` for `phone`. Returns false when the
  * number can't be a WhatsApp number (the caller says so); true once handled.
  */
-export function openWhatsApp(phone: string, message: string, dialCode = "92"): boolean {
-  const to = normalizeWaPhone(phone, dialCode);
-  if (to.length < 8) return false;
+export function openWhatsApp(phone: string, message: string, dialCode: string | null = phoneCountry()): boolean {
+  const to = waDigits(phone, dialCode);
+  if (!to) return false;
 
   const b = bridge();
   if (b?.openWhatsApp) {

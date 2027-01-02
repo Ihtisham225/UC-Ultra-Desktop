@@ -30,6 +30,7 @@ import {
   trimQty,
   type OnlineOrderDto,
 } from "@/lib/online-order";
+import { waDigits } from "@/lib/phone";
 
 /**
  * Online orders (Phase 3): orders from the shop's Zapzetta store, accepted into
@@ -204,7 +205,7 @@ function OrderDialog({
     }
   };
 
-  const phoneDigits = (o.customer_phone ?? "").replace(/\D/g, "").replace(/^0(?=3)/, "92");
+  const phoneDigits = waDigits(o.customer_phone);
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
@@ -238,7 +239,7 @@ function OrderDialog({
               {o.customer_phone && (
                 <Button size="sm" variant="outline" asChild><a href={`tel:${o.customer_phone}`}><Phone className="size-3.5 me-1" /> Call</a></Button>
               )}
-              {phoneDigits.length >= 10 && (
+              {phoneDigits && (
                 <Button size="sm" variant="outline" asChild>
                   <a href={`https://wa.me/${phoneDigits}`} target="_blank" rel="noreferrer"><MessageCircle className="size-3.5 me-1" /> WhatsApp</a>
                 </Button>

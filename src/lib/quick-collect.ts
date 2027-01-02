@@ -11,6 +11,7 @@
  */
 import { areaKey } from "@/lib/party-location";
 import { partyNumberMatches } from "@/lib/party-number";
+import { searchText } from "@/lib/phone";
 
 /** "receive" = they owe the shop; "pay" = the shop owes them. */
 export type CollectSide = "receive" | "pay";
@@ -102,7 +103,7 @@ export function visiblePeople(
   people: CollectPerson[],
   q: { search: string; area: string; order: CollectOrder },
 ): CollectPerson[] {
-  const needle = q.search.trim().toLowerCase();
+  const needle = searchText(q.search);
   const rows = people.filter((p) => {
     if (q.area && areaKey(p.area) !== q.area) return false;
     if (!needle) return p.remaining > 0.001;

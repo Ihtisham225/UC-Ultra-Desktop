@@ -16,6 +16,7 @@ import { useShop } from "@/contexts/ShopContext";
 import { Input } from "@/components/ui/input";
 import { GENDERS, newPatientFrom } from "@/lib/tokens";
 import type { DeskPatient, FeeChoice, TokenDeskDto, TokenQuote, TokenRowDto, TokensApi } from "@/lib/tokens";
+import { PhoneInput } from "@/components/PhoneInput";
 
 const failure = (r: { ok: boolean }) => (r as { error?: string }).error ?? "Something went wrong";
 
@@ -172,7 +173,7 @@ export function GiveTokenDialog({ api, desk, start, currency, mayCharge, onClose
                       <div className="grid grid-cols-[1fr_6rem] gap-3">
                         <div className="space-y-1.5">
                           <Label htmlFor="np-phone">Phone</Label>
-                          <Input id="np-phone" inputMode="tel" maxLength={40} placeholder="03XX-XXXXXXX" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                          <PhoneInput id="np-phone" maxLength={40} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
                         </div>
                         <div className="space-y-1.5">
                           <Label htmlFor="np-age">Age</Label>

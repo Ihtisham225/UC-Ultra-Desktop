@@ -13,6 +13,8 @@
  * PURE and COPIED VERBATIM into the desktop app — change both together.
  */
 
+import { searchText } from "@/lib/phone";
+
 /** Starts at 1001 so an ID always has four digits and never reads like a count. */
 export const FIRST_PARTY_NUMBER = 1001;
 
@@ -45,7 +47,7 @@ export function partyFilter(value: string, search: string, keywords?: string[]):
   const number = keywords?.[0] ?? "";
   if (q && number === q) return 1;
   if (q && number.startsWith(q)) return 0.9;
-  const s = search.trim().toLowerCase();
+  const s = searchText(search);
   if (!s) return 1;
   return `${value.replace(UUID, "")} ${(keywords ?? []).slice(1).join(" ")}`.toLowerCase().includes(s) ? 0.5 : 0;
 }

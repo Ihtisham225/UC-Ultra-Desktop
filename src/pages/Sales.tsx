@@ -58,6 +58,7 @@ import { useProfitBasis } from "@/hooks/useProfitBasis";
 import { billProfit, type BillProfit } from "@/lib/bill-profit";
 import { BILL_PROFIT_LOCK } from "@/lib/store-locks";
 import { fmtDateTime } from "@/lib/date-format";
+import { searchText as searchFor } from "@/lib/phone";
 
 /**
  * "Engine Oil 20W-50 ×2 Bottle (4 L)" — how the counter rang it up, not the
@@ -257,7 +258,7 @@ export default function Sales() {
     // on it. A search looks across EVERY date (same as the web): someone typing
     // a bill number wants that bill, not "nothing today".
     if (query) {
-      const q = query.toLowerCase();
+      const q = searchFor(query);
       const bill = q.replace(/^#/, "");
       const has = (v: unknown) => typeof v === "string" && v.toLowerCase().includes(q);
       return allSales.filter((s: any) =>

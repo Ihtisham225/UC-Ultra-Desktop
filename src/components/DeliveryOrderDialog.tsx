@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { OrderSlipDialog } from "@/components/OrderSlipDialog";
 import { fmtDateTime } from "@/lib/date-format";
 import type { OrderSlipDto, OrderSlipShop } from "@/lib/order-slip";
+import { PhoneInput } from "@/components/PhoneInput";
 
 export interface DeliveryOrderRow {
   id: string;
@@ -145,7 +146,7 @@ function DeliveryOrderForm({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5"><Label>Vehicle number</Label><Input value={form.vehicle_number} onChange={set("vehicle_number")} placeholder="e.g. LES-1234" /></div>
           <div className="space-y-1.5"><Label>Driver name</Label><Input value={form.driver_name} onChange={set("driver_name")} /></div>
-          <div className="space-y-1.5"><Label>Driver phone</Label><Input value={form.driver_phone} onChange={set("driver_phone")} inputMode="tel" /></div>
+          <div className="space-y-1.5"><Label>Driver phone</Label><PhoneInput value={form.driver_phone} onChange={set("driver_phone")} /></div>
           <div className="space-y-1.5 sm:col-span-2"><Label>Deliver to</Label><Textarea rows={2} value={form.deliver_to} onChange={set("deliver_to")} placeholder="Address / site / city" /></div>
           <div className="space-y-1.5 sm:col-span-2"><Label>Note (optional)</Label><Input value={form.notes} onChange={set("notes")} placeholder="e.g. Handle with care" /></div>
         </div>

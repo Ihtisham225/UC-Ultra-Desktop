@@ -30,6 +30,8 @@ import {
   BLANK_GUARANTOR, FREQUENCIES, PLAN_STATE_LABEL, buildSchedule, lateMessage, planDoc,
   type Frequency, type Guarantor, type InstalmentsApi, type PlanDto, type PlanSource, type ScheduleRow,
 } from "@/lib/instalments";
+import { PhoneInput } from "@/components/PhoneInput";
+import { searchText } from "@/lib/phone";
 
 const failure = (r: { ok: boolean }) => (r as { error?: string }).error ?? "Something went wrong";
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -77,7 +79,7 @@ export function InstalmentsScreen({ api, shop, can, pay }: {
   }, []);
 
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = searchText(query);
     return (plans ?? []).filter((p) => {
       const running = p.state === "active" || p.state === "late";
       if (view === "open" ? !running : view === "late" ? p.state !== "late" : view === "done" ? running : false) return false;
@@ -286,7 +288,7 @@ function PlanDialog({ api, currency, plan, saleId, onDone }: {
   const off = Math.round((total - sum) * 100) / 100;
   const edit = (i: number, v: Partial<ScheduleRow & { amount: string }>) => setCustom(rows.map((r, n) => (n === i ? { ...r, ...v, amount: String(v.amount ?? r.amount) } : r)));
   const matches = (sources ?? []).filter((s) => {
-    const q = query.trim().toLowerCase();
+    const q = searchText(query);
     return !q || [s.customer_name, s.customer_phone, s.bill_number, s.items_text].some((v) => v?.toLowerCase().includes(q));
   }).slice(0, 30);
 
@@ -351,7 +353,7 @@ function PlanDialog({ api, currency, plan, saleId, onDone }: {
             </div>
             {Math.abs(off) > 0.01 && <p className="text-sm text-destructive">{money(Math.abs(off))} {off > 0 ? "still to be placed" : "too much"}.</p>}
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5"><Label htmlFor="plan-phone">Phone</Label><Input id="plan-phone" value={who.phone} maxLength={40} onChange={(e) => setWho({ ...who, phone: e.target.value })} /></div>
+              <div className="space-y-1.5"><Label htmlFor="plan-phone">Phone</Label><PhoneInput id="plan-phone" value={who.phone} maxLength={40} onChange={(e) => setWho({ ...who, phone: e.target.value })} /></div>
               <div className="space-y-1.5"><Label htmlFor="plan-cnic">CNIC (optional)</Label><Input id="plan-cnic" value={who.cnic} maxLength={30} onChange={(e) => setWho({ ...who, cnic: e.target.value })} /></div>
               <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="plan-address">Address (optional)</Label><Input id="plan-address" value={who.address} maxLength={300} onChange={(e) => setWho({ ...who, address: e.target.value })} /></div>
             </div>
@@ -360,9 +362,10 @@ function PlanDialog({ api, currency, plan, saleId, onDone }: {
                 <div className="flex justify-between items-center"><span className="text-sm font-medium">Guarantor {i + 1}</span>
                   <Button type="button" size="icon" variant="ghost" className="size-7" aria-label={`Remove guarantor ${i + 1}`} onClick={() => setGuarantors(guarantors.filter((_, n) => n !== i))}><X className="size-4" /></Button></div>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  {([["name", "Name"], ["relation", "Relation"], ["phone", "Phone"], ["cnic", "CNIC"]] as const).map(([k, l]) => (
-                    <Input key={k} placeholder={l} aria-label={`${l} of guarantor ${i + 1}`} maxLength={k === "name" ? 120 : k === "relation" ? 60 : k === "phone" ? 40 : 30} value={g[k]} onChange={(e) => setGuarantors(guarantors.map((x, n) => (n === i ? { ...x, [k]: e.target.value } : x)))} />
-                  ))}
+                  {([["name", "Name"], ["relation", "Relation"], ["phone", "Phone"], ["cnic", "CNIC"]] as const).map(([k, l]) => {
+                    const Box = k === "phone" ? PhoneInput : Input;
+                    return <Box key={k} placeholder={l} aria-label={`${l} of guarantor ${i + 1}`} maxLength={k === "name" ? 120 : k === "relation" ? 60 : k === "phone" ? 40 : 30} value={g[k]} onChange={(e) => setGuarantors(guarantors.map((x, n) => (n === i ? { ...x, [k]: e.target.value } : x)))} />;
+                  })}
                   <Input className="sm:col-span-2" placeholder="Address" aria-label={`Address of guarantor ${i + 1}`} maxLength={300} value={g.address} onChange={(e) => setGuarantors(guarantors.map((x, n) => (n === i ? { ...x, address: e.target.value } : x)))} />
                 </div>
               </div>

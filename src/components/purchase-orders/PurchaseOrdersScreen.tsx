@@ -41,6 +41,7 @@ import {
   type PurchaseOrderStatus,
   type PurchaseOrdersApi,
 } from "@/lib/purchase-orders";
+import { PhoneInput } from "@/components/PhoneInput";
 
 interface DraftLine {
   key: string;
@@ -348,7 +349,7 @@ export function PurchaseOrdersScreen({
                   {!draft.supplier_id && (
                     <div className="grid grid-cols-2 gap-2">
                       <Input placeholder="Supplier name" value={draft.supplier_name} onChange={(e) => patch({ supplier_name: e.target.value })} />
-                      <Input placeholder="Phone (for WhatsApp)" value={draft.supplier_phone} onChange={(e) => patch({ supplier_phone: e.target.value })} />
+                      <PhoneInput placeholder="Phone (for WhatsApp)" value={draft.supplier_phone} onChange={(e) => patch({ supplier_phone: e.target.value })} />
                     </div>
                   )}
                 </div>

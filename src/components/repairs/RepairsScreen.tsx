@@ -31,6 +31,8 @@ import {
   REPAIR_STATUS_LABEL, REPAIR_STEPS, isOpenRepair, jobCardDoc, readyMessage, repairTotal,
   type RepairDto, type RepairInput, type RepairStatus, type RepairsApi, type WarrantyHit,
 } from "@/lib/repairs";
+import { PhoneInput } from "@/components/PhoneInput";
+import { searchText } from "@/lib/phone";
 
 const failure = (r: { ok: boolean }) => (r as { error?: string }).error ?? "Something went wrong";
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -56,7 +58,7 @@ export function RepairsScreen({ api, shop, can, onOpenBill }: { api: RepairsApi;
   useEffect(() => { void load(); }, [load]);
   useAddNew({ repair: can.create && (() => setEditing({ job: null })) });
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = searchText(query);
     // A search looks through every job, closed ones too.
     return (list ?? []).filter((r) => q
       ? [r.number, r.customer_name, r.customer_phone, r.device, r.imei, r.bill_number].some((x) => x?.toLowerCase().includes(q))
@@ -162,7 +164,7 @@ function JobDialog({ api, currency, job, from, onDone }: { api: RepairsApi; curr
         <div className="space-y-4">
           <div className="space-y-1.5"><Label>Customer</Label>
             <PartySelect className="w-full" value={v.customer_id} onChange={(customer_id) => set({ customer_id })} options={form.customers} placeholder="Choose a customer" emptyLabel="Not on the list: type below" />
-            {!v.customer_id && <div className="grid grid-cols-2 gap-2"><Input placeholder="Name" aria-label="Customer name" value={v.customer_name} onChange={(e) => set({ customer_name: e.target.value })} /><Input placeholder="Phone" aria-label="Customer phone" value={v.customer_phone} onChange={(e) => set({ customer_phone: e.target.value })} /></div>}
+            {!v.customer_id && <div className="grid grid-cols-2 gap-2"><Input placeholder="Name" aria-label="Customer name" value={v.customer_name} onChange={(e) => set({ customer_name: e.target.value })} /><PhoneInput placeholder="Phone" aria-label="Customer phone" value={v.customer_phone} onChange={(e) => set({ customer_phone: e.target.value })} /></div>}
           </div>
           <div className="grid sm:grid-cols-2 gap-3">{field("device", "Device", "Samsung A15, black")}{field("imei", "IMEI or serial (optional)")}</div>
           <div className="space-y-1.5"><Label htmlFor="rp-fault">What is wrong</Label><Textarea id="rp-fault" rows={2} value={v.fault} onChange={(e) => set({ fault: e.target.value })} /></div>

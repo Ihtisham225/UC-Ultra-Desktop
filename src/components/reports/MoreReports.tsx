@@ -36,6 +36,7 @@ import {
   type PayrollReport,
   type ReturnReportRow,
 } from "@/lib/more-reports";
+import { searchText } from "@/lib/phone";
 
 export interface MoreReportsUi {
   KPI: ComponentType<{ label: string; value: string; sub?: string }>;
@@ -1011,7 +1012,7 @@ export function PaymentsReport({ api, ui, fromDate, toDate, fromISO, toISO, form
   const [q, setQ] = useState("");
 
   const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase();
+    const needle = searchText(q);
     return all.filter((r) =>
       (dir === "all" || (dir === "money" ? r.dir !== "ledger" : r.dir === dir)) &&
       (!person || (r.party_key ?? "none") === person.key) &&

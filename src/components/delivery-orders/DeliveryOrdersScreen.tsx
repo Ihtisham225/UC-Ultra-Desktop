@@ -41,6 +41,8 @@ import {
   type DeliveryOrderStatus,
   type DoProductOption,
 } from "@/lib/delivery-orders";
+import { PhoneInput } from "@/components/PhoneInput";
+import { searchText } from "@/lib/phone";
 
 interface DraftLine {
   key: string;
@@ -128,7 +130,7 @@ export function DeliveryOrdersScreen({
   useEffect(() => { void load(); }, [load]);
 
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = searchText(query);
     if (!q || !orders) return orders;
     return orders.filter((o) =>
       [o.number, o.bill_number, o.customer_name, o.customer_phone, o.vehicle_number, o.driver_name, ...o.items.map((i) => i.product_name)]
@@ -394,7 +396,7 @@ export function DeliveryOrdersScreen({
                   {!draft.customer_id && (
                     <div className="grid grid-cols-2 gap-2">
                       <Input placeholder="Customer name" value={draft.customer_name} onChange={(e) => patch({ customer_name: e.target.value })} />
-                      <Input placeholder="Phone (for WhatsApp)" value={draft.customer_phone} onChange={(e) => patch({ customer_phone: e.target.value })} />
+                      <PhoneInput placeholder="Phone (for WhatsApp)" value={draft.customer_phone} onChange={(e) => patch({ customer_phone: e.target.value })} />
                     </div>
                   )}
                 </div>
@@ -492,7 +494,7 @@ export function DeliveryOrdersScreen({
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="do-driver-phone">Driver phone (optional)</Label>
-                  <Input id="do-driver-phone" maxLength={40} value={draft.driver_phone} onChange={(e) => patch({ driver_phone: e.target.value })} />
+                  <PhoneInput id="do-driver-phone" maxLength={40} value={draft.driver_phone} onChange={(e) => patch({ driver_phone: e.target.value })} />
                 </div>
               </div>
               <div className="space-y-1.5">
