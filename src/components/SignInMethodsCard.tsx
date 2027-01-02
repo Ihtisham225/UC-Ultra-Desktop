@@ -5,8 +5,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { KeyRound, Mail, ShieldCheck, Link2, Unlink, Clock } from "lucide-react";
+import { KeyRound, Mail, ShieldCheck, Link2, Unlink, Clock, UserRound } from "lucide-react";
 import { toast } from "sonner";
+import { useConfirm } from "@/components/ConfirmDialog";
 import { rpc } from "@/lib/apiClient";
 import { WEB_APP_URL } from "@/config/webApp";
 
@@ -15,6 +16,8 @@ export interface SignInMethods {
   has_password: boolean;
   google: { provider_email: string | null } | null;
   pending_email: string | null;
+  /** Set for a staff login: a username and nothing else. */
+  staff_username?: string | null;
 }
 
 type Result = { ok: boolean; error?: string };
@@ -23,6 +26,7 @@ const getSignInMethodsAction = () => rpc<SignInMethods>("getSignInMethodsAction"
 const setPasswordAction = (input: unknown) => rpc<Result>("setPasswordAction", input);
 const requestEmailChangeAction = (input: unknown) => rpc<Result>("requestEmailChangeAction", input);
 const cancelEmailChangeAction = () => rpc<Result>("cancelEmailChangeAction");
+const removeStaffEmailAction = () => rpc<Result>("removeStaffEmailAction");
 const unlinkGoogleAction = () => rpc<Result>("unlinkGoogleAction");
 
 /**
@@ -32,6 +36,7 @@ const unlinkGoogleAction = () => rpc<Result>("unlinkGoogleAction");
 export function SignInMethodsCard({ onLinkGoogle }: { onLinkGoogle?: () => void }) {
   const [state, setState] = useState<SignInMethods | null>(null);
   const [busy, setBusy] = useState(false);
+  const { confirm, dialog } = useConfirm();
   const [pwOpen, setPwOpen] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
   const [pw, setPw] = useState({ current: "", next: "", confirm: "" });
@@ -92,7 +97,20 @@ export function SignInMethodsCard({ onLinkGoogle }: { onLinkGoogle?: () => void 
     });
   };
 
+  const removeEmail = async () => {
+    if (!(await confirm({ title: "Remove this email?", description: "You keep signing in with your username and password.", confirmLabel: "Remove" }))) return;
+    setBusy(true);
+    const res = await removeStaffEmailAction();
+    setBusy(false);
+    if (!res.ok) return toast.error(res.error);
+    toast.success("Email removed. You can now use it for an account of your own.");
+    load();
+  };
+
   if (!state) return null;
+  // Staff sign in with a username and nothing else. An email or Google left on the
+  // login from before is only offered to be taken off, which frees it for their own account.
+  const staff = state.staff_username;
 
   return (
     <Card className="shadow-card p-6 space-y-4 mt-4">
@@ -101,11 +119,23 @@ export function SignInMethodsCard({ onLinkGoogle }: { onLinkGoogle?: () => void 
           <ShieldCheck className="size-4 text-primary" /> Sign-in methods
         </h3>
         <p className="text-sm text-muted-foreground mt-0.5">
-          How you get into this account. At least one method must always work.
+          {staff
+            ? "You sign in with your username and password. To open your own business, create a separate account with your own email."
+            : "How you get into this account. At least one method must always work."}
         </p>
       </div>
 
+      {staff && (
+        <div className="rounded-lg border p-3">
+          <div className="text-sm font-medium flex items-center gap-2">
+            <UserRound className="size-4 text-muted-foreground" /> Username
+          </div>
+          <div className="text-sm text-muted-foreground truncate">{staff}</div>
+        </div>
+      )}
+
       {/* Email */}
+      {(!staff || !state.email.endsWith(".ucu.local")) && (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
         <div className="min-w-0">
           <div className="text-sm font-medium flex items-center gap-2">
@@ -119,8 +149,11 @@ export function SignInMethodsCard({ onLinkGoogle }: { onLinkGoogle?: () => void 
             </div>
           )}
         </div>
-        <Button variant="outline" size="sm" onClick={() => setEmailOpen(true)}>Change email</Button>
+        {staff
+          ? <Button variant="outline" size="sm" onClick={removeEmail} disabled={busy}>Remove email</Button>
+          : <Button variant="outline" size="sm" onClick={() => setEmailOpen(true)}>Change email</Button>}
       </div>
+      )}
 
       {/* Password */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
@@ -138,6 +171,7 @@ export function SignInMethodsCard({ onLinkGoogle }: { onLinkGoogle?: () => void 
       </div>
 
       {/* Google */}
+      {(!staff || state.google) && (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
         <div className="min-w-0">
           <div className="text-sm font-medium flex items-center gap-2">
@@ -151,10 +185,12 @@ export function SignInMethodsCard({ onLinkGoogle }: { onLinkGoogle?: () => void 
           </div>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={linkGoogle}>
-            <Link2 className="size-3.5 me-1" />
-            {state.google ? "Switch account" : "Connect Google"}
-          </Button>
+          {!staff && (
+            <Button variant="outline" size="sm" onClick={linkGoogle}>
+              <Link2 className="size-3.5 me-1" />
+              {state.google ? "Switch account" : "Connect Google"}
+            </Button>
+          )}
           {state.google && (
             <Button
               variant="ghost" size="sm" onClick={unlink} disabled={busy || !state.has_password}
@@ -165,6 +201,7 @@ export function SignInMethodsCard({ onLinkGoogle }: { onLinkGoogle?: () => void 
           )}
         </div>
       </div>
+      )}
 
       {state.google && !state.has_password && (
         <p className="text-xs text-muted-foreground">
@@ -172,6 +209,7 @@ export function SignInMethodsCard({ onLinkGoogle }: { onLinkGoogle?: () => void 
         </p>
       )}
 
+      {dialog}
       {/* Password dialog */}
       <Dialog open={pwOpen} onOpenChange={(o) => !o && setPwOpen(false)}>
         <DialogContent className="sm:max-w-md">

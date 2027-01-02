@@ -1,3 +1,4 @@
+import { signInName } from "@/lib/sign-in-name";
 import { ReactNode, useState, useSyncExternalStore } from "react";
 import { moduleForPath } from "@/lib/route-permissions";
 import { isHospital } from "@/lib/hospital";
@@ -260,7 +261,7 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
           <div className="flex items-center gap-2 rounded-xl bg-sidebar-accent px-3 py-2">
             <div className="min-w-0 flex-1 text-xs">
               <div className="text-sidebar-foreground/55">{t("layout.signedInAs")}</div>
-              <div className="font-medium truncate">{user?.email}</div>
+              <div className="font-medium truncate">{signInName(user?.email)}</div>
             </div>
             <Button
               variant="ghost" size="icon" onClick={signOut}
